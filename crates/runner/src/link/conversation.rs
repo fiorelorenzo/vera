@@ -297,7 +297,12 @@ impl Conversation {
         if stop {
             self.stop().await;
         }
-        if let Err(error) = self.engine.take_up_left(self.person, self.id).await {
+        let job = self.job();
+        if let Err(error) = self
+            .engine
+            .take_up_left(self.person, self.id, Some(&job))
+            .await
+        {
             tracing::warn!("{}: {error}", self.id.0);
         }
         self.look = Some(Instant::now() + LOOK_EVERY);

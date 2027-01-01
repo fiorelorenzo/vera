@@ -11,9 +11,17 @@ pub mod service;
 mod testing;
 pub mod update;
 
-pub use record::{Data, Record, Unfit, default_data, given, home, new_work};
+pub use record::{
+    Data, Record, Unfit, default_data, given, given_read, given_work, home, new_work, placed,
+    shared,
+};
 
 use std::net::IpAddr;
+
+/// Whether the server of an address, as [`address`] writes it, is this machine.
+pub fn is_here(server: &str) -> bool {
+    reqwest::Url::parse(server).is_ok_and(|url| url.host_str().is_some_and(here))
+}
 
 /// Whether a host is this machine.
 pub(crate) fn here(host: &str) -> bool {

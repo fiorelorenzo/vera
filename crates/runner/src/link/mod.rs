@@ -29,8 +29,9 @@ use tokio_tungstenite::{
         protocol::frame::coding::CloseCode,
     },
 };
+use vera_omp::Event;
 use vera_protocol::{
-    AccountId, ConversationId, Machine, Missing, Update, VERSION,
+    AccountId, ConversationId, Ending, Machine, Missing, Update, VERSION,
     runner::{FromRunner, ToRunner},
 };
 
@@ -66,11 +67,16 @@ pub struct Host {
     pub only_report: bool,
 }
 
-/// What the server said about the computer.
-pub struct Heard {
-    pub engine: Engine,
-    /// The runner the server wants, when it says one.
-    pub update: Option<Update>,
+/// What the computer is told of as its link runs.
+pub enum Heard {
+    /// The server welcomed or refused it.
+    Said {
+        engine: Engine,
+        /// The runner the server wants, when it says one.
+        update: Option<Update>,
+    },
+    /// A turn of a conversation ended well.
+    Worked,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -267,7 +273,7 @@ async fn serve(
                         && let ToRunner::Welcome { update, .. } | ToRunner::Refused { update, .. } = &said
                     {
                         // Nobody may be listening: then nothing of the computer changes.
-                        let _ = host.heard.send(Heard {
+                        let _ = host.heard.send(Heard::Said {
                             engine: conversations.engine.clone(),
                             update: update.clone(),
                         });
@@ -298,6 +304,11 @@ async fn serve(
             // Not before the server has said whose they are: what is told while no line has been there yet waits.
             got = happened.recv(), if conversations.person.is_some() => {
                 let Some(got) = got else { return Ok(()) };
+                if let Some(host) = &host
+                    && matches!(&got.event, Event::Settled(turn) if turn.ending == Ending::Done)
+                {
+                    let _ = host.heard.send(Heard::Worked);
+                }
                 conversations.tell(got.conversation, In::Happened(got.event));
             }
         }

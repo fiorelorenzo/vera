@@ -33,6 +33,9 @@ const LOOK_EVERY: Duration = Duration::from_secs(5);
 const DESCRIBE_EVERY: Duration = Duration::from_secs(60);
 /// A server of another protocol is asked again after this, when it offers no runner to move to.
 const OUTDATED_AGAIN: Duration = Duration::from_secs(10 * 60);
+/// The waits between two tries for an omp that cannot be had, from the first to the longest.
+const OMP_AGAIN: Duration = Duration::from_secs(10);
+const OMP_LONGEST: Duration = Duration::from_secs(60 * 60);
 
 /// How a command ended, for whatever started it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,6 +130,25 @@ fn walls(reads: &[PathBuf]) -> anyhow::Result<Walls> {
     })
 }
 
+/// The folders of the record that the jobs can still be given to read.
+fn usable(record: &Record, data: &Data) -> anyhow::Result<Vec<PathBuf>> {
+    let home = computer::home().context("there is no home folder")?;
+    let usable = record.reads.iter().filter(|folder| {
+        computer::given_read(folder, &record.work, &home, data).is_ok_and(|real| real == **folder)
+    });
+    Ok(usable.cloned().collect())
+}
+
+/// The folders of the record, with those marked that the jobs do not get.
+fn folders_of(record: &Record, usable: &[PathBuf]) -> Vec<SharedFolder> {
+    let mut folders = computer::shared(record);
+    // The first is the work folder.
+    for (folder, path) in folders.iter_mut().skip(1).zip(&record.reads) {
+        folder.missing |= !usable.contains(path);
+    }
+    folders
+}
+
 /// What the wall of this computer lacks, found by making one.
 async fn probe(omp: &Path, data: &Data) -> anyhow::Result<Option<Missing>> {
     let (engine, _happened) = Engine::start_held(Config {
@@ -181,6 +203,8 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
         }
         data.forget_token()?;
     }
+    // What was chosen before was chosen for the server of then: another one starts from nothing.
+    let known = old.as_ref().filter(|old| old.server == server);
     if let Err(error) = join::check(&server).await {
         return Ok(cannot(say, &server, &error));
     }
@@ -223,7 +247,7 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
     let missing = probe(&program, &data).await?;
     let name = args
         .name
-        .or_else(|| old.as_ref().map(|old| old.name.clone()))
+        .or_else(|| known.map(|old| old.name.clone()))
         .unwrap_or_else(machine::name);
     let system = machine::system().await;
     println!("{}", say.this_computer(&name, &system));
@@ -247,26 +271,31 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
         () = interrupted() => return Ok(Exit::Failed),
     };
 
+    let reads = known.map(|old| old.reads.clone()).unwrap_or_default();
+    let model = args.model.or_else(|| known?.model.clone());
+    let models = models.or_else(|| known?.models.clone());
+    let before = known.map(|old| old.work.clone());
     let mut record = Record {
         server,
         name,
         work: PathBuf::new(),
-        reads: old
-            .as_ref()
-            .map(|old| old.reads.clone())
-            .unwrap_or_default(),
+        reads,
         service: service.name.clone(),
-        model: args.model.or_else(|| old.as_ref()?.model.clone()),
-        models: models.or_else(|| old.as_ref()?.models.clone()),
+        model,
+        models,
         omp: given,
+        // Of this computer, not of a server.
         lingering: old.as_ref().is_some_and(|old| old.lingering),
     };
-    if let Err(error) = keep(&data, &mut record, old, &token) {
+    if let Err(error) = keep(&data, &mut record, before, &token) {
         // The server has the computer already, and this one cannot be it: taken away, if the server will.
         let _ = join::leave(&record.server, &token).await;
         return Err(error);
     }
-    println!("{}", say.connected(&record.name, &record.work));
+    println!(
+        "{}",
+        say.connected(&record.name, &record.work, &record.reads)
+    );
     if args.no_service {
         println!("{}", say.start_by_hand(&data.0));
         return Ok(Exit::Done);
@@ -282,12 +311,15 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
 
 /// Gives the jobs their folder, the one of before when there was one, and keeps everything. The token last: with it the
 /// computer is connected, and everything it needs is there.
-fn keep(data: &Data, record: &mut Record, old: Option<Record>, token: &str) -> anyhow::Result<()> {
+fn keep(
+    data: &Data,
+    record: &mut Record,
+    before: Option<PathBuf>,
+    token: &str,
+) -> anyhow::Result<()> {
     let home = computer::home().context("there is no home folder")?;
-    record.work = match old
-        .map(|old| old.work)
-        .filter(|work| computer::given(work, &home, data).is_ok())
-    {
+    // Not looked into: what the jobs left in their own folder is not a reason to give them another.
+    record.work = match before.filter(|work| computer::placed(work, &home, data).is_ok()) {
         Some(work) => work,
         None => computer::new_work(&home)?,
     };
@@ -396,9 +428,8 @@ pub async fn status(at: Place, say: Language) -> anyhow::Result<Exit> {
         say.reachable(reachable),
     );
     println!("{status}");
-    println!("{}", say.folder(&record.work, true));
-    for folder in &record.reads {
-        println!("{}", say.folder(folder, false));
+    for folder in folders_of(&record, &usable(&record, &data)?) {
+        println!("{}", say.folder(&folder.path, folder.work, folder.missing));
     }
     let missing: Option<Missing> = std::fs::read(data.0.join("missing.json"))
         .ok()
@@ -418,36 +449,38 @@ pub fn folders(at: Place, change: Option<Change>, say: Language) -> anyhow::Resu
         return Ok(Exit::NotConnected);
     };
     let home = computer::home().context("there is no home folder")?;
-    let fit = |folder: &Path| computer::given(folder, &home, &data);
     match change {
         None => {
-            println!("{}", say.folder(&record.work, true));
-            for folder in &record.reads {
-                println!("{}", say.folder(folder, false));
+            for folder in folders_of(&record, &usable(&record, &data)?) {
+                println!("{}", say.folder(&folder.path, folder.work, folder.missing));
             }
             return Ok(Exit::Done);
         }
-        Some(Change::Work { folder }) => match fit(&folder) {
-            Ok(folder) => {
-                record.reads.retain(|read| *read != folder);
-                record.work = folder;
-            }
-            Err(unfit) => {
-                eprintln!("{}", say.unfit(&unfit));
-                return Ok(Exit::Failed);
-            }
-        },
-        Some(Change::Add { folder }) => match fit(&folder) {
-            Ok(folder) => {
-                if folder != record.work && !record.reads.contains(&folder) {
-                    record.reads.push(folder);
+        Some(Change::Work { folder }) => {
+            match computer::given_work(&folder, &record.reads, &home, &data) {
+                Ok(folder) => {
+                    record.reads.retain(|read| *read != folder);
+                    record.work = folder;
+                }
+                Err(unfit) => {
+                    eprintln!("{}", say.unfit(&unfit));
+                    return Ok(Exit::Failed);
                 }
             }
-            Err(unfit) => {
-                eprintln!("{}", say.unfit(&unfit));
-                return Ok(Exit::Failed);
+        }
+        Some(Change::Add { folder }) => {
+            match computer::given_read(&folder, &record.work, &home, &data) {
+                Ok(folder) => {
+                    if folder != record.work && !record.reads.contains(&folder) {
+                        record.reads.push(folder);
+                    }
+                }
+                Err(unfit) => {
+                    eprintln!("{}", say.unfit(&unfit));
+                    return Ok(Exit::Failed);
+                }
             }
-        },
+        }
         Some(Change::Remove { folder }) => {
             // One that was deleted is still taken off the list, as it was written.
             let real = folder.canonicalize().unwrap_or_else(|_| folder.clone());
@@ -508,7 +541,8 @@ pub async fn remove(at: Place, say: Language) -> anyhow::Result<Exit> {
     {
         left = Some((record.server.clone(), error));
     }
-    if record.as_ref().is_some_and(|record| record.lingering) {
+    // Not where another service of theirs counts on staying on.
+    if record.as_ref().is_some_and(|record| record.lingering) && !service.others_rely() {
         // It stays on where the system will not take it back, which costs nothing.
         let _ = service.unlinger().await;
     }
@@ -559,31 +593,36 @@ enum Again {
     Update { program: PathBuf, version: String },
 }
 
+/// What the computer is like now.
+async fn now(
+    data: &Data,
+    system: &str,
+    folders: Vec<SharedFolder>,
+    engine_missing: Option<String>,
+) -> Machine {
+    Machine {
+        version: update::VERSION.to_owned(),
+        system: system.to_owned(),
+        power: machine::power().await,
+        sleeps_after: machine::sleeps_after().await,
+        free: machine::free(&data.0),
+        folders,
+        update_failed: update::went_back(data),
+        engine_missing,
+    }
+}
+
 /// Says what the computer is like, now and each time something of it changes: every minute, and when `changed` says.
 async fn describe(
     data: Data,
     record: Record,
+    usable: Vec<PathBuf>,
     machine: watch::Sender<Option<Machine>>,
     changed: Arc<Notify>,
 ) {
     let system = machine::system().await;
-    let folders: Vec<SharedFolder> = std::iter::once((&record.work, true))
-        .chain(record.reads.iter().map(|folder| (folder, false)))
-        .map(|(path, work)| SharedFolder {
-            path: path.display().to_string(),
-            work,
-        })
-        .collect();
     loop {
-        let now = Machine {
-            version: update::VERSION.to_owned(),
-            system: system.clone(),
-            power: machine::power().await,
-            sleeps_after: machine::sleeps_after().await,
-            free: machine::free(&data.0),
-            folders: folders.clone(),
-            update_failed: update::went_back(&data),
-        };
+        let now = now(&data, &system, folders_of(&record, &usable), None).await;
         machine.send_if_modified(|said| {
             let changed = said.as_ref() != Some(&now);
             if changed {
@@ -620,11 +659,12 @@ fn would_move(data: &Data, own: &Path, offered: &Update) -> bool {
 }
 
 /// Brings the offered runner and has it get ready. A release that is not what it says is not asked for again soon.
-async fn get(data: Data, offered: Update) -> Option<Again> {
+/// `here` says the server is this machine itself.
+async fn get(data: Data, offered: Update, here: bool) -> Option<Again> {
     let key = update::KEY?;
     let version = offered.version.clone();
     tracing::info!("getting the runner {version}");
-    let ready = match update::fetch(&data, &offered, key).await {
+    let ready = match update::fetch(&data, &offered, key, here).await {
         Ok(program) => update::prepare(&program, &data, &version)
             .await
             .map(|()| program),
@@ -668,6 +708,15 @@ fn again(program: &Path) -> anyhow::Result<Exit> {
 /// would miss what was asked in between.
 type Asked<'a> = Pin<&'a mut (dyn Future<Output = ()> + Send)>;
 
+/// How the runner's work ends.
+enum Next {
+    End(Exit),
+    /// Another process takes this one's place: this program, or a newer one.
+    Start(PathBuf),
+}
+
+const ENDED: anyhow::Result<Next> = Ok(Next::End(Exit::Done));
+
 /// Tries the new runner as this computer, once the old one let go of everything. It takes this one's place when it
 /// reports, and this one goes on when it does not.
 async fn switch(
@@ -676,24 +725,77 @@ async fn switch(
     program: &Path,
     version: &str,
     asked: Asked<'_>,
-) -> anyhow::Result<Exit> {
+) -> anyhow::Result<Next> {
     tracing::info!("trying the runner {version}");
     let tried = tokio::select! {
         tried = update::trial(program, data, version, update::REPORT_WITHIN) => tried,
-        () = asked => return Ok(Exit::Done),
+        () = asked => return ENDED,
     };
     match tried {
         Ok(()) => {
-            update::install(program, data)?;
+            update::install(program, data, version)?;
             tracing::info!("this computer now runs the runner {version}");
-            again(&data.program())
+            Ok(Next::Start(data.program()))
         }
         Err(error) => {
             tracing::warn!("the runner {version} was left: {error}");
             update::gave_up(data, version)?;
-            again(own)
+            Ok(Next::Start(own.to_owned()))
         }
     }
+}
+
+/// The omp of the runner's own. Where it cannot be had the computer waits, longer each time, and says to the server
+/// what it lacks: it does not end to be started again and download for ever. None when it is to end.
+async fn brought(
+    data: &Data,
+    record: &Record,
+    token: &str,
+    usable: &[PathBuf],
+    trial: bool,
+    mut asked: Asked<'_>,
+) -> anyhow::Result<Option<PathBuf>> {
+    let mut wait = OMP_AGAIN;
+    loop {
+        let mut unsaid = |_, _| {};
+        let installed = tokio::select! {
+            installed = omp::install(data, &mut unsaid) => installed,
+            () = &mut asked => return Ok(None),
+        };
+        let error = match installed {
+            Ok(program) => return Ok(Some(program)),
+            // The trial of a new runner: the old one goes on.
+            Err(error) if trial => return Err(error.into()),
+            Err(error) => error.to_string(),
+        };
+        tracing::warn!("omp could not be had, trying again in {wait:?}: {error}");
+        let system = machine::system().await;
+        let folders = folders_of(record, usable);
+        let lacks = now(data, &system, folders, Some(error)).await;
+        match join::tell(&record.server, token, &lacks).await {
+            Ok(true) => {}
+            Ok(false) => {
+                data.forget_token()?;
+                tracing::info!("this computer was removed in Vera: its token is forgotten");
+                return Ok(None);
+            }
+            Err(error) => tracing::warn!("the server was not told: {error}"),
+        }
+        tokio::select! {
+            () = time::sleep(wait) => {}
+            () = &mut asked => return Ok(None),
+        }
+        wait = (wait * 2).min(OMP_LONGEST);
+    }
+}
+
+/// Whether something the jobs had is theirs no more.
+fn taken_back(before: &Record, after: &Record) -> bool {
+    before.work != after.work
+        || before
+            .reads
+            .iter()
+            .any(|folder| !after.reads.contains(folder) && *folder != after.work)
 }
 
 /// Runs the computer this data folder is of: what its service starts.
@@ -708,14 +810,39 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
     // Taken before anything can rename it.
     let own = std::env::current_exe()?.canonicalize()?;
     let data = at.make()?;
+    // Only the runner its service runs is watched for crashes.
+    let installed = !trial && own == data.program();
+    if installed && update::starting(&data)? {
+        tracing::warn!("this release ends in a crash over and over: back to the one before");
+        update::go_back(&data)?;
+        return again(&own);
+    }
+    // An error leaves the start unanswered: the next one counts it.
+    let next = run(&data, &own, trial).await?;
+    if installed {
+        update::stopped(&data)?;
+    }
+    match next {
+        Next::End(exit) => Ok(exit),
+        Next::Start(program) => again(&program),
+    }
+}
+
+/// The work itself, until it is asked to end or another process is to take its place.
+async fn run(data: &Data, own: &Path, trial: bool) -> anyhow::Result<Next> {
     // Leaving with success keeps the service from starting again for nothing.
     let (Some(record), Some(token)) = (data.record()?, data.token()?) else {
         tracing::info!("this computer is not connected to Vera: nothing to do");
-        return Ok(Exit::Done);
+        return ENDED;
     };
+    let mut asked = std::pin::pin!(interrupted());
+    let usable = usable(&record, data)?;
     let program = match &record.omp {
         Some(omp) => omp.clone(),
-        None => omp::install(&data, &mut |_, _| {}).await?,
+        None => match brought(data, &record, &token, &usable, trial, asked.as_mut()).await? {
+            Some(program) => program,
+            None => return ENDED,
+        },
     };
     // Given as it was chosen: the wall refuses a link put in its place.
     if !record.work.exists() {
@@ -746,7 +873,7 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
             omp: program,
             data: data.0.clone(),
             idle: IDLE,
-            walls: walls(&record.reads)?,
+            walls: walls(&usable)?,
         },
         job,
         host: Some(Host {
@@ -763,37 +890,46 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
     let mut getting = JoinSet::new();
     let took = Arc::new(Notify::new());
     if !trial {
-        tasks.spawn(describe(data.clone(), record.clone(), said, took.clone()));
+        tasks.spawn(describe(
+            data.clone(),
+            record.clone(),
+            usable,
+            said,
+            took.clone(),
+        ));
     }
+    let here = computer::is_here(&record.server);
 
     let mut engine: Option<Engine> = None;
     let mut offered: Option<Update> = None;
     let mut ready: Option<Again> = None;
     let mut look = time::interval(LOOK_EVERY);
     look.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut asked = std::pin::pin!(interrupted());
     let ended = loop {
         tokio::select! {
             ended = &mut running => break ended?,
             () = &mut asked => {
                 let _ = stop.send(());
                 running.await??;
-                return Ok(Exit::Done);
+                return ENDED;
             }
-            Some(Heard { engine: started, update: wanted }) = heard.recv(), if !trial => {
-                if engine.is_none() {
-                    welcomed(&data, &started);
+            Some(news) = heard.recv(), if !trial => match news {
+                Heard::Said { engine: started, update: wanted } => {
+                    if engine.is_none() {
+                        welcomed(data, &started);
+                    }
+                    engine = Some(started);
+                    offered = wanted;
+                    if let Some(wanted) = &offered
+                        && getting.is_empty()
+                        && !matches!(ready, Some(Again::Update { .. }))
+                        && would_move(data, own, wanted)
+                    {
+                        getting.spawn(get(data.clone(), wanted.clone(), here));
+                    }
                 }
-                engine = Some(started);
-                offered = wanted;
-                if let Some(wanted) = &offered
-                    && getting.is_empty()
-                    && !matches!(ready, Some(Again::Update { .. }))
-                    && would_move(&data, &own, wanted)
-                {
-                    getting.spawn(get(data.clone(), wanted.clone()));
-                }
-            }
+                Heard::Worked => update::worked(data)?,
+            },
             Some(got) = getting.join_next() => {
                 match got? {
                     Some(got) => ready = Some(got),
@@ -802,13 +938,25 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
                 }
             }
             _ = look.tick(), if !trial => {
-                let now = data.record()?;
-                let changed = now.is_some_and(|now| {
-                    (now.work, now.reads, now.model, now.models)
-                        != (record.work.clone(), record.reads.clone(), record.model.clone(), record.models.clone())
-                });
-                if changed && ready.is_none() {
-                    ready = Some(Again::Reload);
+                if update::confirm(data)? {
+                    tracing::info!("this release holds: the one before is let go of");
+                    if let Some(engine) = &engine {
+                        welcomed(data, engine);
+                    }
+                }
+                if let Some(now) = data.record()?
+                    && (&now.work, &now.reads, &now.model, &now.models)
+                        != (&record.work, &record.reads, &record.model, &record.models)
+                {
+                    // What was taken back is gone at once: work that used it ends here and goes on under what is left.
+                    if taken_back(&record, &now) {
+                        tracing::info!("a folder was taken back: starting again without it");
+                        ready = Some(Again::Reload);
+                        let _ = stop.send(());
+                        running.await??;
+                        break Ok(());
+                    }
+                    ready.get_or_insert(Again::Reload);
                 }
                 // With no engine heard of, the server never welcomed this runner: nothing of it is at work.
                 let quiet = match &engine {
@@ -830,11 +978,13 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
             tracing::info!(
                 "this computer was removed in Vera: its work is over and its token forgotten"
             );
-            Ok(Exit::Done)
+            ENDED
         }
         Err(Failed::Outdated) if !trial => {
             while let Ok(last) = heard.try_recv() {
-                offered = last.update;
+                if let Heard::Said { update, .. } = last {
+                    offered = update;
+                }
             }
             // One that is being brought already is waited for: two would write the same file.
             let brought = async {
@@ -842,8 +992,8 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
                     (Some(ready @ Again::Update { .. }), _) => Ok(Some(ready)),
                     (_, Some(got)) => got,
                     (_, None) => Ok(match offered {
-                        Some(wanted) if would_move(&data, &own, &wanted) => {
-                            get(data.clone(), wanted).await
+                        Some(wanted) if would_move(data, own, &wanted) => {
+                            get(data.clone(), wanted, here).await
                         }
                         _ => None,
                     }),
@@ -851,32 +1001,32 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
             };
             let brought = tokio::select! {
                 brought = brought => brought?,
-                () = &mut asked => return Ok(Exit::Done),
+                () = &mut asked => return ENDED,
             };
             if let Some(Again::Update { program, version }) = brought {
-                return switch(&data, &own, &program, &version, asked).await;
+                return switch(data, own, &program, &version, asked).await;
             }
             tracing::warn!("this runner is too old for the server: asking again later");
             tokio::select! {
-                () = time::sleep(OUTDATED_AGAIN) => again(&own),
-                () = &mut asked => Ok(Exit::Done),
+                () = time::sleep(OUTDATED_AGAIN) => Ok(Next::Start(own.to_owned())),
+                () = &mut asked => ENDED,
             }
         }
         Err(error) => Err(error.into()),
         Ok(()) if trial => {
             // The link ended at the welcome: this runner can be the computer's.
             if heard.try_recv().is_err() {
-                return Ok(Exit::Failed);
+                return Ok(Next::End(Exit::Failed));
             }
             println!("{}", update::reported(update::VERSION));
-            Ok(Exit::Done)
+            ENDED
         }
         Ok(()) => match ready {
             Some(Again::Update { program, version }) => {
-                switch(&data, &own, &program, &version, asked).await
+                switch(data, own, &program, &version, asked).await
             }
-            Some(Again::Reload) => again(&own),
-            None => Ok(Exit::Done),
+            Some(Again::Reload) => Ok(Next::Start(own.to_owned())),
+            None => ENDED,
         },
     }
 }
@@ -903,8 +1053,10 @@ fn welcomed(data: &Data, engine: &Engine) {
     if let Err(error) = written {
         tracing::warn!("{}: {error}", file.display());
     }
-    // One that came back from a newer runner keeps its omp, for the next try.
+    // One that came back from a newer runner keeps its omp, for the next try; one on probation keeps that of the
+    // runner it may yet give way to.
     if update::went_back(data).is_none()
+        && !update::on_probation(data)
         && let Err(error) = omp::prune(data)
     {
         tracing::warn!("the omp of before was not taken away: {error}");

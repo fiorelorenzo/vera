@@ -182,6 +182,8 @@ pub struct Machine {
     pub folders: Vec<SharedFolder>,
     /// The version the runner tried to move to and came back from, until one is taken.
     pub update_failed: Option<String>,
+    /// Why the computer cannot run agents yet: its omp could not be brought, and it goes on trying.
+    pub engine_missing: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -198,6 +200,8 @@ pub struct SharedFolder {
     pub path: String,
     /// Jobs work here, and write. The others they only read.
     pub work: bool,
+    /// It is not there as it was chosen: jobs do not see it.
+    pub missing: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

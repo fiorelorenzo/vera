@@ -49,17 +49,17 @@ curl -s https://vera.example.com/api/join/look -H "Authorization: Bearer $TOKEN"
 curl -s https://vera.example.com/api/join/approve -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"request":"<from the first answer>"}'
 ```
 
-Agents work in a new folder, `~/Vera`, and in no other of your files. `vera-runner folders work <folder>` moves where they work, `folders add <folder>` lets them read one more. `status`, `stop`, `start` and `install` look after the service (what it says is in `journalctl --user -u vera-runner` on Linux, and in `log/runner.log` of its data folder on macOS); `remove` takes away the service, the runner's data, its token and its record on the server, and leaves your folders. A computer removed in Vera stops by itself. Until the account service gives models, `join --model <provider/model>` and `--models <models.yml>` name them.
+Agents work in a new folder, `~/Vera`, and in no other of your files. `vera-runner folders work <folder>` moves where they work, `folders add <folder>` lets them read one more, `folders remove <folder>` takes one back at once: work that used it is cut and goes on without it. No folder of the system, of programs or of their settings is given (the dot folders of your home, `Library`, `bin` and `Applications` among them), nor one with a socket, a pipe or a folder of units or login items in it. Joining another server starts again from `~/Vera`. `status`, `stop`, `start` and `install` look after the service (what it says is in `journalctl --user -u vera-runner` on Linux, and in `log/runner.log` of its data folder on macOS); `remove` takes away the service, the runner's data, its token and its record on the server, and leaves your folders. A computer removed in Vera stops by itself. Until the account service gives models, `join --model <provider/model>` and `--models <models.yml>` name them.
 
 ### Updates of the runner
 
-A server says which runner it wants with `VERA_RUNNER_VERSION` and `VERA_RUNNER_DOWNLOADS`. A runner moves only to a newer version, at a moment when no agent is working, after trying it: one that does not reach the server within a minute is left and the old one goes on. The releases are at `<VERA_RUNNER_DOWNLOADS>/app-v<version>/`, each `vera-runner-<linux|darwin>-<x64|arm64>` with a `.minisig` of [minisign](https://jedisct1.github.io/minisign/) beside it whose trusted comment is `app-v<version> <file name>`:
+A server says which runner it wants with `VERA_RUNNER_VERSION` and `VERA_RUNNER_DOWNLOADS`. A runner moves only to a newer version, at a moment when no agent is working, after trying it: one that does not reach the server within a minute is left and the old one goes on. The one before is kept until the new one has run for an hour with work done, and comes back if the new one crashes three times. The releases are at `<VERA_RUNNER_DOWNLOADS>/app-v<version>/`, each `vera-runner-<linux|darwin>-<x64|arm64>` with a `.minisig` of [minisign](https://jedisct1.github.io/minisign/) beside it whose trusted comment is `app-v<version> <file name>`:
 
 ```sh
 minisign -S -H -s runner.key -m vera-runner-linux-x64 -t "app-v0.2.0 vera-runner-linux-x64"
 ```
 
-A released runner is built with `VERA_RUNNER_VERSION` and with the public key in `VERA_RUNNER_PUBLIC_KEY`; one built without a key never updates itself.
+A released runner is built with `VERA_RUNNER_VERSION` and with the public key in `VERA_RUNNER_PUBLIC_KEY`, and does not build with the key alone; one built without a key never updates itself. The address of the releases carries no query, and is on the server's own machine only when the server is.
 
 A server that people reach takes, beside those:
 

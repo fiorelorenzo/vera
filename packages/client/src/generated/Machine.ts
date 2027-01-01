@@ -33,4 +33,8 @@ folders: Array<SharedFolder>,
 /**
  * The version the runner tried to move to and came back from, until one is taken.
  */
-update_failed: string | null, };
+update_failed: string | null, 
+/**
+ * Why the computer cannot run agents yet: its omp could not be brought, and it goes on trying.
+ */
+engine_missing: string | null, };

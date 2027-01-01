@@ -4,4 +4,8 @@ export type SharedFolder = { path: string,
 /**
  * Jobs work here, and write. The others they only read.
  */
-work: boolean, };
+work: boolean, 
+/**
+ * It is not there as it was chosen: jobs do not see it.
+ */
+missing: boolean, };

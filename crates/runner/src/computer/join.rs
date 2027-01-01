@@ -3,7 +3,9 @@
 use reqwest::{Client, Method, Response, StatusCode, redirect};
 use std::time::Duration;
 use tokio::time::{self, Instant};
-use vera_protocol::{About, AskJoin, JoinSecret, JoinStarted, Missing, NewSession, VERSION};
+use vera_protocol::{
+    About, AskJoin, JoinSecret, JoinStarted, Machine, Missing, NewSession, VERSION,
+};
 
 /// How often the server is asked whether the code was typed.
 const ASK_EVERY: Duration = Duration::from_secs(3);
@@ -194,6 +196,17 @@ impl Asked {
 pub async fn mine(server: &str, token: &str) -> Result<bool, Error> {
     let url = format!("{server}/api/computer");
     match send(Method::GET, url, Some(token), None).await?.status() {
+        StatusCode::NO_CONTENT => Ok(true),
+        StatusCode::UNAUTHORIZED => Ok(false),
+        status => Err(Error::Answered(status.as_u16())),
+    }
+}
+
+/// Says what the computer is like while it has no line to say it on. False when the server does not know it any more.
+pub async fn tell(server: &str, token: &str, machine: &Machine) -> Result<bool, Error> {
+    let url = format!("{server}/api/computer");
+    let body = Some(written(machine));
+    match send(Method::PUT, url, Some(token), body).await?.status() {
         StatusCode::NO_CONTENT => Ok(true),
         StatusCode::UNAUTHORIZED => Ok(false),
         status => Err(Error::Answered(status.as_u16())),

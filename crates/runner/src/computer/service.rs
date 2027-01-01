@@ -372,6 +372,17 @@ impl Service {
         })
     }
 
+    /// Whether the person has set other services of theirs to run: then staying on signed out is theirs too.
+    pub fn others_rely(&self) -> bool {
+        self.definition().ok().is_some_and(|definition| {
+            let units = definition.parent();
+            let mine = definition.file_name();
+            units
+                .zip(mine)
+                .is_some_and(|(units, mine)| other_units(units, mine))
+        })
+    }
+
     /// Takes back what [`Service::linger`] asked.
     pub async fn unlinger(&self) -> Result<(), Error> {
         if matches!(system()?, System::Systemd) {
@@ -379,6 +390,20 @@ impl Service {
         }
         Ok(())
     }
+}
+
+/// Whether a folder of the person's units sets a unit besides `mine` to run.
+fn other_units(units: &Path, mine: &OsStr) -> bool {
+    let listed = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten();
+    listed(units)
+        .map(|entry| entry.path())
+        // Where `enable` puts what a target starts.
+        .filter(|folder| {
+            folder
+                .extension()
+                .is_some_and(|kind| kind == "wants" || kind == "requires")
+        })
+        .any(|folder| listed(&folder).any(|unit| unit.file_name() != mine))
 }
 
 fn launchd_state(printed: &str) -> State {
@@ -497,6 +522,22 @@ mod tests {
         let written = plist("com.example.test", program, data, data, "/usr/bin").unwrap();
         assert!(written.contains("<string>/home/a \"b\"/100%/$HOME/&lt;x&gt;&amp;y</string>"));
         assert!(unit(Path::new("/a\nExecStartPre=/bin/sh"), data, "").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_service_of_the_persons_own_that_is_set_to_run_is_seen() {
+        let units = std::env::temp_dir().join(format!("vera-units-{}", uuid::Uuid::new_v4()));
+        let wants = units.join("default.target.wants");
+        std::fs::create_dir_all(&wants).unwrap();
+        // A unit that is there and not set to run, and the runner's own, set to.
+        std::fs::write(units.join("sync.service"), "").unwrap();
+        std::fs::write(wants.join("vera-runner.service"), "").unwrap();
+        let mine = OsStr::new("vera-runner.service");
+        assert!(!other_units(&units, mine));
+        std::os::unix::fs::symlink(units.join("sync.service"), wants.join("sync.service")).unwrap();
+        assert!(other_units(&units, mine));
+        std::fs::remove_dir_all(units).unwrap();
     }
 
     #[test]

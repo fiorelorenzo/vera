@@ -29,10 +29,16 @@ fn safe(url: &Url) -> bool {
     }
 }
 
-/// A client that follows redirects, as a release host answers with one, and never to an address that is not safe.
-pub(super) fn client() -> Client {
-    let follow = redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() > 10 || !safe(attempt.url()) {
+fn near(url: &Url) -> bool {
+    url.host_str().is_some_and(super::here)
+}
+
+/// A client that follows redirects, as a release host answers with one: never to an address that is not safe, and to
+/// this machine only when `local` says the download began there.
+fn client(local: bool) -> Client {
+    let follow = redirect::Policy::custom(move |attempt| {
+        let url = attempt.url();
+        if attempt.previous().len() > 10 || !safe(url) || (near(url) && !local) {
             attempt.error("the server sent the download somewhere it may not come from")
         } else {
             attempt.follow()
@@ -63,7 +69,7 @@ pub(super) async fn fetch(
         Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
         Err(error) => return Err(error.into()),
     };
-    let mut request = client().get(parsed);
+    let mut request = client(near(&parsed)).get(parsed);
     if held > 0 {
         request = request.header(header::RANGE, format!("bytes={held}-"));
     }

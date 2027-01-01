@@ -3,9 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::VecDeque,
     io::{self, Write},
     path::{Path, PathBuf},
 };
+use vera_protocol::SharedFolder;
 
 /// The name of the folder of the runner and of the default service.
 #[cfg(target_os = "macos")]
@@ -23,6 +25,8 @@ const MADE: &[&str] = &[
     "computer.json",
     "computer.new",
     "missing.json",
+    "probation.json",
+    "probation.new",
     "update.json",
     "lock",
     "bin",
@@ -213,11 +217,72 @@ pub enum Unfit {
     Data(PathBuf),
     #[error("a job cannot work inside a git folder")]
     Git,
+    /// A folder of the system, of programs or of their settings.
+    #[error("{0} holds system files, programs or their settings")]
+    System(PathBuf),
+    /// Something in it a program outside listens on, or runs later by itself.
+    #[error("{0} can start programs or talk to them")]
+    Opens(PathBuf),
+    #[error("{0} is inside the folder the agents work in, where they would not see it")]
+    InWork(PathBuf),
 }
 
-/// The folder a person gives the jobs, with no link on the way to it: never the home, nor one that holds it, nor the
-/// runner's own.
+/// A folder a person gives the jobs to read, besides `work`: not one inside it, which a job on a copy of it would not see.
+pub fn given_read(folder: &Path, work: &Path, home: &Path, data: &Data) -> Result<PathBuf, Unfit> {
+    let real = given(folder, home, data)?;
+    if real != work && real.starts_with(work) {
+        return Err(Unfit::InWork(real));
+    }
+    Ok(real)
+}
+
+/// The folder a person gives the jobs to work in, when they may already read `reads`.
+pub fn given_work(
+    folder: &Path,
+    reads: &[PathBuf],
+    home: &Path,
+    data: &Data,
+) -> Result<PathBuf, Unfit> {
+    let real = given(folder, home, data)?;
+    match reads
+        .iter()
+        .find(|read| **read != real && read.starts_with(&real))
+    {
+        Some(inside) => Err(Unfit::InWork(inside.clone())),
+        None => Ok(real),
+    }
+}
+
+/// Whether the folder is still there as it was chosen: itself, and no link put in its place.
+fn there(folder: &Path) -> bool {
+    folder.is_dir() && folder.canonicalize().is_ok_and(|real| real == folder)
+}
+
+/// The folders of `record` as the computer reports them.
+pub fn shared(record: &Record) -> Vec<SharedFolder> {
+    std::iter::once((&record.work, true))
+        .chain(record.reads.iter().map(|folder| (folder, false)))
+        .map(|(path, work)| SharedFolder {
+            path: path.display().to_string(),
+            work,
+            missing: !there(path),
+        })
+        .collect()
+}
+
+/// The folder a person gives the jobs, with no link on the way to it. Never the home or what holds it, nor the runner's
+/// own, nor a folder of the system, of programs or of their settings, nor one with something in it that a program
+/// outside listens on or runs by itself.
 pub fn given(folder: &Path, home: &Path, data: &Data) -> Result<PathBuf, Unfit> {
+    let real = placed(folder, home, data)?;
+    match opens(&real).or_else(|| linked_from_the_start(&real, home)) {
+        Some(found) => Err(Unfit::Opens(found)),
+        None => Ok(real),
+    }
+}
+
+/// [`given`] without looking inside: what a folder chosen before is held to, since a job writes in the one it works in.
+pub fn placed(folder: &Path, home: &Path, data: &Data) -> Result<PathBuf, Unfit> {
     let real = folder
         .canonicalize()
         .ok()
@@ -235,7 +300,131 @@ pub fn given(folder: &Path, home: &Path, data: &Data) -> Result<PathBuf, Unfit> 
     {
         return Err(Unfit::Git);
     }
+    if system(&real, home) {
+        return Err(Unfit::System(real));
+    }
     Ok(real)
+}
+
+/// What the system and its services run or keep: nothing in these, and nothing that holds one, is given.
+const SYSTEM: &[&str] = &[
+    "/bin",
+    "/sbin",
+    "/usr",
+    "/etc",
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/boot",
+    "/nix",
+    "/proc",
+    "/sys",
+    "/dev",
+    "/run",
+    "/var/run",
+    "/var/spool",
+    "/Library",
+    "/System",
+    "/Applications",
+];
+/// Folders of the home with programs and what starts with the session. Every folder whose name starts with a dot is one
+/// too: there programs keep settings, keys and what they run.
+const OF_HOME: &[&str] = &["Applications", "Library", "bin"];
+
+fn system(real: &Path, home: &Path) -> bool {
+    let full = |path: &str| {
+        Path::new(path)
+            .canonicalize()
+            .unwrap_or_else(|_| PathBuf::from(path))
+    };
+    let listed = SYSTEM.iter().any(|kept| {
+        let kept = full(kept);
+        real.starts_with(&kept) || kept.starts_with(real)
+    });
+    // The temporary folder itself, where programs leave their sockets for one another: a folder inside it is a folder.
+    let temporary = cfg!(unix) && full("/tmp").starts_with(real);
+    let of_home = real
+        .strip_prefix(home)
+        .ok()
+        .and_then(|inside| inside.components().next())
+        .is_some_and(|first| {
+            let first = first.as_os_str().to_string_lossy();
+            first.starts_with('.') || OF_HOME.iter().any(|kept| first.eq_ignore_ascii_case(kept))
+        });
+    listed || temporary || of_home
+}
+
+/// The first thing in a folder that a program outside listens on, or that is run by itself once linked where the system
+/// looks: a socket, a pipe, a folder of units or of login items. The nearest are looked at first, and not without end.
+fn opens(folder: &Path) -> Option<PathBuf> {
+    const MOST: usize = 50_000;
+    let mut waiting = VecDeque::from([folder.to_owned()]);
+    let mut seen = 0;
+    while let Some(at) = waiting.pop_front() {
+        let Ok(entries) = std::fs::read_dir(&at) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            seen += 1;
+            if seen > MOST {
+                return None;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                let name = entry.file_name();
+                let units = (name == "user" || name == "system")
+                    && at.file_name().is_some_and(|parent| parent == "systemd");
+                if units
+                    || ["LaunchAgents", "LaunchDaemons", "autostart"]
+                        .iter()
+                        .any(|kept| name == *kept)
+                {
+                    return Some(entry.path());
+                }
+                waiting.push_back(entry.path());
+            } else if listens(kind) {
+                return Some(entry.path());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn listens(kind: std::fs::FileType) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    kind.is_socket() || kind.is_fifo()
+}
+
+#[cfg(not(unix))]
+fn listens(_: std::fs::FileType) -> bool {
+    false
+}
+
+/// Something the system starts by itself that is, through a link, a file of this folder, as dotfiles are kept.
+fn linked_from_the_start(folder: &Path, home: &Path) -> Option<PathBuf> {
+    [
+        ".config/systemd/user",
+        ".config/autostart",
+        "Library/LaunchAgents",
+    ]
+    .iter()
+    .flat_map(|place| {
+        let place = home.join(place);
+        let inside = std::fs::read_dir(&place)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path());
+        std::iter::once(place.clone()).chain(inside)
+    })
+    .find(|started| {
+        started
+            .canonicalize()
+            .is_ok_and(|real| real.starts_with(folder))
+    })
 }
 
 /// A new folder of the jobs' own in the home: `Vera`, or the first of `Vera-2`, `Vera-3` and so on that holds nothing.
@@ -298,6 +487,108 @@ mod tests {
             given(&home.join("lavori"), &home, &data).unwrap(),
             home.join("lavori")
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folders_that_start_programs_or_open_sockets_are_never_given() {
+        // Short: the address of a socket holds little, and the temporary folder of macOS is long.
+        let root = PathBuf::from(format!(
+            "/tmp/v{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..8]
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let home = root.join("home");
+        let data = Data(root.join("data"));
+        std::fs::create_dir_all(&data.0).unwrap();
+        let folder = |path: &str| {
+            let folder = home.join(path);
+            std::fs::create_dir_all(&folder).unwrap();
+            folder
+        };
+        for hidden in [
+            ".config/systemd/user",
+            ".ssh",
+            ".local/bin",
+            "bin",
+            "Library/LaunchAgents",
+        ] {
+            let at = folder(hidden);
+            assert!(
+                matches!(given(&at, &home, &data), Err(Unfit::System(_))),
+                "{hidden}"
+            );
+        }
+        for system in ["/", "/etc", "/usr/share", "/dev", "/var/run", "/tmp"] {
+            let refused = given(Path::new(system), &home, &data);
+            assert!(
+                matches!(refused, Err(Unfit::System(_) | Unfit::Home)),
+                "{system}: {refused:?}"
+            );
+        }
+        // Found there, however deep.
+        let listened = folder("p/deep/er");
+        let _socket = std::os::unix::net::UnixListener::bind(listened.join("s")).unwrap();
+        assert!(matches!(
+            given(&home.join("p"), &home, &data),
+            Err(Unfit::Opens(_))
+        ));
+        folder("q/Backup/LaunchAgents");
+        assert!(matches!(
+            given(&home.join("q"), &home, &data),
+            Err(Unfit::Opens(_))
+        ));
+        folder("r/dotfiles/systemd/user");
+        assert!(matches!(
+            given(&home.join("r"), &home, &data),
+            Err(Unfit::Opens(_))
+        ));
+        let plain = folder("lavori/systemd-notes/src");
+        assert!(
+            given(&home.join("lavori"), &home, &data).is_ok(),
+            "{plain:?}"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_read_folder_inside_the_work_folder_is_refused_and_one_gone_is_reported_missing() {
+        let root = scratch();
+        let home = root.join("home");
+        let data = Data(root.join("data"));
+        let (work, lists) = (home.join("Vera"), home.join("Listini"));
+        let inside = work.join("dentro");
+        for folder in [&data.0, &inside, &lists] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        assert_eq!(
+            given_read(&inside, &work, &home, &data),
+            Err(Unfit::InWork(inside.clone()))
+        );
+        assert_eq!(given_read(&lists, &work, &home, &data), Ok(lists.clone()));
+        assert_eq!(
+            given_work(&work, std::slice::from_ref(&inside), &home, &data),
+            Err(Unfit::InWork(inside.clone()))
+        );
+        let record = Record {
+            server: "https://vera.example.com".into(),
+            name: "Portatile".into(),
+            work: work.clone(),
+            reads: vec![lists.clone()],
+            service: "s".into(),
+            model: None,
+            models: None,
+            omp: None,
+            lingering: false,
+        };
+        let missing = |record: &Record| -> Vec<bool> {
+            shared(record).iter().map(|folder| folder.missing).collect()
+        };
+        assert_eq!(missing(&record), [false, false]);
+        std::fs::remove_dir(&lists).unwrap();
+        assert_eq!(missing(&record), [false, true]);
         std::fs::remove_dir_all(root).unwrap();
     }
 

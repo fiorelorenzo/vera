@@ -4,7 +4,7 @@
 //! A removed computer is cut at once, and so is one whose line another connection has taken.
 
 use super::{Shared, shared::Seat};
-use crate::App;
+use crate::{App, computers::bounded};
 use axum::{
     extract::{
         State, WebSocketUpgrade,
@@ -22,7 +22,7 @@ use tokio::{
 use uuid::Uuid;
 use vera_database::{Database, Error, Note, Runner, Taken};
 use vera_protocol::{
-    ActionId, ConversationId, Machine, Refusal, Update, VERSION,
+    ActionId, ConversationId, Refusal, Update, VERSION,
     runner::{FromRunner, ToRunner},
 };
 
@@ -52,27 +52,6 @@ pub async fn watch_computers(db: Database) {
             tracing::warn!("computers that are gone could not be turned off: {error}");
         }
     }
-}
-
-/// What a computer says of itself, cut to what a page can show: the rest of it is not kept.
-fn bounded(mut machine: Machine) -> Machine {
-    const LONGEST_NAME: usize = 100;
-    const LONGEST_PATH: usize = 1024;
-    const MOST_FOLDERS: usize = 32;
-    let short = |text: &mut String| {
-        let end = (0..=LONGEST_NAME.min(text.len())).rfind(|&end| text.is_char_boundary(end));
-        text.truncate(end.unwrap_or_default());
-    };
-    short(&mut machine.version);
-    short(&mut machine.system);
-    if let Some(version) = &mut machine.update_failed {
-        short(version);
-    }
-    machine.folders.retain(|folder| {
-        folder.path.len() <= LONGEST_PATH && !folder.path.chars().any(char::is_control)
-    });
-    machine.folders.truncate(MOST_FOLDERS);
-    machine
 }
 
 pub async fn connect(

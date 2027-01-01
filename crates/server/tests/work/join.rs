@@ -46,11 +46,17 @@ impl Laptop {
     }
 
     pub fn command(&self, words: &[&str]) -> Command {
+        let mut command = self.command_without_omp(words);
+        command.env("VERA_OMP", &self.omp);
+        command
+    }
+
+    /// As a person types it, who has no omp to give.
+    pub fn command_without_omp(&self, words: &[&str]) -> Command {
         let mut command = Command::new(runner());
         command
-            .arg("--omp")
-            .arg(&self.omp)
             .args(words)
+            .env_remove("VERA_OMP")
             .env("HOME", &self.home.0)
             .env("VERA_DATA", &self.data.0)
             .env("LANG", "C")
@@ -374,6 +380,188 @@ async fn leaving_takes_the_computer_off_the_server_or_says_it_could_not() {
     assert_eq!(exit, 10, "{said}");
     assert!(said.contains("remove this computer in Vera"), "{said}");
     assert!(!studio.data.0.exists());
+}
+
+/// What the computer keeps of being one.
+fn record(computer: &Laptop) -> Value {
+    let read = std::fs::read(computer.data.0.join("computer.json")).unwrap();
+    serde_json::from_slice(&read).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_server_gets_nothing_of_the_first_and_every_folder_is_named() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let first = Server::start(&t);
+    let second = Server::start(&t);
+    let (_, token, _) = with_agent(&t, "Luca").await;
+    let studio = Laptop::new(&omp);
+    let models = studio.home.0.join("models.yml");
+    std::fs::write(&models, "{}").unwrap();
+    joined(
+        &first,
+        &token,
+        &studio,
+        &["--models", models.to_str().unwrap(), "--model", "a/b"],
+    )
+    .await;
+    let (chosen, lists) = (
+        studio.home.0.join("Progetto"),
+        studio.home.0.join("Listini"),
+    );
+    std::fs::create_dir(&chosen).unwrap();
+    std::fs::create_dir(&lists).unwrap();
+    let (exit, said) = studio.run(&["folders", "work", chosen.to_str().unwrap()]);
+    assert_eq!(exit, 0, "{said}");
+    let (exit, said) = studio.run(&["folders", "add", lists.to_str().unwrap()]);
+    assert_eq!(exit, 0, "{said}");
+
+    // Removed in Vera, as the runner finds out: the token goes and the rest is kept for the same server, which is
+    // told of every folder it may use again.
+    std::fs::remove_file(studio.data.0.join("token")).unwrap();
+    let said = joined(&first, &token, &studio, &[]).await;
+    let connected = said
+        .lines()
+        .find(|line| line.starts_with("Connected"))
+        .unwrap();
+    for folder in [&chosen, &lists] {
+        let folder = folder.canonicalize().unwrap().display().to_string();
+        assert!(connected.contains(&folder), "{connected}");
+    }
+
+    std::fs::remove_file(studio.data.0.join("token")).unwrap();
+    let said = joined(&second, &token, &studio, &[]).await;
+    let kept = record(&studio);
+    assert_eq!(kept["reads"], json!([]), "{kept}");
+    assert_eq!(kept["model"], Value::Null, "{kept}");
+    assert_eq!(kept["models"], Value::Null, "{kept}");
+    assert!(
+        !kept["work"].as_str().unwrap().contains("Progetto"),
+        "{kept}"
+    );
+    assert!(!said.contains("Listini"), "{said}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_that_cannot_get_its_omp_waits_and_says_so() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let server = Server::start(&t);
+    let (luca, token, _) = with_agent(&t, "Luca").await;
+    let studio = Laptop::new(&omp);
+    joined(&server, &token, &studio, &[]).await;
+    // It has no omp given, and cannot write its own.
+    let mut kept = record(&studio);
+    kept["omp"] = Value::Null;
+    std::fs::write(studio.data.0.join("computer.json"), kept.to_string()).unwrap();
+    let place = studio.data.0.join("omp");
+    let _ = std::fs::remove_dir_all(&place);
+    std::fs::write(&place, "in the way").unwrap();
+
+    let mut work = Running::start(studio.command_without_omp(&["work"]));
+    let machine = async || {
+        t.db.computers(luca).await.unwrap()[0]
+            .machine
+            .clone()
+            .and_then(|machine| machine.engine_missing)
+    };
+    let end = Instant::now() + Duration::from_secs(30);
+    while machine().await.is_none() {
+        assert!(work.running(), "it left: {}", work.said());
+        assert!(Instant::now() < end, "never said: {}", work.said());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // Once it can, it goes on by itself.
+    std::fs::remove_file(&place).unwrap();
+    let ready = place.join(vera_omp::VERSION);
+    std::fs::create_dir_all(&ready).unwrap();
+    std::fs::copy(&omp, ready.join("omp")).unwrap();
+    let end = Instant::now() + Duration::from_secs(120);
+    while !t.db.computers(luca).await.unwrap()[0].on || machine().await.is_some() {
+        assert!(work.running(), "it left: {}", work.said());
+        assert!(Instant::now() < end, "never on: {}", work.said());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_taken_back_is_gone_while_the_work_that_used_it_goes_on_elsewhere() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let model = Model::start().await;
+    // After a notice of the runner it makes again the call that was cut.
+    model.again();
+    let server = Server::start(&t);
+    let (_, token, agent) = with_agent(&t, "Luca").await;
+    let studio = Laptop::new(&omp);
+    let models = studio.home.0.join("models.yml");
+    std::fs::write(&models, model.listing()).unwrap();
+    joined(
+        &server,
+        &token,
+        &studio,
+        &[
+            "--models",
+            models.to_str().unwrap(),
+            "--model",
+            "scripted/scripted",
+        ],
+    )
+    .await;
+    let old = studio.home.0.join("Vera");
+    let new = studio.home.0.join("Progetto");
+    std::fs::create_dir(&new).unwrap();
+    let _work = Running::start(studio.command(&["work"]));
+    let desk = Screen::new(&server.address, "desk", &token);
+    desk.ready().await;
+
+    // A command that is at work for longer than the test waits, and one after it.
+    let talk = desk.start(agent).await;
+    let bash = |command: &str| json!({ "command": command, "i": "Working" });
+    let long = bash("pwd >> started.txt; sleep 40; pwd >> late.txt");
+    let next = bash("pwd >> where.txt");
+    desk.app
+        .say(
+            talk,
+            format!("@@bash {long}\n@@bash {next}\n@@say fatto"),
+            None,
+        )
+        .await
+        .unwrap();
+    desk.until(talk, "asked", |s| !s.waiting().is_empty()).await;
+    let first = desk.shown(talk).waiting()[0];
+    desk.app.decide(talk, first, Decision::Allow).await.unwrap();
+    until(
+        "the command at work",
+        || old.join("started.txt").exists(),
+        || desk.shown(talk),
+    )
+    .await;
+
+    let changed = Instant::now();
+    let (exit, said) = studio.run(&["folders", "work", new.to_str().unwrap()]);
+    assert_eq!(exit, 0, "{said}");
+    // The command was cut, and the work goes on: the next one is asked for, in the new folder.
+    let again = |s: &crate::stage::Shown| s.waiting().iter().any(|&request| request != first);
+    desk.until(talk, "asked for the next command", again).await;
+    assert!(
+        changed.elapsed() < Duration::from_secs(30),
+        "{:?}",
+        changed.elapsed()
+    );
+    let request = desk.shown(talk).waiting()[0];
+    desk.app
+        .decide(talk, request, Decision::Allow)
+        .await
+        .unwrap();
+    until(
+        "the command in the new folder",
+        || new.join("where.txt").exists(),
+        || desk.shown(talk),
+    )
+    .await;
+    assert!(!old.join("late.txt").exists() && !old.join("where.txt").exists());
 }
 
 /// Answers every request with this status and body.

@@ -9,6 +9,7 @@
 use super::folder::now;
 use crate::engine::Error;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     io,
@@ -258,6 +259,9 @@ fn resolve(base: &Path, value: &str, home: Option<&Path>) -> PathBuf {
 /// What is kept of a copy beside it, where the job does not write.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Kept {
+    /// The repository it is a copy of; none in what was kept before it was written down.
+    #[serde(default)]
+    from: Option<PathBuf>,
     /// The commit the copy started from.
     base: String,
     branch: String,
@@ -299,6 +303,7 @@ impl Copy {
         .await?;
         let common = PathBuf::from(common);
         let shared = objects(&common.join("objects"))?;
+        own_copy(repository, conversation, &at, &record)?;
         let kept = match std::fs::read(&record) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(wrong)?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -317,6 +322,7 @@ impl Copy {
                 lay_out(&at, &common, &shared, branch, &base, &format)?;
                 let watched = configured(repository, &[repository.join(".git")], home).await;
                 let kept = Kept {
+                    from: Some(repository.to_owned()),
                     base,
                     branch: branch.to_owned(),
                     at: None,
@@ -466,6 +472,44 @@ impl Copy {
     }
 }
 
+/// Puts in place the copy of `repository`. The folder the agents work in may have been changed since the copy there
+/// was laid out: that one waits aside, with its commits, until its repository is worked on again.
+fn own_copy(repository: &Path, conversation: &Path, at: &Path, record: &Path) -> Result<(), Error> {
+    let aside = |repository: &Path| {
+        let hash = Sha256::digest(repository.as_os_str().as_encoded_bytes());
+        let name = format!(
+            "copy-{:08x}",
+            u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]])
+        );
+        (
+            conversation.join(&name),
+            conversation.join(format!("{name}.json")),
+        )
+    };
+    // The folder first and its record after: cut between the two, the next time ends the move.
+    let move_over = |from: &Path, to: &Path| match from.symlink_metadata() {
+        Ok(_) => std::fs::rename(from, to),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    };
+    if let Ok(bytes) = std::fs::read(record)
+        && let Ok(Kept {
+            from: Some(from), ..
+        }) = serde_json::from_slice(&bytes)
+        && from != repository
+    {
+        let (copy, kept) = aside(&from);
+        move_over(at, &copy)?;
+        std::fs::rename(record, kept)?;
+    }
+    let (copy, kept) = aside(repository);
+    if kept.exists() && !record.exists() {
+        move_over(&copy, at)?;
+        std::fs::rename(kept, record)?;
+    }
+    Ok(())
+}
+
 fn write(record: &Path, kept: &impl Serialize) -> Result<(), Error> {
     let whole = record.with_extension("tmp");
     std::fs::write(&whole, serde_json::to_vec(kept).map_err(wrong)?)?;
@@ -604,6 +648,44 @@ mod tests {
         ])
         .args(arguments);
         said(git).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_job_moved_to_another_repository_gets_its_own_copy_and_the_first_again_on_return() {
+        let root = std::env::temp_dir().join(format!("vera-moved-{}", uuid::Uuid::new_v4()));
+        let (one, two, conversation) = (root.join("one"), root.join("two"), root.join("c"));
+        for repository in [&one, &two] {
+            std::fs::create_dir_all(repository).unwrap();
+            run(repository, &["init", "-q", "-b", "main"]).await;
+            let message = repository.display().to_string();
+            run(
+                repository,
+                &["commit", "-q", "--allow-empty", "-m", &message],
+            )
+            .await;
+        }
+        std::fs::create_dir_all(&conversation).unwrap();
+        let of = |repository: &Path| {
+            let (repository, conversation) = (repository.to_owned(), conversation.clone());
+            async move {
+                Copy::of(&repository, &conversation, "vera/one", None)
+                    .await
+                    .unwrap()
+            }
+        };
+        let first = of(&one).await;
+        std::fs::write(first.at.join("note"), "kept").unwrap();
+        let second = of(&two).await;
+        assert_ne!(second.shared, first.shared);
+        assert_eq!(second.kept.base, run(&two, &["rev-parse", "HEAD"]).await);
+        assert!(
+            !second.at.join("note").exists(),
+            "the first repository's files"
+        );
+        let again = of(&one).await;
+        assert_eq!(again.kept.base, first.kept.base);
+        assert_eq!(std::fs::read(again.at.join("note")).unwrap(), b"kept");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[tokio::test]

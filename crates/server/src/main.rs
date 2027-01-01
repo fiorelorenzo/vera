@@ -311,7 +311,9 @@ fn routes(app: App) -> Router {
         .route("/runner", get(live::computer))
         .route(
             "/api/computer",
-            get(computers::there).delete(computers::leave),
+            get(computers::there)
+                .put(computers::describe)
+                .delete(computers::leave),
         )
         .merge(accounts::routes(app.clone()));
     if app.models.is_some() {

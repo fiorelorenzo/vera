@@ -1,6 +1,6 @@
 //! What the runner says to its person, in Italian and in English. A sentence one language lacks does not compile.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use vera_protocol::Missing;
 use vera_runner::computer::{Unfit, join};
 
@@ -199,14 +199,24 @@ impl Language {
         }
     }
 
-    pub fn connected(self, name: &str, work: &Path) -> String {
+    pub fn connected(self, name: &str, work: &Path, reads: &[PathBuf]) -> String {
         let work = work.display();
+        let reads = reads
+            .iter()
+            .map(|folder| folder.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let and_read = match self {
+            _ if reads.is_empty() => String::new(),
+            English => format!(" and may read {reads}"),
+            Italian => format!(" e possono leggere {reads}"),
+        };
         match self {
             English => format!(
-                "Connected: \"{name}\" is among your computers. Agents work in {work}. To see and choose the folders they may use: vera-runner folders"
+                "Connected: \"{name}\" is among your computers. Agents work in {work}{and_read}. To see and choose the folders they may use: vera-runner folders"
             ),
             Italian => format!(
-                "Collegato: \"{name}\" è tra i tuoi computer. Gli agenti lavorano in {work}. Per vedere e scegliere le cartelle che possono usare: vera-runner folders"
+                "Collegato: \"{name}\" è tra i tuoi computer. Gli agenti lavorano in {work}{and_read}. Per vedere e scegliere le cartelle che possono usare: vera-runner folders"
             ),
         }
     }
@@ -318,14 +328,21 @@ impl Language {
         }
     }
 
-    pub fn folder(self, folder: &Path, work: bool) -> String {
-        let folder = folder.display();
-        match (self, work) {
-            (English, true) => format!("{folder}  (agents work here)"),
-            (Italian, true) => format!("{folder}  (qui lavorano gli agenti)"),
-            (English, false) => format!("{folder}  (read only)"),
-            (Italian, false) => format!("{folder}  (sola lettura)"),
-        }
+    pub fn folder(self, folder: &str, work: bool, missing: bool) -> String {
+        let how = match (self, work) {
+            (English, true) => "agents work here",
+            (Italian, true) => "qui lavorano gli agenti",
+            (English, false) => "read only",
+            (Italian, false) => "sola lettura",
+        };
+        let gone = match self {
+            _ if !missing => "",
+            English => "  MISSING: not there, or not one that can be given; agents do not see it",
+            Italian => {
+                "  MANCA: non c'è, o non è una che si può affidare; gli agenti non la vedono"
+            }
+        };
+        format!("{folder}  ({how}){gone}")
     }
 
     pub fn unfit(self, unfit: &Unfit) -> String {
@@ -346,6 +363,30 @@ impl Language {
             (Italian, Unfit::Git) => {
                 "Gli agenti non possono lavorare dentro una cartella di git.".to_owned()
             }
+            (English, Unfit::System(path)) => format!(
+                "{} holds system files, programs or their settings: agents are never given it.",
+                path.display()
+            ),
+            (Italian, Unfit::System(path)) => format!(
+                "{} contiene file di sistema, programmi o le loro impostazioni: agli agenti non si affida.",
+                path.display()
+            ),
+            (English, Unfit::Opens(path)) => format!(
+                "{} can start programs or talk to them: agents are never given a folder with it.",
+                path.display()
+            ),
+            (Italian, Unfit::Opens(path)) => format!(
+                "{} può avviare programmi o parlare con loro: agli agenti non si affida una cartella che lo contiene.",
+                path.display()
+            ),
+            (English, Unfit::InWork(path)) => format!(
+                "{} would be inside the folder the agents work in, where they would not see it. Remove it from the list first, or choose another folder.",
+                path.display()
+            ),
+            (Italian, Unfit::InWork(path)) => format!(
+                "{} sarebbe dentro la cartella in cui lavorano gli agenti, dove non la vedrebbero. Toglila prima dall'elenco, o scegli un'altra cartella.",
+                path.display()
+            ),
         }
     }
 

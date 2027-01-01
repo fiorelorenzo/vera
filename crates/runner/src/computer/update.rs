@@ -31,6 +31,15 @@ pub const VERSION: &str = match option_env!("VERA_RUNNER_VERSION") {
 /// The key the releases are signed with, as `minisign` writes a public key, given to the builds that are released. A
 /// build without one takes no update.
 pub const KEY: Option<&str> = option_env!("VERA_RUNNER_PUBLIC_KEY");
+// One that took the version of the sources would take an older release for a newer one.
+const _: () = assert!(
+    KEY.is_none() || option_env!("VERA_RUNNER_VERSION").is_some(),
+    "a build with VERA_RUNNER_PUBLIC_KEY names its release in VERA_RUNNER_VERSION"
+);
+/// How long a release runs, with work done, before the one before it goes.
+const PROVEN_AFTER: Duration = Duration::from_secs(60 * 60);
+/// Crashes of a release on probation after which the one before takes its place.
+const CRASHES: u32 = 3;
 
 /// How long a new runner has to report to the server before the old one goes on.
 pub const REPORT_WITHIN: Duration = Duration::from_secs(60);
@@ -60,6 +69,8 @@ pub enum Error {
     Prepare(String),
     #[error("the new runner did not report to the server")]
     Silent,
+    #[error("the releases may not be downloaded from {0}: refused")]
+    From(String),
     #[error("the update could not be written: {0}")]
     Write(#[from] io::Error),
 }
@@ -92,8 +103,18 @@ pub fn offered(update: &Update) -> bool {
 }
 
 /// Brings the release of `update` into the data folder and checks it: newer than this runner, signed with `key` for its
-/// version and this system. Gives the program, ready to be tried.
-pub async fn fetch(data: &Data, update: &Update, key: &str) -> Result<PathBuf, Error> {
+/// version and this system. Gives the program, ready to be tried. `here` says the server is this machine itself.
+pub async fn fetch(data: &Data, update: &Update, key: &str, here: bool) -> Result<PathBuf, Error> {
+    // A server elsewhere must not have this computer ask something of itself, and an address with a query is not a
+    // folder of releases.
+    let from = reqwest::Url::parse(&update.from).ok().filter(|from| {
+        from.query().is_none()
+            && from.fragment().is_none()
+            && (here || !from.host_str().is_some_and(super::here))
+    });
+    if from.is_none() {
+        return Err(Error::From(update.from.clone()));
+    }
     if !offered(update) {
         return Err(Error::Older(update.version.clone()));
     }
@@ -215,8 +236,9 @@ pub async fn trial(new: &Path, data: &Data, version: &str, within: Duration) -> 
     // A group of its own, so that all it started ends with it.
     #[cfg(unix)]
     command.process_group(0);
-    let mut child = command.spawn().map_err(|_| Error::Silent)?;
-    let Some(out) = child.stdout.take() else {
+    // Dropped with the trial, however it ends: given up in the middle, all it started ends too.
+    let mut child = Tried(command.spawn().map_err(|_| Error::Silent)?);
+    let Some(out) = child.0.stdout.take() else {
         return Err(Error::Silent);
     };
     let reported = async {
@@ -231,9 +253,13 @@ pub async fn trial(new: &Path, data: &Data, version: &str, within: Duration) -> 
     };
     let heard = timeout(within, reported).await.unwrap_or(false);
     // Given the time to leave in good order when it has reported.
-    let left = heard && timeout(Duration::from_secs(30), child.wait()).await.is_ok();
+    let left = heard
+        && timeout(Duration::from_secs(30), child.0.wait())
+            .await
+            .is_ok();
     if !left {
-        end(&mut child).await;
+        child.end();
+        let _ = child.0.wait().await;
     }
     if heard { Ok(()) } else { Err(Error::Silent) }
 }
@@ -243,21 +269,139 @@ pub fn reported(version: &str) -> String {
     format!("reported {version}")
 }
 
-async fn end(child: &mut Child) {
-    #[cfg(unix)]
-    if let Some(group) = child
-        .id()
-        .and_then(|id| i32::try_from(id).ok())
-        .and_then(rustix::process::Pid::from_raw)
-    {
-        // Already gone is as good.
-        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+struct Tried(Child);
+
+impl Tried {
+    /// Ends the new runner and everything it started, while it was not waited for.
+    fn end(&mut self) {
+        #[cfg(unix)]
+        if let Some(group) = self
+            .0
+            .id()
+            .and_then(|id| i32::try_from(id).ok())
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            // Already gone is as good.
+            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        }
+        let _ = self.0.start_kill();
     }
-    let _ = child.kill().await;
 }
 
-/// Puts the new runner where the service finds it, in one step.
-pub fn install(new: &Path, data: &Data) -> io::Result<()> {
+impl Drop for Tried {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+/// A release that has taken over and has not yet shown it holds: how long it has run, and whether it did any work.
+#[derive(Serialize, Deserialize)]
+struct Probation {
+    version: String,
+    /// Seconds since 1970.
+    since: u64,
+    worked: bool,
+    /// It was running: a start that finds this set is one after a crash.
+    running: bool,
+    crashes: u32,
+}
+
+fn probation(data: &Data) -> Option<Probation> {
+    serde_json::from_slice(&std::fs::read(data.0.join("probation.json")).ok()?).ok()
+}
+
+fn keep(data: &Data, probation: &Probation) -> io::Result<()> {
+    let new = data.0.join("probation.new");
+    std::fs::write(&new, serde_json::to_vec(probation)?)?;
+    std::fs::rename(new, data.0.join("probation.json"))
+}
+
+fn change(data: &Data, change: impl FnOnce(&mut Probation)) -> io::Result<()> {
+    match probation(data) {
+        Some(mut probation) => {
+            change(&mut probation);
+            keep(data, &probation)
+        }
+        None => Ok(()),
+    }
+}
+
+/// The runner that held, kept while the one after it is on probation.
+fn previous(data: &Data) -> PathBuf {
+    data.program().with_extension("previous")
+}
+
+/// Counts a start of the installed runner. True when it has crashed so often that the one before takes its place.
+pub fn starting(data: &Data) -> io::Result<bool> {
+    let mut crashed = false;
+    change(data, |probation| {
+        probation.crashes += u32::from(probation.running);
+        probation.running = true;
+        crashed = probation.crashes >= CRASHES;
+    })?;
+    Ok(crashed && previous(data).is_file())
+}
+
+/// The installed runner ends in good order.
+pub fn stopped(data: &Data) -> io::Result<()> {
+    change(data, |probation| probation.running = false)
+}
+
+/// A piece of work was done.
+pub fn worked(data: &Data) -> io::Result<()> {
+    match probation(data) {
+        Some(probation) if !probation.worked => change(data, |probation| probation.worked = true),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the release that took over is still on probation.
+pub fn on_probation(data: &Data) -> bool {
+    probation(data).is_some()
+}
+
+/// Lets go of the runner before once this one has run long enough with work done. True when it did now.
+pub fn confirm(data: &Data) -> io::Result<bool> {
+    let proven = probation(data).is_some_and(|probation| {
+        probation.worked && now().saturating_sub(probation.since) >= PROVEN_AFTER.as_secs()
+    });
+    if proven {
+        match std::fs::remove_file(previous(data)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        std::fs::remove_file(data.0.join("probation.json"))?;
+    }
+    Ok(proven)
+}
+
+/// Puts the runner before back in its place, and gives up on this release for good.
+pub fn go_back(data: &Data) -> io::Result<()> {
+    let Some(probation) = probation(data) else {
+        return Ok(());
+    };
+    std::fs::rename(previous(data), data.program())?;
+    fail(data, &probation.version, true)?;
+    std::fs::remove_file(data.0.join("probation.json"))
+}
+
+/// Puts the new runner where the service finds it, in one step, and keeps the one that held until the new one has
+/// shown it does.
+pub fn install(new: &Path, data: &Data, version: &str) -> io::Result<()> {
+    // A release that never held is not what is gone back to: the one kept before it still is.
+    if !(on_probation(data) && previous(data).is_file()) {
+        std::fs::copy(data.program(), previous(data))?;
+    }
+    keep(
+        data,
+        &Probation {
+            version: version.to_owned(),
+            since: now(),
+            worked: false,
+            running: false,
+            crashes: 0,
+        },
+    )?;
     std::fs::rename(new, data.program())?;
     let _ = std::fs::remove_dir_all(data.0.join("update"));
     let _ = std::fs::remove_file(data.0.join("update.json"));
@@ -269,6 +413,9 @@ struct Failed {
     version: String,
     /// Seconds since 1970.
     at: u64,
+    /// It took over and crashed over and over: not tried again.
+    #[serde(default)]
+    for_good: bool,
 }
 
 fn now() -> u64 {
@@ -281,9 +428,14 @@ fn now() -> u64 {
 /// Keeps that `version` did not come through, and takes what was downloaded of it away.
 pub fn gave_up(data: &Data, version: &str) -> io::Result<()> {
     let _ = std::fs::remove_dir_all(data.0.join("update"));
+    fail(data, version, false)
+}
+
+fn fail(data: &Data, version: &str, for_good: bool) -> io::Result<()> {
     let failed = Failed {
         version: version.to_owned(),
         at: now(),
+        for_good,
     };
     std::fs::write(data.0.join("update.json"), serde_json::to_vec(&failed)?)
 }
@@ -302,7 +454,8 @@ pub fn went_back(data: &Data) -> Option<String> {
 /// Whether `version` came back so lately that it is not tried again yet.
 pub fn just_failed(data: &Data, version: &str) -> bool {
     failed(data).is_some_and(|failed| {
-        failed.version == version && now().saturating_sub(failed.at) < TRY_AGAIN.as_secs()
+        failed.version == version
+            && (failed.for_good || now().saturating_sub(failed.at) < TRY_AGAIN.as_secs())
     })
 }
 
@@ -360,7 +513,7 @@ mod tests {
         let good = format!("app-v999.0.0 {asset}");
 
         let (_served, update) = release("999.0.0", file, signed(&keys, file, &good)).await;
-        let program = fetch(&data, &update, &key).await.unwrap();
+        let program = fetch(&data, &update, &key, true).await.unwrap();
         assert_eq!(std::fs::read(&program).unwrap(), file);
         std::fs::remove_file(program).unwrap();
 
@@ -368,36 +521,147 @@ mod tests {
         let mut changed = file.to_vec();
         changed.extend_from_slice(b"rm -rf ~\n");
         let (_served, update) = release("999.0.0", &changed, signed(&keys, file, &good)).await;
-        let refused = fetch(&data, &update, &key).await;
+        let refused = fetch(&data, &update, &key, true).await;
         assert!(matches!(refused, Err(Error::Signature)), "{refused:?}");
 
         // A signature of somebody else.
         let stranger = KeyPair::generate_unencrypted_keypair().unwrap();
         let (_served, update) = release("999.0.0", file, signed(&stranger, file, &good)).await;
-        let refused = fetch(&data, &update, &key).await;
+        let refused = fetch(&data, &update, &key, true).await;
         assert!(matches!(refused, Err(Error::Signature)), "{refused:?}");
 
         // A release of before, with its true signature, served as a new one.
         let old = signed(&keys, file, &format!("app-v0.0.1 {asset}"));
         let (_served, update) = release("999.0.0", file, old).await;
-        let refused = fetch(&data, &update, &key).await;
+        let refused = fetch(&data, &update, &key, true).await;
         assert!(matches!(refused, Err(Error::Other(_))), "{refused:?}");
 
         // The release of another system.
         let other = signed(&keys, file, "app-v999.0.0 vera-runner-plan9-386");
         let (_served, update) = release("999.0.0", file, other).await;
-        let refused = fetch(&data, &update, &key).await;
+        let refused = fetch(&data, &update, &key, true).await;
         assert!(matches!(refused, Err(Error::Other(_))), "{refused:?}");
 
         // An older version is not even asked for.
         let old = signed(&keys, file, &format!("app-v0.0.1 {asset}"));
         let (served, update) = release("0.0.1", file, old).await;
-        let refused = fetch(&data, &update, &key).await;
+        let refused = fetch(&data, &update, &key, true).await;
         assert!(matches!(refused, Err(Error::Older(_))), "{refused:?}");
         assert!(served.ranges().is_empty());
 
         assert!(!data.0.join("update/vera-runner").exists());
         std::fs::remove_dir_all(data.0).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_release_is_fetched_from_this_machine_only_for_a_server_here_and_with_no_query() {
+        let keys = KeyPair::generate_unencrypted_keypair().unwrap();
+        let data = Data(scratch("from"));
+        let served = Served::new(b"x".to_vec()).await;
+        for (from, here) in [
+            (served.address.clone(), false),
+            (format!("{}/?x=1", served.address), true),
+            ("https://releases.example.com/?token=1".to_owned(), false),
+            (served.address.replace("127.0.0.1", "localhost"), false),
+        ] {
+            let update = Update {
+                version: "999.0.0".into(),
+                from: from.clone(),
+            };
+            let refused = fetch(&data, &update, &keys.pk.to_base64(), here).await;
+            assert!(
+                matches!(refused, Err(Error::From(_))),
+                "{from}: {refused:?}"
+            );
+        }
+        assert!(served.ranges().is_empty(), "{:?}", served.ranges());
+        std::fs::remove_dir_all(data.0).unwrap();
+    }
+
+    #[test]
+    fn the_runner_before_stays_until_an_hour_with_work_and_comes_back_after_crashes() {
+        let data = Data(scratch("probation"));
+        std::fs::create_dir_all(data.0.join("bin")).unwrap();
+        std::fs::create_dir_all(data.0.join("update")).unwrap();
+        let place = |name: &str, says: &str| {
+            let file = data.0.join(name);
+            std::fs::write(&file, says).unwrap();
+            file
+        };
+        let read = |file: PathBuf| std::fs::read_to_string(file).unwrap();
+        let previous = data.0.join("bin/vera-runner.previous");
+        place("bin/vera-runner", "one");
+        install(&place("update/vera-runner", "two"), &data, "999.0.0").unwrap();
+        assert_eq!(read(previous.clone()), "one");
+        assert!(on_probation(&data));
+
+        // A good start and a good end, again and again, are no crash.
+        for _ in 0..5 {
+            assert!(!starting(&data).unwrap());
+            stopped(&data).unwrap();
+        }
+        // Work done, and not an hour yet.
+        worked(&data).unwrap();
+        assert!(!confirm(&data).unwrap());
+        // A later release does not take the place of the one that held.
+        std::fs::create_dir_all(data.0.join("update")).unwrap();
+        install(&place("update/vera-runner", "three"), &data, "999.1.0").unwrap();
+        assert_eq!(read(previous.clone()), "one");
+
+        // It starts and dies, over and over.
+        let mut back = false;
+        for _ in 0..6 {
+            if starting(&data).unwrap() {
+                back = true;
+                break;
+            }
+        }
+        assert!(back, "never went back");
+        go_back(&data).unwrap();
+        assert_eq!(read(data.program()), "one");
+        assert!(!previous.exists() && !on_probation(&data));
+        assert!(just_failed(&data, "999.1.0"));
+        assert_eq!(went_back(&data).as_deref(), Some("999.1.0"));
+
+        // An hour and work done: the one before goes.
+        std::fs::create_dir_all(data.0.join("update")).unwrap();
+        install(&place("update/vera-runner", "four"), &data, "999.2.0").unwrap();
+        let file = data.0.join("probation.json");
+        let mut kept: serde_json::Value = serde_json::from_str(&read(file.clone())).unwrap();
+        kept["since"] = (kept["since"].as_u64().unwrap() - 3600).into();
+        std::fs::write(&file, kept.to_string()).unwrap();
+        assert!(!confirm(&data).unwrap(), "no work was done");
+        worked(&data).unwrap();
+        assert!(confirm(&data).unwrap());
+        assert!(!previous.exists() && !on_probation(&data));
+        std::fs::remove_dir_all(data.0).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_trial_given_up_in_the_middle_ends_all_it_started() {
+        let folder = scratch("cancel");
+        let data = Data(folder.clone());
+        let (started, left) = (folder.join("started"), folder.join("left"));
+        let program = folder.join("hung");
+        let script = format!(
+            "#!/bin/sh\nsh -c 'sleep 3; echo still > {}' &\n: > {}\nwait\n",
+            left.display(),
+            started.display()
+        );
+        std::fs::write(&program, script).unwrap();
+        omp::executable(&program).unwrap();
+        tokio::select! {
+            ended = trial(&program, &data, "9.0.0", Duration::from_secs(60)) => panic!("{ended:?}"),
+            () = async {
+                while !started.exists() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            } => {}
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert!(!left.exists(), "what the trial started went on");
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[cfg(unix)]

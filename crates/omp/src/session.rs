@@ -435,6 +435,10 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
     if let Some(models) = &setup.models {
         tokio::fs::write(setup.home.join("agent/models.yml"), models).await?;
     }
+    let (saved, works) = (setup.saved.clone(), setup.folder.clone());
+    tokio::task::spawn_blocking(move || crate::saved::moved(&saved, &works))
+        .await
+        .map_err(io::Error::other)??;
     let project: Vec<_> = project::instructions(&folder, &data)
         .await?
         .into_iter()
