@@ -79,6 +79,8 @@ impl<T: PartialEq> Ring<T> {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Word {
+    /// The order they came with, the latest when they were sent again.
+    pub order: ActionId,
     /// As it was given to the agent.
     pub text: String,
     /// How many times what omp saved held the same text before these: more than that, and these were read.
@@ -87,6 +89,10 @@ pub(crate) struct Word {
     pub given: bool,
     /// omp took them in: the model has them once it answers.
     pub heard: bool,
+    /// A process since lost had taken them in: the model may have been asked with them, so they cannot be said
+    /// removed. Whether it read them is known when omp saved them or the next process takes them in.
+    #[serde(default)]
+    pub lost: bool,
 }
 
 /// A permission or a question of the agent that the person has not seen the end of.

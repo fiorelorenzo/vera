@@ -203,6 +203,8 @@ pub enum What {
     Aside { message: MessageId },
     /// The agent has read it.
     Heard { message: MessageId },
+    /// Its author asked to take it back, and the computer that has it has not said yet whether the agent read it.
+    Removing { message: MessageId },
     /// Its author took it back before the agent read it.
     Removed { message: MessageId },
     /// The work was stopped, or could not go on, before the agent read it: it waits for its author, who sends it with
@@ -275,7 +277,6 @@ impl What {
                 | Self::Ended { .. }
                 | Self::Heard { .. }
                 | Self::Removed { .. }
-                | Self::Held { .. }
                 | Self::Unread { .. }
                 | Self::Step { .. }
                 | Self::Stepped { .. }

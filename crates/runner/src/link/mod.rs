@@ -2,7 +2,7 @@
 //! conversation the server gives to this computer has a task of its own, see [`conversation`].
 
 mod book;
-mod consent;
+pub mod consent;
 mod conversation;
 
 use crate::{Config, Engine, Error, Happened, Job};
@@ -105,7 +105,20 @@ impl Out {
             .is_some_and(|line| line.try_send(message).is_ok())
     }
 
-    fn set(&self, line: Option<mpsc::Sender<FromRunner>>) {
+    /// Waits for room on the line. Nothing leaves when there is none: the next connection says again what is held.
+    pub(crate) async fn put(&self, message: FromRunner) {
+        let line = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(line) = line {
+            // A line that closed meanwhile is the same as none.
+            let _ = line.send(message).await;
+        }
+    }
+
+    pub(crate) fn set(&self, line: Option<mpsc::Sender<FromRunner>>) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = line;
     }
 }

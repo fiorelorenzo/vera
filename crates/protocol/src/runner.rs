@@ -196,6 +196,11 @@ pub enum Report {
         request: RequestId,
         ask: Ask,
     },
+    /// The words given by this order were not read and will not be by themselves: they are held for their author. It
+    /// names the order, so that one said late of words sent again since changes nothing.
+    Held {
+        order: ActionId,
+    },
     /// Nothing waits for it any more.
     Withdrawn {
         request: RequestId,

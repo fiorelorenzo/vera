@@ -6,6 +6,8 @@
 //! A short run is part of the tests. The long one:
 //! `cargo test -p vera-server --test work ten_minutes -- --ignored --nocapture`.
 //!
+//! `VERA_FAULTS_MIX=held` leans on held messages: more stops and removals of held ones, and a computer off longer.
+//!
 //! Each run prints its seed, and `VERA_FAULTS_SEED` runs it again: the same choices in the same order, though not at
 //! the same moments.
 
@@ -156,7 +158,8 @@ async fn ten_minutes_of_kills_and_cuts_lose_and_double_nothing() {
 async fn run(lasts: Duration) {
     let Some(omp) = omp() else { return };
     let seed = seed();
-    eprintln!("FAULTS seed {seed}");
+    let held = std::env::var("VERA_FAULTS_MIX").is_ok_and(|mix| mix == "held");
+    eprintln!("FAULTS seed {seed}, leaning on held messages: {held}");
     let mut chance = Chance(seed);
     let t = Fresh::new().await;
     let model = Model::start().await;
@@ -209,7 +212,7 @@ async fn run(lasts: Duration) {
         let listed = screens[who].list.lock().unwrap().conversations.len() >= TALKS;
         // Not faster than it is done, or the end only waits for a pile.
         let room = left(&mut admin).await < 16;
-        match chance.some(22) {
+        match chance.some(if held { 27 } else { 22 }) {
             0..=6 if listed && room => {
                 let queued = chance.some(3) == 0;
                 let text = format!(
@@ -236,18 +239,25 @@ async fn run(lasts: Duration) {
                     done.sent_again += 1;
                 }
             }
-            7 if listed && chance.some(3) == 0 => {
+            7 if listed && (held || chance.some(3) == 0) => {
                 screens[who].app.stop(talk).await.unwrap();
                 done.stops += 1;
             }
-            8 if listed => {
-                if let Some(last) = sent.iter().rev().find(|s| s.talk == talk) {
-                    screens[who]
-                        .app
-                        .take_back(talk, last.message)
-                        .await
-                        .unwrap();
-                    back.push((talk, last.message));
+            8 | 22..=24 if listed => {
+                let waits = screens[who].shown(talk).state.pending;
+                let picked = waits
+                    .iter()
+                    .find(|p| held && p.held)
+                    .map(|p| p.message)
+                    .or_else(|| {
+                        sent.iter()
+                            .rev()
+                            .find(|s| s.talk == talk)
+                            .map(|s| s.message)
+                    });
+                if let Some(message) = picked {
+                    screens[who].app.take_back(talk, message).await.unwrap();
+                    back.push((talk, message));
                     done.taken_back += 1;
                 }
             }
@@ -268,7 +278,7 @@ async fn run(lasts: Duration) {
                 }
             }
             // Not so often that no command ever runs to its end.
-            16 if runner_down.is_none() && chance.some(4) == 0 => {
+            16 | 25..=26 if runner_down.is_none() && (held || chance.some(4) == 0) => {
                 computer.kill();
                 runner_down = Some(Instant::now());
                 done.runners += 1;
@@ -297,9 +307,9 @@ async fn run(lasts: Duration) {
             }
             _ => {}
         }
-        if runner_down
-            .is_some_and(|at| at.elapsed() > Duration::from_millis(500 + chance.some(3000)))
-        {
+        if runner_down.is_some_and(|at| {
+            at.elapsed() > Duration::from_millis(500 + chance.some(if held { 12000 } else { 3000 }))
+        }) {
             computer.run(&address);
             runner_down = None;
         }
