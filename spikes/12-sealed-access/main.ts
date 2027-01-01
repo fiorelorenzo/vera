@@ -329,7 +329,7 @@ const checks: Record<string, () => Promise<string>> = {
 				view.watch({ send: d => typeof d !== "string" && view.message(JSON.stringify({ type: "got", n: d.readUInt32BE(0) })), close: () => {} });
 				view.message(JSON.stringify({ type: "size", h: 700 }));
 				// One question that lasts, so that the beat beats, and short ones one after the other.
-				const long = page.run("new Promise(done => setTimeout(done, 40000))", 60_000).catch(() => "gone");
+				const long = page.later("new Promise(done => setTimeout(done, 40000))", 60_000).catch(() => "gone");
 				const short = (async () => {
 					for (;;) await page.run("location.href"), view.message(JSON.stringify({ type: "tap", x: 100, y: 100 }));
 				})().catch(() => "gone");
@@ -397,6 +397,34 @@ const checks: Record<string, () => Promise<string>> = {
 		}
 		return said.join("\n     ");
 	},
+	async "two hundred young pages leave for another site, and no question stands still"() {
+		const box = await openBox(vault, world.site("session").url);
+		const ends = { left: 0, error: 0 };
+		let longest = 0;
+		try {
+			const lane = async () => {
+				const page = await Page.open(box.cdp, await newSpace(box.cdp));
+				for (let i = 0; i < 50; i++) {
+					await page.navigate(world.site("session").url);
+					await Bun.sleep(Math.random() * 40);
+					// The kind that gets lost: it would have the whole minute, were the new page not noticed.
+					const slow = page.later("new Promise(() => {})", 60_000).then(() => need(false, "answered"), e => (e.message.startsWith("the page left") ? ends.left++ : ends.error++));
+					await Bun.sleep(Math.random() * 300);
+					const began = performance.now();
+					await page.navigate(`${world.at("arrived")}/`);
+					await within(8000, slow);
+					longest = Math.max(longest, performance.now() - began);
+					// And what only reads is answered by the page that is there now.
+					for (let n = 0; (await within(8000, page.look())).title !== "Arrivato"; n++) need(n < 20, "the new page is not read");
+				}
+			};
+			await Promise.all([lane(), lane(), lane(), lane()]);
+		} finally {
+			await box.close();
+		}
+		need(ends.left + ends.error === 200, JSON.stringify(ends));
+		return `${ends.error} ended by Chromium's own error, ${ends.left} it never answered and ended because the page had left; the slowest ${(longest / 1000).toFixed(1)} s after leaving`;
+	},
 	async "no room is said before the browser stands still"() {
 		const at = (reread: number, hit: number, held: number) => ({ killed: 0, hit, reread, held: held * 2 ** 20, peak: 0 });
 		// As the real one went: 9 GB read again in 37 seconds at a limit of 1 GB, about 300,000 pages in five.
@@ -416,7 +444,7 @@ const checks: Record<string, () => Promise<string>> = {
 		try {
 			const page = await Page.open(box.cdp, await newSpace(box.cdp));
 			await page.go(world.site("session").url);
-			const waiting = page.run("new Promise(done => setTimeout(done, 30000))", 60_000).then(() => "answered", e => e.message);
+			const waiting = page.later("new Promise(done => setTimeout(done, 30000))", 60_000).then(() => "answered", e => e.message);
 			const began = performance.now();
 			page.send("Page.crash").catch(() => {});
 			const why = await within(10_000, waiting);

@@ -56,8 +56,7 @@ document.title = "Area riservata"; document.querySelector("#page").innerHTML = $
 			const marks = () => [r.headers.get("user-agent"), r.headers.get("accept-language"), r.headers.get("sec-ch-ua")].join("\n");
 			if (host === "tracker") return new Response("", { headers: { "set-cookie": `trk=${token()}; Max-Age=86400; Path=/; SameSite=None; Secure` } });
 
-			// A page that has only just arrived when it leaves for another site.
-			if (host === "leaving") return html("Vado", "<p>un momento</p>", `setTimeout(() => location.href = "${at("arrived")}/", ${Math.floor(Math.random() * 30)})`);
+			// Somewhere else to go.
 			if (host === "arrived") return html("Arrivato", "<p>eccomi</p>");
 			// An app of the weight of the big real ones: once someone is in, its one page holds 700 MB. "greedy" never stops.
 			if (host === "heavy" || host === "heavier" || host === "greedy") {

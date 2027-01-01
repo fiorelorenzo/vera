@@ -47,7 +47,7 @@ Connecting a site takes 25 to 55 seconds, most of it starting browsers and openi
 
 ## The page that opened for ever
 
-On 31 December the page stayed on "Apro…" for more than five minutes on a real site: the browser answered others, and one question of ours was never answered. **The cause was not found.** It was not seen again in 300 openings of invented pages that leave by themselves, about 100 openings of the real site (55 of them sent to another service's sign-in while opening), the page left alone for an hour before the first one, thousands of questions across a change of process, or six minutes with processor and memory squeezed. Losing one answer on purpose gives exactly what was seen, so the page no longer depends on every answer:
+On 31 December the page stayed on "Apro…" for more than five minutes on a real site: the browser answered others, and one question of ours was never answered. **The cause was not found** then. It was not seen again in 300 openings of invented pages that leave by themselves (their questions, it turned out, were not of the kind that gets lost), about 100 openings of the real site (55 of them sent to another service's sign-in while opening), the page left alone for an hour before the first one, thousands of questions across a change of process, or six minutes with processor and memory squeezed. Losing one answer on purpose gives exactly what was seen, so the page no longer depends on every answer:
 
 - **Every question has an end.** While something waits the browser is also asked how it is, every three seconds. When that goes unanswered the channel is dead: the browser is closed and the step is done again, once. When that is answered and the question is not, the page has changed: the new one is asked.
 - **Every wait of the person has a longest time,** 90 seconds to open and 6 minutes to check, then the page says what happened. "Annulla" is there while opening and checking too.
@@ -55,6 +55,8 @@ On 31 December the page stayed on "Apro…" for more than five minutes on a real
 - **A listener or a message that cannot be read no longer ends the reading** of everything after it.
 - **A browser that goes takes nothing else with it.** A beat written to one already gone once ended the whole program with a broken pipe. A write that fails now ends the channel like a silence does, and the page stays up and says it.
 - **The program writes each step with its time** and why it failed, with no more of an address than origin and path.
+
+**A likely cause, found later by another piece of work and not proven to be this one.** Chromium (156 on Debian, 159 on a Mac) sends neither answer nor error for some questions asked of a page that has only just arrived and then leaves for another site: 26 of 150 in a smallest case, and 13 of 200 in this trial's browser with the rule below switched off. That is the path of that day, a young page that left for another service's sign-in. Only questions that wait on a slow promise were seen lost, and ours asked for a plain value with the same flag, so it is not proven. Since then every question still open 2 seconds after a new page has arrived ends by itself, what only reads is asked again there, and a plain value is no longer asked as a promise.
 
 Under load a browser once took more than 30 seconds to start; it now has 60.
 
