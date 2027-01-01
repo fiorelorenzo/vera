@@ -38,6 +38,8 @@ pub struct Listing {
     pub conversations: Vec<Listed>,
     /// What the server refused, kept until the page dismisses it.
     pub returned: Vec<Returned>,
+    /// How many messages written here have reached the server since the core started.
+    pub sent: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -47,6 +49,19 @@ pub struct Listed {
     pub summary: Summary,
     /// Started here and not on the server yet.
     pub waiting: bool,
+    /// How many messages written here have not reached the server yet.
+    pub unsent: u32,
+    /// The server has more of it than the copy: it is being caught up, or will be.
+    pub behind: bool,
+}
+
+/// What the person had begun to write and not sent. It stays on the device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Draft {
+    /// Nothing for the field that starts a new conversation.
+    pub conversation: Option<ConversationId>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -68,6 +83,8 @@ pub enum Change {
     From { from: u32, messages: Vec<Message> },
     /// More text at the end of a message that is being written.
     Grew { message: MessageId, text: String },
+    /// The conversation cannot be read from the copy: nothing else will be said of it.
+    Unreadable,
 }
 
 /// The agents the person can give work to, and their computers.

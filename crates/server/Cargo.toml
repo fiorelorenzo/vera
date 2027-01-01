@@ -22,6 +22,7 @@ clap.workspace = true
 futures-util.workspace = true
 lettre.workspace = true
 openidconnect.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -32,6 +33,7 @@ uuid.workspace = true
 vera-database.workspace = true
 vera-domain.workspace = true
 vera-protocol.workspace = true
+vera-vault.workspace = true
 webauthn-rs.workspace = true
 
 [dev-dependencies]
@@ -43,5 +45,6 @@ tokio-tungstenite.workspace = true
 vera-device.workspace = true
 # The end to end tests run the real runner, which has to be built, and compare what omp saved with the server's log.
 vera-omp.workspace = true
-# The runner in the test's own process, for what its program cannot be told to do: run without a wall.
+# The runner in the test's own process, for what its program cannot be told to do (run without a wall), and the engine
+# in its wall, for the tests of model accounts.
 vera-runner = { path = "../runner" }

@@ -50,6 +50,7 @@
 	--text-title: 600 1.875rem / 1.15 var(--family);
 	--text-heading: 600 1.5rem / 1.2 var(--family);
 	--text-number: 600 2.75rem / 1.05 var(--family);
+	--text-code: 400 0.875rem / 1.5 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 	--tracking-title: -0.015em;
 	--weight-medium: 550;
 	--weight-strong: 600;
@@ -92,7 +93,11 @@
 	--card-min: 9rem;
 	/* The narrowest a panel or a conversation is. */
 	--least: 16rem;
+	/* The list beside a conversation. */
+	--aside: 20rem;
 	--sheet-height: 82dvh;
+	/* The height a group of messages is given before it has been laid out. */
+	--group-estimate: 90rem;
 	/* A phone drawn on a large screen. */
 	--phone: 24.375rem;
 	--phone-tall: 52.75rem;

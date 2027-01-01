@@ -5,4 +5,4 @@ import type { MessageId } from "./MessageId";
 /**
  * How the messages of a conversation changed. Applied in order to what the page holds.
  */
-export type Change = { "change": "from", from: number, messages: Array<Message>, } | { "change": "grew", message: MessageId, text: string, };
+export type Change = { "change": "from", from: number, messages: Array<Message>, } | { "change": "grew", message: MessageId, text: string, } | { "change": "unreadable" };

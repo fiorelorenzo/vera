@@ -29,6 +29,12 @@ pub fn run() {
         }
     }));
     builder
+        // Only the core calls it, from `open_link`: the page has none of its permissions.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .setup(|app| {
             let door = Door::open(app.path().app_data_dir()?);
             app.manage(door);
@@ -50,6 +56,10 @@ pub fn run() {
             door::start,
             door::say,
             door::dismiss,
+            door::drafts,
+            door::set_draft,
+            door::limits,
+            door::open_link,
             door::network_back,
             door::in_view,
             work::watch_team,

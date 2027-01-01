@@ -294,6 +294,7 @@ impl Screen {
                                     let grown = page.messages.iter_mut().find(|m| m.id == message);
                                     grown.unwrap().text.push_str(&text);
                                 }
+                                Change::Unreadable => panic!("the conversation cannot be read"),
                             }
                         }
                     }
