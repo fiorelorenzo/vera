@@ -138,7 +138,9 @@ async function serve(client: net.Socket, head: string, rest: Buffer, rules: Rule
 	else {
 		// One request per connection, so that each one names where it goes.
 		const kept = headers.filter((header) => !/^(proxy-)?connection:/i.test(header));
-		there.write(`${method} ${url.pathname}${url.search} ${version}\r\n${[...kept, "connection: close"].join("\r\n")}\r\n\r\n`);
+		there.write(
+			`${method} ${url.pathname}${url.search} ${version}\r\n${[...kept, "connection: close"].join("\r\n")}\r\n\r\n`,
+		);
 	}
 	if (rest.length) there.write(rest);
 	client.pipe(there);

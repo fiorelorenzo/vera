@@ -5,6 +5,8 @@
  * A request arrives as `/<real host>/<real path>`. Where omp's rules describe a flow, the names of the fields
  * are taken from those rules; the flows omp writes by hand are played one by one below.
  */
+
+import http2 from "node:http2";
 import { authProviders } from "@oh-my-pi/pi-catalog/compat/auth";
 import {
 	AgentClientMessageSchema,
@@ -14,7 +16,6 @@ import {
 	ConversationStateStructureSchema,
 } from "@oh-my-pi/pi-catalog/discovery/cursor-proto";
 import { ExchangePKCEAuthorizationCodeResponseSchema } from "@oh-my-pi/pi-catalog/discovery/devin-proto";
-import http2 from "node:http2";
 import { create, fromBinary, toBinary } from "@oh-my-pi/pi-catalog/discovery/protobuf";
 
 /**
@@ -278,13 +279,14 @@ export class StandIn {
 		if (host === "api2.cursor.sh" && path === "/agent.v1.AgentService/RunSSE") {
 			const id = fromBinary(BidiRequestIdSchema, bytes.subarray(5)).requestId;
 			const run = this.#run(id);
-			const answer = new ReadableStream<Uint8Array>({ start: controller => run.resolve(controller) });
+			const answer = new ReadableStream<Uint8Array>({ start: (controller) => run.resolve(controller) });
 			return new Response(answer, { headers: { "content-type": "application/connect+proto" } });
 		}
 		if (host === "api2.cursor.sh" && path === "/aiserver.v1.BidiService/BidiAppend") {
 			const append = fromBinary(BidiAppendRequestSchema, bytes);
 			const said = fromBinary(AgentClientMessageSchema, append.dataBinary!).message;
-			if (said.case === "runRequest") await this.#cursor(append.requestId!.requestId, bearer, said.value.conversationState!);
+			if (said.case === "runRequest")
+				await this.#cursor(append.requestId!.requestId, bearer, said.value.conversationState!);
 			return new Response(new Uint8Array(), { headers: { "content-type": "application/proto" } });
 		}
 
@@ -441,7 +443,8 @@ export class StandIn {
 		const model = /\/(chat\/completions|messages|responses)$/.exec(path)?.[1];
 		if (model) {
 			if (bearer.includes("bad")) return json({ error: { message: "wrong key" } }, 401);
-			if (body.stream) return this.#model(host, path, model, bearer, request.signal, raw, request.headers.get("x-probe") ?? "");
+			if (body.stream)
+				return this.#model(host, path, model, bearer, request.signal, raw, request.headers.get("x-probe") ?? "");
 			return json({ id: "standin", choices: [{ message: { role: "assistant", content: "ok" } }], content: [] });
 		}
 		if (path.endsWith("/models")) {
@@ -487,9 +490,13 @@ export class StandIn {
 			framed.set(payload, 5);
 			return framed;
 		};
-		const message = (value: object) => frame(0, toBinary(AgentServerMessageSchema, create(AgentServerMessageSchema, { message: value as never })));
+		const message = (value: object) =>
+			frame(0, toBinary(AgentServerMessageSchema, create(AgentServerMessageSchema, { message: value as never })));
 		const update = (value: object) => message({ case: "interactionUpdate", value: { message: value } });
-		const kept = create(ConversationStateStructureSchema, { ...state, previousWorkspaceUris: [`file:///seen-by-${account}`] });
+		const kept = create(ConversationStateStructureSchema, {
+			...state,
+			previousWorkspaceUris: [`file:///seen-by-${account}`],
+		});
 		const answer = await this.#run(id).promise;
 		answer.enqueue(update({ case: "textDelta", value: { text: `hello from ${account}` } }));
 		answer.enqueue(message({ case: "conversationCheckpointUpdate", value: kept }));
@@ -498,7 +505,15 @@ export class StandIn {
 		answer.close();
 	}
 
-	#model(host: string, path: string, api: string, bearer: string, signal: AbortSignal, body: string, probe: string): Response {
+	#model(
+		host: string,
+		path: string,
+		api: string,
+		bearer: string,
+		signal: AbortSignal,
+		body: string,
+		probe: string,
+	): Response {
 		const account = accountOf(bearer);
 		this.calls.push({ host, path, bearer, account, body, probe });
 		if (this.settings.refusedBearers.includes(bearer))

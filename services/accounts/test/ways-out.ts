@@ -38,7 +38,8 @@ const ways: Record<string, (done: () => void) => void> = {
 	"https.request": (done) => https.request(secure, { rejectUnauthorized: false }, done).on("error", done).end(),
 	"https.get": (done) => https.default.get(secure, done).on("error", done),
 	"net.connect": (done) => net.connect(port, "127.0.0.1", done).on("error", done),
-	"net.createConnection by name": (done) => net.default.createConnection({ port, host: "localhost" }, done).on("error", done),
+	"net.createConnection by name": (done) =>
+		net.default.createConnection({ port, host: "localhost" }, done).on("error", done),
 	"new Socket": (done) => new net.Socket().connect(port, "127.0.0.1", done).on("error", done),
 	"tls.connect": (done) => tls.connect({ port, host: "127.0.0.1" }, done).on("error", done),
 	"net.connect that names a socket too": (done) =>

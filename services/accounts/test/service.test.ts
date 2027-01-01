@@ -127,7 +127,11 @@ test("an address of the person's own is refused with a sentence, and nothing is 
 	const before = (await standIn()).calls.length;
 	for (const [way, answers] of typed) {
 		const state = await connect(way, "sara", answers);
-		expect([way, state.status, state.error]).toEqual([way, "failed", "A custom or Enterprise address is not supported yet."]);
+		expect([way, state.status, state.error]).toEqual([
+			way,
+			"failed",
+			"A custom or Enterprise address is not supported yet.",
+		]);
 	}
 	expect((await standIn()).calls.length).toBe(before);
 });

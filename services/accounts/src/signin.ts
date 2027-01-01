@@ -8,8 +8,8 @@
  */
 import type { AuthCredential } from "@oh-my-pi/pi-ai/auth-storage";
 import { DeclarativeOAuthCodeFlow, resolveCallbackOptions } from "@oh-my-pi/pi-ai/registry/engine/oauth-code";
-import { parseCallbackInput } from "@oh-my-pi/pi-ai/registry/oauth/callback-server";
 import { assertProviderEnabled } from "@oh-my-pi/pi-ai/registry/oauth";
+import { parseCallbackInput } from "@oh-my-pi/pi-ai/registry/oauth/callback-server";
 import type { OAuthController, OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/types";
 import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry/registry";
 import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
@@ -67,8 +67,7 @@ export async function signIn(way: string): Promise<void> {
 
 	const ask = (message: Question) => {
 		const { promise, resolve, reject } = Promise.withResolvers<string>();
-		waiting.answer = (answer) =>
-			namesAnAddress(message, answer) ? reject(new Error(NOT_YET)) : resolve(answer);
+		waiting.answer = (answer) => (namesAnAddress(message, answer) ? reject(new Error(NOT_YET)) : resolve(answer));
 		say({ ask: message });
 		return promise;
 	};
