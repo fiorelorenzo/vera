@@ -701,6 +701,7 @@ impl Conversation {
                 given: false,
                 heard: false,
                 lost: false,
+                removing: false,
             };
             self.book.words.insert(message, word);
             self.changed = true;
@@ -752,6 +753,17 @@ impl Conversation {
         self.set_aside.push((message, word));
     }
 
+    /// Says that a message its author took back was not read, and forgets it.
+    fn remove_unread(&mut self, message: MessageId) {
+        if self.unwaited(message).is_none() {
+            return;
+        }
+        if let Err(error) = self.engine.forget_given(self.person, self.id, message.0) {
+            self.failed(&error);
+        }
+        self.add(What::Removed { message });
+    }
+
     /// Takes a message out of those that wait, not read: the same words after it are told by one copy fewer.
     fn unwaited(&mut self, message: MessageId) -> Option<Word> {
         let gone = self.book.words.remove(&message)?;
@@ -799,9 +811,18 @@ impl Conversation {
         if !self.ask_saved() || (waited && !self.book.words.contains_key(&message)) {
             return;
         }
-        match self.book.words.get(&message) {
+        let dropped = matches!(
+            self.engine.holds_words(self.person, self.id, message.0),
+            Ok(false)
+        );
+        match self.book.words.get_mut(&message) {
             None => {
                 self.add(What::Removed { message });
+                return;
+            }
+            // Dropped by the engine and not yet known: removed, not held, once omp can write it no more.
+            Some(word) if dropped && word.given => {
+                word.removing = true;
                 return;
             }
             // omp took it in: the model may have been asked with it already, also by a process since lost.
@@ -1526,6 +1547,7 @@ impl Conversation {
                 .engine
                 .kept(self.person, self.id, &word.text, word.before)
             {
+                Ok(Kept::No { .. }) if dropped && word.removing => self.remove_unread(message),
                 Ok(Kept::No { .. }) if dropped => self.hold_words(message),
                 // Its turn is over and it was taken in: the agent had it, whether or not omp ever writes it.
                 Ok(Kept::No { waited: true }) => {
@@ -1862,6 +1884,7 @@ mod tests {
             given: true,
             heard: true,
             lost: false,
+            removing: false,
         }
     }
 
@@ -2508,6 +2531,33 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn words_taken_back_while_not_yet_known_are_removed_and_not_held() {
+        let message = MessageId::new();
+        let Some((mut one, folder, _)) = one(&[message]).await else {
+            return;
+        };
+        let word = Word {
+            heard: false,
+            ..taken_in()
+        };
+        one.book.words.insert(message, word);
+        one.engine.drop_words_of(one.person, one.id);
+        one.engine
+            .turn_over_since(one.person, one.id, Duration::ZERO);
+        one.take_back(message).await;
+        assert!(one.book.outbox.is_empty(), "{:?}", one.book.outbox);
+        let long = crate::engine::WRITES_WITHIN;
+        one.engine.turn_over_since(one.person, one.id, long);
+        one.settle_words();
+        let said: Vec<&Report> = one.book.outbox.iter().map(|(_, report)| report).collect();
+        let removed = Report::Add {
+            what: What::Removed { message },
+        };
+        assert_eq!(said, [&removed]);
+        end(one, folder).await;
+    }
+
     /// After a stop omp may never say that a helper ended.
     #[tokio::test]
     async fn a_helper_that_never_said_its_end_ends_when_the_engine_is_at_rest() {
@@ -2745,6 +2795,7 @@ mod tests {
                 let word = Word {
                     order: ActionId::new(),
                     lost: false,
+                    removing: false,
                     text: "ciao".into(),
                     before: 0,
                     given: true,
