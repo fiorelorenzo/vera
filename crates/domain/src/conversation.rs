@@ -7,11 +7,31 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use ts_rs::TS;
+use uuid::Uuid;
 use vera_protocol::{
-    AccountId, Ask, Author, Ending, Event, HelperState, How, Later, MessageId, Notice, Paid, Piece,
-    RequestId, Running, Usage, What, Where,
+    AccountId, AgentId, Ask, Author, ConversationId, Ending, Event, HelperState, How, Later,
+    MessageId, Notice, Paid, Piece, RequestId, Running, Usage, What, Where,
 };
+
+/// The id of the chat of a person with an agent. Every device and the server work it out by themselves, so that two
+/// devices that start the chat without a line start the same one.
+pub fn chat_id(person: AccountId, agent: AgentId) -> ConversationId {
+    let digest = Sha256::new()
+        .chain_update(b"vera chat")
+        .chain_update(person.0)
+        .chain_update(agent.0)
+        .finalize();
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    ConversationId(Uuid::new_v8(bytes))
+}
+
+/// Only a chat has an id made so: the other ids say when they were made.
+pub fn is_chat_id(id: ConversationId) -> bool {
+    id.0.get_version_num() == 8
+}
 
 /// What the page draws.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -496,7 +516,6 @@ impl Conversation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vera_protocol::{AccountId, AgentId};
 
     fn said(n: i64, text: &str) -> Event {
         Event {

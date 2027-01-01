@@ -12,5 +12,7 @@ workspace = true
 
 [dependencies]
 serde.workspace = true
+sha2.workspace = true
 ts-rs.workspace = true
+uuid.workspace = true
 vera-protocol.workspace = true

@@ -2,9 +2,11 @@
 import type { Agent } from "./Agent";
 import type { AgentId } from "./AgentId";
 import type { ConversationId } from "./ConversationId";
+import type { ListedComputer } from "./ListedComputer";
 import type { Reach } from "./Reach";
 import type { SpaceId } from "./SpaceId";
 import type { Stands } from "./Stands";
+import type { Unseen } from "./Unseen";
 
 export type Listed = { 
 /**
@@ -19,6 +21,10 @@ unsent: number,
  * The server has more of it than the copy: it is being caught up, or will be.
  */
 behind: boolean, 
+/**
+ * The computer it was given to, as the server last said on this line.
+ */
+computer: ListedComputer | null, 
 /**
  * Where the work of its agent stands, when it has one and there is something to say.
  */
@@ -42,4 +48,16 @@ yours: boolean,
 /**
  * Who works in it, told to who did not start it: their team may not have that agent.
  */
-worker: Agent | null, };
+worker: Agent | null, 
+/**
+ * It is the continuous chat of its author with its agent, of which there is one. The others are jobs.
+ */
+chat: boolean, 
+/**
+ * The conversation it was started from, told only to who reads that one too.
+ */
+origin: ConversationId | null, 
+/**
+ * Work that ended in it and that no device of this person has shown yet.
+ */
+unseen: Unseen | null, };
