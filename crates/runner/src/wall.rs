@@ -597,10 +597,7 @@ impl Ground {
     /// fresh temporary folder of a job nothing of the answer is kept: each command took a search of seconds, and of
     /// minutes when many ran at once, with everything a job says waiting behind it.
     fn git(&self) -> PathBuf {
-        match &self.developer {
-            Some(tools) => tools.join("git"),
-            None => git::GIT.into(),
-        }
+        git_of(self.developer.as_deref())
     }
 
     /// The program itself, with no link on the way to it.
@@ -1270,6 +1267,15 @@ fn link(to: &Path, at: &Path) -> io::Result<()> {
     return std::os::windows::fs::symlink_dir(to, at);
 }
 
+/// The git of the developer tools, or the system's when there are none: or no more, moved or removed since they were
+/// found.
+fn git_of(developer: Option<&Path>) -> PathBuf {
+    developer
+        .map(|tools| tools.join("git"))
+        .filter(|git| git.is_file())
+        .unwrap_or_else(|| git::GIT.into())
+}
+
 #[cfg(test)]
 mod cap_tests {
     use super::*;
@@ -1289,5 +1295,20 @@ mod cap_tests {
         assert_eq!(cap(&mut all), 12);
         let first = (all[0].path.as_str(), all[1].path.as_str());
         assert_eq!(first, ("z/z/z/z/.git", "package.json"));
+    }
+}
+
+#[cfg(test)]
+mod git_tests {
+    use super::*;
+
+    #[test]
+    fn the_systems_git_when_the_developer_tools_are_gone() {
+        let tools = std::env::temp_dir().join(format!("vera-tools-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&tools).unwrap();
+        std::fs::write(tools.join("git"), "").unwrap();
+        assert_eq!(git_of(Some(&tools)), tools.join("git"));
+        std::fs::remove_dir_all(&tools).unwrap();
+        assert_eq!(git_of(Some(&tools)), Path::new(git::GIT));
     }
 }
