@@ -98,7 +98,7 @@ describe("settings", () => {
 		expect(await page.$$eval("[data-settings-pages] li", (all) => all.map((e) => e.textContent))).toEqual(["Accesso"]);
 		await page.type("input[type=search]", " nothing");
 		await has(page, "Nessuna pagina parla di questo");
-		await press(page, "Indietro");
+		await press(page, "Chiudi");
 		await title(page, "Vera");
 		await page.done();
 	}, 30_000);
@@ -158,7 +158,7 @@ describe("devices", () => {
 		await has(page, "Rimuovere anche il computer?");
 		await press(page, "Rimuovilo");
 		await has(page, "Il server non risponde");
-		await press(page, "Indietro");
+		await press(page, "Chiudi");
 		await title(page, "Vera");
 		await settings(page);
 		await press(page, "Dispositivi", "[data-settings-pages] button");

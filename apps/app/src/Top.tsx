@@ -117,11 +117,8 @@ export function Top({
 				{shown && <Face look={shown.agent.look} state={face(shown, true)} />}
 				<span>{shown?.agent.name ?? say.today}</span>
 				<Icon name="chevron" />
-				{others > 0 && (
-					<span className={look.count} aria-hidden="true">
-						{others}
-					</span>
-				)}
+				{/* Drawn, not written: the name of the button says it in words. */}
+				{others > 0 && <span className={look.count} data-count={others} aria-hidden="true" />}
 			</button>
 			<Dialog open={open} onClose={() => setOpen(false)} title={say.choose}>
 				<ul className={look.sheet}>

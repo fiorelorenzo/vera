@@ -313,7 +313,7 @@ test("an answer of one's own is kept, past an option and past leaving the conver
 	await page.type("[data-request] input[name^=other]", "Il 5 marzo");
 	await press(page, "Il 19 marzoconsigliata", "label").catch(() => {});
 	await page.$eval('[data-request] input[type="radio"]', (e) => (e as HTMLElement).click());
-	await page.click('button[aria-label="Indietro"]');
+	await page.goBack();
 	await openTalk(page, "Catalogo di primavera");
 	expect(await page.$eval("[data-request] input[name^=other]", (e) => (e as HTMLInputElement).value)).toBe(
 		"Il 5 marzo",

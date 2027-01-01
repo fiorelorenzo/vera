@@ -53,6 +53,9 @@
 	font-weight: var(--weight-strong);
 	color: var(--surface);
 }
+.count[data-count]::after {
+	content: attr(data-count);
+}
 .space {
 	padding: var(--space-3) var(--space-3) var(--space-1);
 	font: var(--text-small);

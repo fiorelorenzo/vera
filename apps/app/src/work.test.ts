@@ -249,7 +249,7 @@ test("steps fold into one line with the failure in it, and open to what each did
 
 test("what is missing for the work to go on is said in one sentence", async () => {
 	const page = await catalogue({ state: atWork([]) });
-	await page.waitForSelector('header svg[aria-label="Elia, Al lavoro"]');
+	await page.waitForSelector('header button[aria-label="Elia, Al lavoro"]');
 	const now = (computer: object | null, without: string | null = null) => ({
 		computer,
 		without,
