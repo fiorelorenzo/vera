@@ -10,10 +10,12 @@ use serde_json::json;
 use sqlx::ConnectOptions;
 use std::time::Duration;
 use vera_database::{Runner, Taken};
+use vera_domain::access::Limit;
 use vera_domain::conversation::Did;
 use vera_protocol::{
     AccountId, ActionId, Ask, ConversationId, Decision, DeviceKind, Ending, How, MessageId, Notice,
-    Reach, Refusal, RequestId, What, Where, runner::Report,
+    Reach, Refusal, RequestId, What, Where,
+    runner::{Order, Report},
 };
 
 fn bash(command: &str) -> String {
@@ -644,5 +646,110 @@ async fn a_yes_offered_for_one_call_is_not_taken_for_the_session() {
         Err(vera_database::Error::No(Refusal::NotAllowed))
     ));
     decide(Decision::Allow).await.unwrap();
+    s.t.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_taken_back_is_never_sent_by_the_removal_and_then_by_send() {
+    let s = by_hand().await;
+    let db = &s.t.db;
+    db.stop(s.luca, s.talk, ActionId::new(), i64::MAX)
+        .await
+        .unwrap();
+    // The computer was given nothing of the removal yet: it is off. The screens say it is being removed.
+    db.take_back_words(s.luca, s.talk, ActionId::new(), s.message)
+        .await
+        .unwrap();
+    let removing = What::Removing { message: s.message };
+    assert!(events(&s.t, s.luca, s.talk).await.contains(&removing));
+    db.send_now(s.luca, s.talk, ActionId::new(), s.message)
+        .await
+        .unwrap();
+    let orders = db.orders(s.runner, &|_, _| false).await.unwrap();
+    let asked: Vec<&Order> = orders.iter().map(|(.., order)| order).collect();
+    assert!(
+        !asked.iter().any(|o| matches!(o, Order::TakeBack { .. })),
+        "{asked:?}"
+    );
+    assert!(asked.iter().any(|o| matches!(o, Order::Say { .. })));
+    // Once the computer has the removal, it wins.
+    db.stop(s.luca, s.talk, ActionId::new(), i64::MAX)
+        .await
+        .unwrap();
+    db.take_back_words(s.luca, s.talk, ActionId::new(), s.message)
+        .await
+        .unwrap();
+    db.orders(s.runner, &|_, _| false).await.unwrap();
+    db.send_now(s.luca, s.talk, ActionId::new(), s.message)
+        .await
+        .unwrap();
+    let orders = db.orders(s.runner, &|_, _| false).await.unwrap();
+    assert!(
+        !orders.iter().any(|(.., o)| matches!(o, Order::Say { .. })),
+        "{orders:?}"
+    );
+    s.t.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn limiting_an_agent_ends_in_the_log_what_it_had_begun() {
+    let s = by_hand().await;
+    let step = What::Step {
+        step: "one".into(),
+        tool: "bash".into(),
+        intent: None,
+        input: "ls".into(),
+        more: false,
+    };
+    s.report(1, Report::Add { what: step }).await.unwrap();
+    s.report(
+        2,
+        Report::Done {
+            order: ActionId(s.message.0),
+        },
+    )
+    .await
+    .unwrap();
+    let space = s.t.db.spaces(s.luca).await.unwrap()[0].id;
+    let agent = s.t.db.held(s.runner, Some(s.talk)).await.unwrap()[0].agent;
+    s.t.db
+        .limit_agent(s.luca, agent, space, Limit::Read)
+        .await
+        .unwrap();
+    let after = events(&s.t, s.luca, s.talk).await;
+    assert!(
+        after
+            .iter()
+            .any(|w| matches!(w, What::Stepped { ok: false, .. })),
+        "{after:#?}"
+    );
+    assert!(after.contains(&What::Unread { message: s.message }));
+    s.t.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_sent_again_are_not_held_by_what_is_said_late_of_the_delivery_before() {
+    let s = by_hand().await;
+    let db = &s.t.db;
+    db.stop(s.luca, s.talk, ActionId::new(), i64::MAX)
+        .await
+        .unwrap();
+    let again = ActionId::new();
+    db.send_now(s.luca, s.talk, again, s.message).await.unwrap();
+    db.orders(s.runner, &|_, _| false).await.unwrap();
+    // The computer held them when stopped, and says so only now.
+    let first = ActionId(s.message.0);
+    s.report(1, Report::Held { order: first }).await.unwrap();
+    // They are with the computer again: taking them back asks it.
+    db.take_back_words(s.luca, s.talk, ActionId::new(), s.message)
+        .await
+        .unwrap();
+    let after = events(&s.t, s.luca, s.talk).await;
+    let removed = What::Removed { message: s.message };
+    assert!(!after.contains(&removed), "{after:#?}");
+    s.report(2, Report::Held { order: again }).await.unwrap();
+    let held = What::Held { message: s.message };
+    let now = events(&s.t, s.luca, s.talk).await;
+    assert_eq!(now.iter().filter(|w| **w == held).count(), 2, "{now:#?}");
     s.t.end().await;
 }

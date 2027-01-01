@@ -87,6 +87,7 @@
 mod engine;
 mod journal;
 pub mod link;
+pub use link::consent;
 mod wall;
 
 pub use engine::{Config, Engine, Error, Happened, Job};
