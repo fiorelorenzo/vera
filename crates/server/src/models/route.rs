@@ -143,7 +143,12 @@ impl Cutter {
                 // end, so that an answer that outlasts it goes on.
                 () = time::sleep_until(self.ends) => match self.db.token_lasts(self.person, self.token).await {
                     Ok(Some(lasts)) if !lasts.is_zero() => self.ends = Instant::now() + lasts,
-                    _ => return None,
+                    Ok(_) => return None,
+                    // A database without room for a moment ends no answer: what is taken back is heard apart.
+                    Err(error) => {
+                        tracing::warn!("a token cannot be looked at: {error}");
+                        self.ends = Instant::now() + Duration::from_secs(1);
+                    }
                 },
             }
         }
@@ -392,20 +397,26 @@ fn relay(
     let (to, from) = mpsc::channel(1);
     tokio::spawn(async move {
         let _running = running;
-        let fault = loop {
-            let chunk = tokio::select! {
-                biased;
-                fault = cutter.cut() => break fault,
-                () = to.closed() => break None,
-                chunk = upstream.next() => match chunk {
-                    Some(chunk) => chunk,
-                    None => break None,
-                },
-            };
-            tokio::select! {
-                biased;
-                fault = cutter.cut() => break fault,
-                sent = to.send(chunk) => if sent.is_err() { break None },
+        let fault = {
+            // One wait for the whole answer: started anew at each piece, its look at the token would never end while
+            // the pieces come fast.
+            let cut = cutter.cut();
+            tokio::pin!(cut);
+            loop {
+                let chunk = tokio::select! {
+                    biased;
+                    fault = &mut cut => break fault,
+                    () = to.closed() => break None,
+                    chunk = upstream.next() => match chunk {
+                        Some(chunk) => chunk,
+                        None => break None,
+                    },
+                };
+                tokio::select! {
+                    biased;
+                    fault = &mut cut => break fault,
+                    sent = to.send(chunk) => if sent.is_err() { break None },
+                }
             }
         };
         if let Some(fault) = fault {

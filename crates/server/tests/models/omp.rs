@@ -100,7 +100,7 @@ impl Drop for Computer {
 }
 
 /// The person starts a conversation with an agent of theirs and says `text` to it.
-async fn say(world: &World, person: &Person, text: &str) -> ConversationId {
+async fn say(world: &World, person: &Person, text: &str, model: Option<&str>) -> ConversationId {
     let db = &world.t.db;
     let look = Look {
         colour: Colour::Coral,
@@ -111,6 +111,14 @@ async fn say(world: &World, person: &Person, text: &str) -> ConversationId {
         .add_agent(person.account, "Elia", &look, None)
         .await
         .unwrap();
+    if let Some(model) = model {
+        sqlx::query("update agent set model = $2 where id = $1")
+            .bind(agent.0)
+            .bind(model)
+            .execute(&mut world.t.place.connect().await.unwrap())
+            .await
+            .unwrap();
+    }
     let spaces = db.spaces(person.account).await.unwrap();
     let own = spaces
         .iter()
@@ -202,7 +210,7 @@ async fn two_computers_answer_with_their_own_persons_plan_past_the_end_of_a_toke
     );
 
     // Luca has no account: he is told, once, and his words wait for one.
-    let waiting = say(&world, &luca, "Say hello").await;
+    let waiting = say(&world, &luca, "Say hello", None).await;
     let told = |events: &[What]| {
         events.iter().any(|e| {
             matches!(
@@ -223,20 +231,31 @@ async fn two_computers_answer_with_their_own_persons_plan_past_the_end_of_a_toke
         .count();
     assert_eq!(notices, 1, "{events:#?}");
 
-    // Sara's answer takes far longer than her token holds.
+    // Sara's agent has a model of its own, and her answer takes far longer than her token holds.
+    let account = world.accounts(&sara).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let chosen = world.model(&sara, &account, "haiku").await;
     world.set(serde_json::json!({ "slowMs": 10_000 })).await;
     let started = Instant::now();
-    let long = say(&world, &sara, "Tell me at length").await;
+    let long = say(&world, &sara, "Tell me at length", Some(&chosen)).await;
     let events = until(&world, &sara, long, turned).await;
     assert!(
         started.elapsed() > Duration::from_secs(9),
         "the answer was not long"
     );
     answered(&events, "sara");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, What::Turn { model: Some(model), .. } if *model == chosen)),
+        "not the model of the agent: {events:#?}"
+    );
 
     // Each computer was answered with its own person's plan, and keeps no token on disk.
     let bearers = world.bearers().await;
-    assert_eq!(bearers.len(), 2, "{bearers:?}");
+    assert_eq!(bearers.len(), 2, "a cut answer is asked again: {bearers:?}");
     for computer in [&saras, &lucas] {
         assert!(!computer.keeps("vera_run_"));
         for bearer in &bearers {
