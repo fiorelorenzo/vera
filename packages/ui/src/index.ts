@@ -5,20 +5,19 @@ export { Dialog } from "./Dialog";
 export {
 	type AgentColour,
 	Avatar,
+	CHARACTERS,
+	type Character,
 	COLOURS,
-	EYES,
-	type Eyes,
 	Face,
 	type FaceState,
 	type Look,
-	SHAPES,
-	type Shape,
 	stateWords,
 } from "./Face";
 export { Field, MessageField, type Talk } from "./Field";
 export { type Formats, formatsFor, useFormats } from "./formats";
 export { Icon, type IconName } from "./Icon";
 export { List, Row } from "./List";
+export { LookChooser } from "./LookChooser";
 export {
 	type Counted,
 	type Language,

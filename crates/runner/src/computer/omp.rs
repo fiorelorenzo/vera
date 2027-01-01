@@ -74,7 +74,7 @@ async fn from(
         }
     }
     executable(&part)?;
-    std::fs::rename(&part, &program)?;
+    vera_omp::leftovers::place(&part, &program)?;
     Ok(program)
 }
 

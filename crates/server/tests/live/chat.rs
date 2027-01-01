@@ -4,18 +4,19 @@ use crate::fresh::Fresh;
 use crate::kit::{Device, Server, person, session, stored};
 use vera_domain::conversation::chat_id;
 use vera_protocol::{
-    AccountId, ActionId, AgentId, Colour, ConversationId, Ending, Eyes, FromDevice, Look, Mark,
-    MessageId, Reach, Refusal, Role, Shape, SpaceId, SpaceKind, Summary, ToDevice, Unseen, What,
+    AccountId, ActionId, AgentId, Character, Colour, ConversationId, Ending, Figure, FromDevice,
+    Look, MessageId, Reach, Refusal, Role, SpaceId, SpaceKind, Summary, ToDevice, Unseen, What,
     runner::Report,
 };
 
 async fn agent(t: &Fresh, who: AccountId, space: Option<SpaceId>) -> AgentId {
     let look = Look {
         colour: Colour::Blue,
-        shape: Shape::Circle,
-        mark: Mark::Eyes(Eyes::Two),
+        figure: Figure::Character(Character::Pebble),
     };
-    t.db.add_agent(who, "Elia", &look, space).await.unwrap()
+    t.db.add_agent(who, "Elia", Some(&look), space)
+        .await
+        .unwrap()
 }
 
 fn own(device: &Device) -> SpaceId {

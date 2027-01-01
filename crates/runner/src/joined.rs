@@ -861,6 +861,19 @@ fn taken_back(before: &Record, after: &Record) -> bool {
             .any(|folder| !after.reads.contains(folder) && *folder != after.work)
 }
 
+/// Says to the server why the runner could not go on, for the app to show more than that it is not there.
+async fn say_why(data: &Data, why: &str) {
+    let (Ok(Some(record)), Ok(Some(token))) = (data.record(), data.token()) else {
+        return;
+    };
+    let system = machine::system().await;
+    let folders = computer::shared(&record, &[]);
+    let lacks = now(data, &system, folders, Some(why.to_owned())).await;
+    if let Err(error) = join::tell(&record.server, &token, &lacks).await {
+        tracing::warn!("the server was not told: {error}");
+    }
+}
+
 /// Runs the computer this data folder is of: what its service starts.
 pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
     tracing_subscriber::fmt()
@@ -882,8 +895,29 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
         update::go_back(&data)?;
         return again(&own);
     }
+    // A release that was being brought is brought again: nothing of it is kept. The trial runs from there.
+    if !trial && !another {
+        let _ = std::fs::remove_dir_all(data.0.join("update"));
+    }
     // An error leaves the start unanswered: the next one counts it, unless the release had settled.
-    let next = run(&data, &own, trial, installed).await?;
+    let work = run(&data, &own, trial, installed);
+    let ended = if trial {
+        // Whoever tries it may be gone, killed: it does not hold the data for ever.
+        time::timeout(update::REPORT_WITHIN, work)
+            .await
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("the server did not answer the trial")))
+    } else {
+        work.await
+    };
+    let next = match ended {
+        Ok(next) => next,
+        Err(error) => {
+            if !trial {
+                say_why(&data, &format!("{error:#}")).await;
+            }
+            return Err(error);
+        }
+    };
     if installed {
         update::stopped(&data)?;
     }

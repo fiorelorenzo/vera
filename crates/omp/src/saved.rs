@@ -103,6 +103,7 @@ pub(crate) fn moved(directory: &Path, folder: &Path) -> io::Result<()> {
             ] {
                 written.write_all(part.as_bytes())?;
             }
+            crate::leftovers::synced(&written)?;
             return std::fs::rename(new, file);
         }
         start += line.len();

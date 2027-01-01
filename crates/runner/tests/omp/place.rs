@@ -514,3 +514,65 @@ async fn without_a_wall_what_is_outside_the_job_is_asked_each_time() {
     let (_, answers, _) = reaching(false, "Allow").await.unwrap();
     assert!(answers.contains("THE-SECRET"), "{answers}");
 }
+
+/// A job puts a link where its copy keeps branches, then where it keeps all of git, each to a folder of the person's with
+/// locks of its own. The next job of the conversation clears the locks of its copy and nothing of the person's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_a_job_left_in_its_copy_takes_nothing_of_the_persons_at_the_next_start() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let outside = world.folder.parent().unwrap().join("of-the-person");
+    let locks = ["index.lock", "Cargo.lock", "heads/vera/one.lock"];
+    std::fs::create_dir_all(outside.join("heads/vera")).unwrap();
+    for lock in locks {
+        std::fs::write(outside.join(lock), "the person's").unwrap();
+    }
+    git(&world.folder, &["init", "-q", "-b", "main"]).await;
+    git(
+        &world.folder,
+        &["commit", "-q", "--allow-empty", "-m", "first"],
+    )
+    .await;
+    let job = world.job(Approval::Never, &["bash"]);
+    let (person, conversation) = (world.person(), ConversationId::new());
+    let copy = world
+        .of(person)
+        .join("conversations")
+        .join(conversation.0.to_string())
+        .join("copy");
+    let here = outside.display();
+    for at in [".git/refs", ".git"] {
+        let link = format!("rm -rf {at} && ln -s '{here}' {at}");
+        // The job that leaves the link, then the next one, whose start is what clears.
+        for command in [link.as_str(), "true"] {
+            let (engine, mut heard) = world.engine(LONG).await;
+            if !World::walled(&engine) {
+                return;
+            }
+            let calls = [("bash", json!({ "command": command }))];
+            // The second may be refused for what the first left.
+            let said = engine
+                .say(person, conversation, &job, &script(&calls))
+                .await;
+            if said.is_ok() {
+                heard
+                    .until(conversation, "the end", |e| {
+                        matches!(e, Event::Settled(_) | Event::Notice(_))
+                    })
+                    .await;
+            }
+            engine.shutdown().await;
+            if command == link {
+                let put = copy.join(at).symlink_metadata();
+                assert!(
+                    put.is_ok_and(|found| found.is_symlink()),
+                    "{command}: no link"
+                );
+            }
+            for lock in locks {
+                assert!(outside.join(lock).is_file(), "{command}: {lock} was taken");
+            }
+        }
+    }
+}
