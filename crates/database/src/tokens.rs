@@ -4,7 +4,7 @@ use crate::{Database, Error, Result, SecretId, may, secrets::who};
 use sqlx::types::Uuid;
 use std::time::Duration;
 use vera_domain::access::Action;
-use vera_protocol::{AccountId, ConversationId, Reach, Refusal, Role};
+use vera_protocol::{AccountId, ConversationId, Reach, Refusal, Role, SessionId};
 use vera_vault::Token;
 
 /// The longest a token lives. A runner that goes on asks for a new one.
@@ -58,14 +58,16 @@ fn may_hold(actor: AccountId, gave: Option<Uuid>, action: Action) -> bool {
 }
 
 impl Database {
-    /// A token of `actor` for these things, for this long, [`LONGEST_TOKEN`] at most. It is given here once and only
-    /// its hash is kept.
+    /// A token of `actor` for these things, for this long, [`LONGEST_TOKEN`] at most, asked with `session`. It is
+    /// given here once and only its hash is kept. Nothing when that session is over: it is held until the token is
+    /// made, so that signing it out takes the token too.
     pub async fn give_token(
         &self,
         actor: AccountId,
+        session: SessionId,
         things: &[Thing],
         lasts: Duration,
-    ) -> Result<(TokenId, Token)> {
+    ) -> Result<Option<(TokenId, Token)>> {
         if things.is_empty() {
             return Err(Error::No(Refusal::NotAllowed));
         }
@@ -82,6 +84,13 @@ impl Database {
         let token = Token::new()?;
         let id = Uuid::now_v7();
         let mut tx = self.seen_by(actor).await?;
+        let there: bool = sqlx::query_scalar("select hold_session($1)")
+            .bind(session.0)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !there {
+            return Ok(None);
+        }
         sqlx::query(
             "insert into runner_token (id, token, account_id, secrets, providers, expires_at)
              values ($1, $2, me(), $3, $4, now() + make_interval(secs => $5))",
@@ -94,7 +103,7 @@ impl Database {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok((TokenId(id), token))
+        Ok(Some((TokenId(id), token)))
     }
 
     /// What this token grants of `thing`: nothing when it does not name it, is over or was taken back. Asked every
