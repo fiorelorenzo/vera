@@ -199,6 +199,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: true,
+            shared: false,
             approval: vera_omp::Approval::Always,
         };
         let mut journal = Journal::new(job);
@@ -227,6 +228,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: true,
+            shared: false,
             approval: vera_omp::Approval::Always,
         };
         Journal::new(job).write(&folder).unwrap();

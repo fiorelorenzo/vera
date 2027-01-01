@@ -169,6 +169,7 @@ async fn story() -> Story {
         input: r#"{"command":"rm listino.txt"}"#.into(),
         for_session: false,
         reaches: Vec::new(),
+        lasts: None,
         cut: None,
     };
     fake.send(&FromRunner::Report {
@@ -579,6 +580,7 @@ async fn a_yes_is_for_the_input_of_its_own_permission() {
             input: String::new(),
             for_session: false,
             reaches: Vec::new(),
+            lasts: None,
             cut: Some(hash(input)),
         };
         s.fake

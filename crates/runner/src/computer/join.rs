@@ -1,7 +1,10 @@
 //! A computer asking to be let in with a code, and what it asks of the server with its token once it is.
 
 use reqwest::{Client, Method, Response, StatusCode, redirect};
-use std::time::Duration;
+use std::{
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    time::Duration,
+};
 use tokio::time::{self, Instant};
 use vera_protocol::{
     About, AskJoin, JoinSecret, JoinStarted, Machine, Missing, NewSession, VERSION,
@@ -251,5 +254,68 @@ mod tests {
         // Gone with the code about to end: nobody typed it in time.
         assert_eq!(waited(4, "410 Gone", "").await, Err(Error::Expired));
         assert_eq!(waited(4, "202 Accepted", "").await, Err(Error::Expired));
+    }
+}
+
+/// The addresses `server` sees this computer at: it is asked over each family of addresses apart, so that it says the one
+/// of each. Nothing for a family that does not reach it.
+pub(crate) async fn seen_from(server: &str) -> Vec<IpAddr> {
+    let mut seen = Vec::new();
+    for from in [
+        IpAddr::from(Ipv4Addr::UNSPECIFIED),
+        Ipv6Addr::UNSPECIFIED.into(),
+    ] {
+        let client = Client::builder()
+            .redirect(redirect::Policy::none())
+            .timeout(Duration::from_secs(20))
+            // Through a proxy the server would see the proxy.
+            .no_proxy()
+            .local_address(from)
+            .build();
+        let Ok(client) = client else {
+            continue;
+        };
+        if let Ok(answer) = client.get(format!("{server}/api/seen")).send().await
+            && answer.status().is_success()
+            && let Ok(address) = answer.json::<IpAddr>().await
+        {
+            seen.push(address);
+        }
+    }
+    seen
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod seen_tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    #[tokio::test]
+    async fn the_server_is_asked_over_both_families() {
+        // One server on both, on one port, that says the address it is asked from.
+        let four = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = four.local_addr().unwrap().port();
+        let six = TcpListener::bind(("::1", port)).await.unwrap();
+        for listener in [four, six] {
+            tokio::spawn(async move {
+                while let Ok((mut stream, peer)) = listener.accept().await {
+                    let mut asked = [0; 1024];
+                    let _ = stream.read(&mut asked).await;
+                    let said = format!("\"{}\"", peer.ip());
+                    let answer = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{said}",
+                        said.len()
+                    );
+                    let _ = stream.write_all(answer.as_bytes()).await;
+                }
+            });
+        }
+        let seen = seen_from(&format!("http://localhost:{port}")).await;
+        let expected: [IpAddr; 2] = [Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()];
+        assert_eq!(seen, expected);
     }
 }

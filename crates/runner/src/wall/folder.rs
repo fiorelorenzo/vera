@@ -1002,6 +1002,8 @@ mod unix {
             }
         }
         look.gits.sort_unstable();
+        // Enough to say where to look: a job can make as many as it likes.
+        look.lost.truncate(100);
         look
     }
 }

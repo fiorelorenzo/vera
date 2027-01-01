@@ -89,6 +89,10 @@ pub enum ToRunner {
         /// The runner the server wants, when it says one.
         #[serde(default)]
         update: Option<Update>,
+        /// The address this connection comes from, as the server sees it: behind a router, one the computer cannot
+        /// know by itself.
+        #[serde(default)]
+        seen_at: Option<std::net::IpAddr>,
     },
     /// A conversation given to this computer now.
     Give { hold: Hold },
