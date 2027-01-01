@@ -31,10 +31,10 @@ A computer runs a person's agent for them. Until the app can make both, the serv
 ```sh
 cargo run -p vera-server -- dev-agent --email luca@example.com --name Elia
 cargo run -p vera-server -- dev-computer --email luca@example.com --name Portatile
-VERA_COMPUTER_TOKEN=... cargo run -p vera-runner -- run --server http://127.0.0.1:8740 --data <its own folder> --folder <where the agent works> --model <provider/model>
+cargo run -p vera-runner -- run --server http://127.0.0.1:8740 --data <its own folder> --folder <where the agent works> --model <provider/model>
 ```
 
-`dev-computer` prints that token, and `remove-computer` with the same two arguments takes the computer away at once.
+`dev-computer` prints the computer's token: the runner reads it from the file `token` in its `--data` folder, which only you may read (`chmod 600`), or from standard input. `remove-computer` with the same two arguments takes the computer away at once.
 
 A server that people reach takes, beside those:
 

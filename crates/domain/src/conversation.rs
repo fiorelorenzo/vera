@@ -550,6 +550,7 @@ mod tests {
             step: None,
             call: "bash ls".into(),
             for_session: false,
+            cut: None,
         };
         happen(&mut talk, What::Asked { request, ask });
         assert_eq!(talk.work()[0].after, Some(message));

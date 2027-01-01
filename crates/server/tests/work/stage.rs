@@ -95,6 +95,11 @@ impl Computer {
             program.exists(),
             "build the runner first: cargo build -p vera-runner"
         );
+        let token = self.data.0.join("token");
+        std::fs::write(&token, &self.token).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&token, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .unwrap();
         let mut runner = Command::new(program)
             .arg("run")
             .args(["--omp".as_ref(), self.omp.as_os_str()])
@@ -105,7 +110,6 @@ impl Computer {
             .args(["--model", "scripted/scripted"])
             .args(["--tools", "read,glob,grep,write,bash,ask,task,wait"])
             .args(["--approval", "commands", "--idle", "5"])
-            .env("VERA_COMPUTER_TOKEN", &self.token)
             .env("NO_COLOR", "1")
             .env("RUST_LOG", "info")
             .stdin(Stdio::null())

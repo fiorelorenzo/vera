@@ -188,6 +188,10 @@ pub enum Ask {
         call: String,
         /// The person may also say yes to every later call of this tool in this session.
         for_session: bool,
+        /// Part of `call` is left out, and this many bytes of the step's input hold all of it: a yes is taken
+        /// only after the person has opened the step and been given them.
+        #[ts(type = "number | null")]
+        cut: Option<u64>,
     },
     Question {
         questions: Vec<Query>,

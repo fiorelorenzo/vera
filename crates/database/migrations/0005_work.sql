@@ -123,7 +123,12 @@ create table request (
 	id uuid primary key,
 	conversation_id uuid not null references conversation on delete cascade,
 	question boolean not null,
-	closed boolean not null default false
+	closed boolean not null default false,
+	-- For a permission whose call was too long to show: the step whose whole input holds it, how many bytes that
+	-- is, and whether the author has been given all of them. No yes before.
+	step text check (char_length(step) <= 200),
+	whole bigint,
+	opened boolean not null default false
 );
 create index request_open on request (conversation_id) where not closed;
 
@@ -169,6 +174,11 @@ create or replace function may_write(space uuid, author uuid, reach text) return
 	as $$ select agent_in(space) = 'all' and my_role(space) in ('owner', 'admin', 'member')
 		and (author = me() or reach <> 'private') $$;
 
+-- A limit keeps an agent from working in a space: no computer is given its conversations there, nor told of them.
+create function limited(agent uuid, space uuid) returns boolean
+	language sql stable security definer set search_path = public, pg_temp
+	as $$ select exists (select from agent_limit where agent_id = agent and space_id = space) $$;
+
 -- The computer of a conversation with an agent, chosen now when it has none: one of its author's, the one on for the
 -- longest before the ones off. Whoever may write in it may cause it, and only the author's computers are looked at.
 create function place(talk uuid) returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
@@ -177,7 +187,8 @@ declare
 	found uuid;
 begin
 	select * into it from conversation where id = talk for update;
-	if it.id is null or it.agent_id is null or not may_write(it.space_id, it.author_id, it.reach) then
+	if it.id is null or it.agent_id is null or not may_write(it.space_id, it.author_id, it.reach)
+		or limited(it.agent_id, it.space_id) then
 		return null;
 	end if;
 	if it.computer_id is not null then
@@ -200,8 +211,8 @@ create function computer_of(talk uuid)
 		from conversation t join computer c on c.id = t.computer_id
 		where t.id = talk and may_read(t.id, t.space_id, t.author_id, t.reach) and my_role(t.space_id) <> 'guest' $$;
 
-revoke execute on function acting(), agent_in(uuid), place(uuid), computer_of(uuid) from public;
-grant execute on function acting(), agent_in(uuid), place(uuid), computer_of(uuid) to vera_app;
+revoke execute on function acting(), agent_in(uuid), limited(uuid, uuid), place(uuid), computer_of(uuid) from public;
+grant execute on function acting(), agent_in(uuid), limited(uuid, uuid), place(uuid), computer_of(uuid) to vera_app;
 
 alter table agent enable row level security;
 alter table agent_limit enable row level security;
@@ -292,7 +303,7 @@ grant select, insert on command, request, detail, step to vera_app;
 grant update (ended) on step to vera_app;
 grant update (what, fate, sent, done, held, resent, seq) on command to vera_app;
 grant select, insert, delete on helper to vera_app;
-grant update (closed) on request to vera_app;
+grant update (closed, opened) on request to vera_app;
 
 -- Told as the rest: ids and numbers only. An id that is missing is written as zeros.
 create function tell_command() returns trigger language plpgsql as $$

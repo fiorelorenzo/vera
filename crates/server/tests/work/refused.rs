@@ -163,6 +163,7 @@ async fn story() -> Story {
         step: None,
         call: "bash rm listino.txt".into(),
         for_session: false,
+        cut: None,
     };
     fake.send(&FromRunner::Report {
         conversation: talk,
@@ -463,26 +464,85 @@ async fn an_agent_does_no_more_than_its_person_and_less_where_it_is_limited() {
         .unwrap()
         .id;
     let agent = s.fake.holds[0].agent;
-    for (limit, may) in [
-        (Limit::Read, false),
-        (Limit::Nothing, false),
-        (Limit::AsPerson, true),
-    ] {
+    // Words that wait in a conversation no computer has yet.
+    let other = ConversationId::new();
+    for limit in [Limit::Read, Limit::Nothing] {
+        s.t.db
+            .limit_agent(s.luca, agent, north, Limit::AsPerson)
+            .await
+            .unwrap();
+        s.t.db
+            .start_with(s.luca, other, north, "Le foto", Reach::Space, Some(agent))
+            .await
+            .unwrap();
         s.t.db
             .limit_agent(s.luca, agent, north, limit)
             .await
             .unwrap();
+        s.t.db
+            .say(s.luca, other, MessageId::new(), "Ordina le foto")
+            .await
+            .unwrap();
+        // The computer is given nothing and asked nothing: the next it hears is that the work is not its own.
         let mut fake = Fake::connect(&s.server, &s.token).await.unwrap();
-        let seq = fake.holds[0].reported + 1;
-        fake.report(talk, 1, seq, notice("limite")).await;
-        assert_eq!(fake.confirmed().await, may, "{limit:?}");
+        assert!(fake.holds.is_empty(), "{limit:?} {:?}", fake.holds);
+        fake.report(talk, 1, 2, notice("limite")).await;
+        let next = fake.next().await;
+        assert!(
+            matches!(next, Some(ToRunner::Lost { .. })),
+            "{limit:?} {next:?}"
+        );
+        let placed = s.t.db.now(s.luca, other).await.unwrap().unwrap().computer;
+        assert!(placed.is_none(), "{limit:?}");
     }
+    s.t.db
+        .limit_agent(s.luca, agent, north, Limit::AsPerson)
+        .await
+        .unwrap();
+    let mut fake = Fake::connect(&s.server, &s.token).await.unwrap();
+    assert_eq!(fake.holds.len(), 2);
+    fake.report(talk, 1, 2, notice("limite")).await;
+    assert!(fake.confirmed().await);
     // Its person leaves the team: the agent can do nothing there, whatever it was doing.
     s.t.db.remove(north, s.luca).await.unwrap();
     let mut fake = Fake::connect(&s.server, &s.token).await.unwrap();
     assert!(fake.holds.is_empty());
     fake.report(talk, 1, 3, notice("ancora")).await;
     assert!(!fake.confirmed().await);
+    s.t.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_leaves_a_team_takes_their_computer_out_of_it() {
+    let mut s = story().await;
+    let talk = s.talk;
+    let north = s.t.db.spaces(s.sara).await.unwrap()[1].id;
+    let now = async |t: &Fresh| t.db.now(s.sara, talk).await.unwrap().unwrap();
+    assert!(now(&s.t).await.computer.is_some());
+
+    s.t.db.remove(north, s.luca).await.unwrap();
+    s.fake
+        .until(|said| matches!(said, ToRunner::Lost { .. }).then_some(()))
+        .await;
+    assert!(now(&s.t).await.computer.is_none());
+    let all = events(&s.t, s.sara, talk).await;
+    assert!(
+        all.iter()
+            .any(|w| matches!(w, What::Closed { request, by: None, .. } if *request == s.request)),
+        "{all:?}"
+    );
+    assert!(
+        all.iter().any(|w| matches!(w, What::Unread { .. })),
+        "{all:?}"
+    );
+
+    // Invited back, nothing of before reaches the computer.
+    s.t.db.join(north, s.luca, Role::Member).await.unwrap();
+    let mut again = Fake::connect(&s.server, &s.token).await.unwrap();
+    assert!(again.holds.is_empty(), "{:?}", again.holds);
+    again.report(talk, 1, 2, notice("ancora")).await;
+    let next = again.next().await;
+    assert!(matches!(next, Some(ToRunner::Lost { .. })), "{next:?}");
     s.t.end().await;
 }
 
@@ -576,20 +636,51 @@ async fn a_query_without_its_condition_gives_nothing_of_others() {
         .until(|said| matches!(said, ToRunner::Stored { .. }).then_some(()))
         .await;
     let (paolo, _, _) = with_agent(&s.t, "Paolo").await;
-    for table in ["agent", "computer", "command", "request", "detail", "step"] {
-        for (who, sees) in [(s.luca, true), (paolo, false)] {
+    // A guest of the team to whom nothing was opened, and somebody who was in it.
+    let (giulia, _) = person(&s.t, "Giulia").await;
+    let (marco, _) = person(&s.t, "Marco").await;
+    let north = s.t.db.spaces(s.sara).await.unwrap()[1].id;
+    s.t.db.join(north, giulia, Role::Guest).await.unwrap();
+    s.t.db.join(north, marco, Role::Member).await.unwrap();
+    s.t.db.remove(north, marco).await.unwrap();
+    // The colleague reads what is in the conversation she is in, and no order given to the computer.
+    let seen = [
+        (s.luca, [1, 1, 1, 1, 1, 1]),
+        (s.sara, [0, 0, 0, 1, 1, 1]),
+        (giulia, [0; 6]),
+        (marco, [0; 6]),
+        // An agent of his own, and nothing else.
+        (paolo, [1, 0, 0, 0, 0, 0]),
+    ];
+    let tables = ["agent", "computer", "command", "request", "detail", "step"];
+    for (who, sees) in seen {
+        for (table, sees) in tables.iter().zip(sees) {
             let mut tx = s.t.db.seen_by(who).await.unwrap();
-            let owned = match table {
-                // Each of them has an agent of their own.
-                "agent" if who == paolo => 1,
-                _ => i64::from(sees),
-            };
             let query = format!("select count(*) from {table}");
             let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
                 .fetch_one(&mut *tx)
                 .await
                 .unwrap();
-            assert_eq!(count.min(1), owned, "{table} {who:?}");
+            assert_eq!(count.min(1), sees, "{table} {who:?}");
+        }
+    }
+    // Nobody but its author writes any of it: each try is refused, or finds no row.
+    let talk = s.talk.0;
+    for who in [s.sara, giulia, marco, paolo] {
+        for write in [
+            "insert into command (conversation_id, id, what, by) values ($1, gen_random_uuid(), '{}', me())",
+            "insert into request (id, conversation_id, question) values (gen_random_uuid(), $1, false)",
+            "insert into detail (conversation_id, step, part, from_byte, text) values ($1, 'call_1', 'input', 0, 'x')",
+            "insert into step (conversation_id, step) values ($1, 'call_2')",
+            "update command set done = false, what = '{}' where conversation_id = $1",
+            "update request set closed = true where conversation_id = $1",
+            "update step set ended = true where conversation_id = $1",
+            "update conversation set computer_id = null, lease = lease + 1 where id = $1 and author_id = me()",
+        ] {
+            let mut tx = s.t.db.seen_by(who).await.unwrap();
+            let done = sqlx::query(write).bind(talk).execute(&mut *tx).await;
+            let changed = done.map_or(0, |done| done.rows_affected());
+            assert_eq!(changed, 0, "{who:?}: {write}");
         }
     }
     s.t.end().await;

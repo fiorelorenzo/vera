@@ -22,8 +22,8 @@ enum Command {
     Check,
     /// For developers: one conversation in the terminal, to try the engine by hand. No interface for people.
     Chat(chat::Chat),
-    /// Runs the person's agents on this computer for a server, until stopped. The computer's token is read from
-    /// VERA_COMPUTER_TOKEN, never from an argument.
+    /// Runs the person's agents on this computer for a server, until stopped. The computer's token is read from the
+    /// file `token` of the data folder, readable by its owner alone, or from standard input.
     Run(serve::Serve),
 }
 
