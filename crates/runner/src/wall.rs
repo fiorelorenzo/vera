@@ -239,13 +239,13 @@ fn untold(conversation: &Path, later: Vec<Later>) {
 /// The most files that may run later kept and told of one job at a time.
 const LATER: usize = 1000;
 
-/// Leaves out what is over the most and says how many it left out. Last of all what was moved aside, and then what is
-/// deepest: a job cannot push the files at the top of the folder out with a heap of its own.
+/// Leaves out what is over the most and says how many it left out: the deepest first, and among those as deep what was
+/// not moved aside. A job cannot push the files at the top of the folder out with a heap of its own.
 fn cap(all: &mut Vec<Later>) -> u32 {
     if all.len() <= LATER {
         return 0;
     }
-    all.sort_by_key(|later| (later.aside.is_none(), later.path.matches('/').count()));
+    all.sort_by_key(|later| (later.path.matches('/').count(), later.aside.is_none()));
     let more = all.len() - LATER;
     all.truncate(LATER);
     u32::try_from(more).unwrap_or(u32::MAX)
@@ -1291,10 +1291,12 @@ mod cap_tests {
             .map(|n| later(format!("a/a/{n}/package.json"), None))
             .collect();
         all.push(later("package.json".into(), None));
-        all.push(later("z/z/z/z/.git".into(), Some("aside")));
-        assert_eq!(cap(&mut all), 12);
+        all.push(later("z/.git".into(), Some("aside")));
+        // A heap of them set aside deep down pushes nothing above out.
+        all.extend((0..LATER).map(|n| later(format!("z/z/z/{n}/.git"), Some("aside"))));
+        assert_eq!(cap(&mut all), u32::try_from(LATER + 12).unwrap());
         let first = (all[0].path.as_str(), all[1].path.as_str());
-        assert_eq!(first, ("z/z/z/z/.git", "package.json"));
+        assert_eq!(first, ("package.json", "z/.git"));
     }
 }
 
