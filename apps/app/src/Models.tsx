@@ -229,7 +229,7 @@ type Problem = { where: "accounts" | "connect" | "teams"; why: Failure };
 type Start = { way: string; replaces: string | null };
 
 /** Models and accounts: what the person has connected, what they can connect, and their yes for a team. */
-export function Models({ spaces }: { spaces: readonly Space[] }) {
+export function Models({ spaces, team }: { spaces: readonly Space[]; team?: SpaceId | undefined }) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const kind = useWords(kinds);
@@ -248,15 +248,21 @@ export function Models({ spaces }: { spaces: readonly Space[] }) {
 	const [removing, setRemoving] = useState<ModelAccount>();
 	const [naming, setNaming] = useState<ModelAccount>();
 
+	// What was asked before a later reading, or before a yes given here, no longer says how things are.
+	const latest = useRef(0);
 	const load = useCallback(() => {
+		const asked = ++latest.current;
 		Promise.all([modelProviders(), modelAccounts(), teamPlans()]).then(
 			([providers, accounts, plans]) => {
+				if (asked !== latest.current) return;
 				setProviders(providers);
 				setAccounts(accounts);
 				setPlans(plans);
 				setFailed(undefined);
 			},
-			(error) => setFailed(failureOf(error)),
+			(error) => {
+				if (asked === latest.current) setFailed(failureOf(error));
+			},
 		);
 	}, []);
 	// Again on coming back to the window, and once there is a line: a sign-in goes on in the browser.
@@ -340,6 +346,15 @@ export function Models({ spaces }: { spaces: readonly Space[] }) {
 			failing("accounts", error);
 		}
 	};
+
+	// Sent here for one team's yes: it is brought into view and takes the keyboard, once it is drawn.
+	const drawn = !!accounts && !!providers;
+	useEffect(() => {
+		if (!drawn || !team) return;
+		const asked = document.querySelector<HTMLInputElement>(`[data-team="${team}"] input`);
+		asked?.scrollIntoView({ block: "center" });
+		asked?.focus({ preventScroll: true });
+	}, [drawn, team]);
 
 	const teams = spaces.filter((space) => space.kind === "team");
 	// What waits for the person first.
@@ -449,22 +464,24 @@ export function Models({ spaces }: { spaces: readonly Space[] }) {
 							<p className={look.quiet}>{say.teamsHow}</p>
 							{problem?.where === "teams" && <Notice tone="warning">{said[problem.why]}</Notice>}
 							<div className={look.teams}>
-								{teams.map((team) => (
-									<Switch
-										key={team.id}
-										label={`${say.use} ${team.name}`}
-										detail={say.useDetail}
-										checked={plans.includes(team.id)}
-										onChange={(yes) => {
-											setProblem(undefined);
-											// Shown at once, and put back if the server says no.
-											setPlans((plans) => (yes ? [...plans, team.id] : plans.filter((id) => id !== team.id)));
-											setTeamPlan(team.id, yes).catch((error) => {
-												failing("teams", error);
-												load();
-											});
-										}}
-									/>
+								{teams.map(({ id, name }) => (
+									<div key={id} data-team={id} data-asked={id === team ? "" : undefined}>
+										<Switch
+											label={`${say.use} ${name}`}
+											detail={say.useDetail}
+											checked={plans.includes(id)}
+											onChange={(yes) => {
+												setProblem(undefined);
+												// Shown at once, and put back if the server says no.
+												latest.current++;
+												setPlans((plans) => (yes ? [...plans, id] : plans.filter((one) => one !== id)));
+												setTeamPlan(id, yes).then(load, (error) => {
+													failing("teams", error);
+													load();
+												});
+											}}
+										/>
+									</div>
 								))}
 							</div>
 						</section>
@@ -572,12 +589,7 @@ function Account({
 	const plan =
 		(usage !== "unread" && usage?.plan) ||
 		(account.plan ? say.plan : account.connection === "key" ? say.key : say.byUse);
-	const detail = [
-		account.label ? name : undefined,
-		plan,
-		account.who,
-		say.since(format.date(account.connected_at)),
-	]
+	const detail = [account.label ? name : undefined, plan, account.who, say.since(format.date(account.connected_at))]
 		.filter(Boolean)
 		.join(", ");
 

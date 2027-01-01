@@ -1,4 +1,4 @@
-import type { Listing, Standing } from "@vera/client";
+import type { Listing, SpaceId, Standing } from "@vera/client";
 import { Field, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
@@ -37,6 +37,7 @@ const PAGES = ["models", "devices", "ways"] as const satisfies readonly Settings
 /** One place for settings: the list of pages beside the page where there is room, one at a time where there is not. */
 export function Settings({
 	page,
+	team,
 	onPage,
 	list,
 	drafts,
@@ -44,6 +45,8 @@ export function Settings({
 }: {
 	/** Nothing is the list itself, and where there is room for both, the first page. */
 	page: SettingsPage | null;
+	/** Whose yes the person was sent to, on the page of models. */
+	team: SpaceId | undefined;
 	onPage(page: SettingsPage): void;
 	list: Listing;
 	/** Fields with something begun and not sent. */
@@ -82,7 +85,7 @@ export function Settings({
 					{say[shown]}
 				</h2>
 				{shown === "models" ? (
-					<Models spaces={list.spaces} />
+					<Models spaces={list.spaces} team={team} />
 				) : shown === "devices" ? (
 					<Devices list={list} drafts={drafts} standing={standing} />
 				) : (

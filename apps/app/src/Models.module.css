@@ -172,6 +172,12 @@
 	display: grid;
 	gap: var(--space-1);
 }
+/* The one the person was sent here for. */
+.teams > [data-asked] {
+	border-radius: var(--radius-item);
+	outline: var(--focus-width) solid var(--ring);
+	outline-offset: var(--focus-width);
+}
 
 /* A sign-in under way: what it is of, and beside it the drawings that cancel, close or start it again. */
 .models .signIn {

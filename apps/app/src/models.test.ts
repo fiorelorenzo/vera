@@ -10,10 +10,14 @@ import type { ElementHandle, Page } from "puppeteer-core";
 import { describe, expect, test } from "vitest";
 import {
 	announced,
+	atWork,
+	beside,
 	calls,
+	did,
 	has,
 	misfits,
 	open,
+	openTalk,
 	press,
 	type Seeded,
 	type Shown,
@@ -24,7 +28,7 @@ import {
 	tooSmall,
 	violations,
 } from "../test/harness";
-import { models, PAGE, SIGN_INS, signing } from "../test/models";
+import { ACCOUNTS, models, PAGE, PROVIDERS, SIGN_INS, signing, TEAM, USAGE } from "../test/models";
 
 serveApp();
 
@@ -198,6 +202,30 @@ describe("connecting", () => {
 		await page.done();
 	}, 60_000);
 });
+
+test("goes from a notice to where its account is, and for a team to the yes itself, and back", async () => {
+	const notices = [
+		did("m2", { did: "notice", notice: { notice: "no_account" } }),
+		did("m2", { did: "notice", notice: { notice: "ask_plan", space: TEAM.id } }),
+	];
+	const spaces = [{ id: "s1", kind: "personal", name: "Luca", role: "owner" }, TEAM];
+	const held = { spaces, providers: PROVIDERS, accounts: ACCOUNTS, usage: USAGE };
+	const page = await open({ state: atWork(notices, beside(), held) });
+	await openTalk(page, "Catalogo di primavera");
+	const link = async (notice: string) => (await page.waitForSelector(`[data-notice=${notice}] a`))?.click();
+	await link("no_account");
+	await page.waitForSelector("#accounts");
+	// Back is the conversation, not a list of settings that was never seen.
+	await page.goBack();
+	await link("ask_plan");
+	await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "switch");
+	await page.keyboard.press("Space");
+	await page.waitForFunction(() => window.core.calls.some(([name]) => name === "set_team_plan"));
+	expect(await calls(page, "set_team_plan")).toEqual([{ space: TEAM.id, yes: true }]);
+	await page.goBack();
+	await page.waitForSelector("[data-notice=ask_plan]");
+	await page.done();
+}, 60_000);
 
 describe("accounts", () => {
 	test("shows which works, what is left, and what each plan is called", async () => {

@@ -84,7 +84,7 @@ export const ACCOUNTS = [
 	account("a6", "github-copilot"),
 ];
 
-const USAGE = {
+export const USAGE = {
 	a1: {
 		plan: "Max",
 		limits: [

@@ -136,6 +136,7 @@ const live = (more: Partial<Live> = {}): Live => ({
 	sending: new Set(),
 	refused: new Map(),
 	yours: true,
+	openModels: () => {},
 	helpers: [{ helper: "h1", steps: 4, doing: "read" }],
 	tasks: new Map(),
 	behind: [

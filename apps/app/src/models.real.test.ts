@@ -9,7 +9,20 @@ import { join } from "node:path";
 import axe from "axe-core";
 import type { ElementHandle, Page } from "puppeteer-core";
 import { expect, test } from "vitest";
-import { calls, has, open, press, serveApp, settle, text, violations } from "../test/harness";
+import {
+	atWork,
+	beside,
+	calls,
+	did,
+	has,
+	open,
+	openTalk,
+	press,
+	serveApp,
+	settle,
+	text,
+	violations,
+} from "../test/harness";
 
 serveApp();
 
@@ -81,16 +94,14 @@ const standIn = (said: object) => post("/stand-in", said) as Promise<{ back: str
 /** One person's app on the models page, and what a person does there and at the providers. */
 async function walker(app: string, lang: Lang, width: number) {
 	const say = WORDS[lang];
+	const spaces = [
+		{ id: "s1", kind: "personal", name: "Luca", role: "owner" },
+		{ id: TEAMS[app], kind: "team", name: "Studio Nord", role: "owner" },
+	];
+	// A conversation of the team, told that its words wait for a yes: the server's own side of it is in the bridge.
+	const notice = did("m2", { did: "notice", notice: { notice: "ask_plan", space: TEAMS[app] } });
 	const page = await open(
-		{
-			bridge: true,
-			state: {
-				spaces: [
-					{ id: "s1", kind: "personal", name: "Luca", role: "owner" },
-					{ id: TEAMS[app], kind: "team", name: "Studio Nord", role: "owner" },
-				],
-			},
-		},
+		{ bridge: true, state: atWork([notice], beside(), { spaces }) },
 		{
 			lang,
 			width,
@@ -345,7 +356,8 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await w.comesBack((await standIn({ browse: { url, account: "sara" } })).back);
 		await w.connected("connected-after-restart");
 
-		// A name, the yes for a team, and removing.
+		// A name, and then the team's words: told they wait, from the notice to the yes, and they leave.
+		const words = () => post("/words", { app: `${lang}-2` }) as Promise<{ asked: boolean; left: boolean }>;
 		const onCard = async (title: string, name: string) => {
 			const id = await page.evaluate(
 				(title) => [...document.querySelectorAll("article h4")].find((h) => h.textContent === title)?.id,
@@ -357,8 +369,16 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await page.type("dialog input", "Studio");
 		await press(page, say.name);
 		await has(page, "Studio\n");
-		await page.click("input[role=switch]");
-		await page.waitForFunction(async () => (await window.__bridge("team_plans", {})).ok.length === 1);
+		await expect.poll(words, { timeout: 60_000 }).toEqual({ asked: true, left: false });
+		while (await page.$("[data-settings-pages]")) await page.goBack();
+		await openTalk(page, "Catalogo di primavera");
+		await page.waitForSelector("[data-notice=ask_plan] a");
+		await w.accessible("notice-yes");
+		await page.click("[data-notice=ask_plan] a");
+		await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "switch");
+		await w.accessible("asked-yes");
+		await page.keyboard.press("Space");
+		await expect.poll(words, { timeout: 60_000 }).toEqual({ asked: true, left: true });
 		await page.click("input[role=switch]");
 		await page.waitForFunction(async () => (await window.__bridge("team_plans", {})).ok.length === 0);
 		await w.accessible("accounts-all");

@@ -68,7 +68,7 @@ export function App() {
 	const [standing, setStanding] = useState<Standing>({ pending: [], kept: 0 });
 	/** Who is signed in, for the person to see. */
 	const [me, setMe] = useState<Account>();
-	const { talk, settings, open, close, openSettings, openPage, closeSettings } = useRoute();
+	const { talk, settings, open, close, openSettings, openPage, openModels, closeSettings } = useRoute();
 
 	useEffect(() => {
 		let live = true;
@@ -238,7 +238,14 @@ export function App() {
 			</header>
 			{settings ? (
 				<main className={look.stage}>
-					<Settings page={settings.page} onPage={openPage} list={list} drafts={drafted.size} standing={standing} />
+					<Settings
+						page={settings.page}
+						team={settings.team}
+						onPage={openPage}
+						list={list}
+						drafts={drafted.size}
+						standing={standing}
+					/>
 				</main>
 			) : (
 				<div className={look.columns}>
@@ -266,6 +273,7 @@ export function App() {
 								connection={connection}
 								focus={keyboardAtHand()}
 								onRewriteAsNew={rewriteAsNew}
+								onModels={openModels}
 							/>
 						) : (
 							<Home

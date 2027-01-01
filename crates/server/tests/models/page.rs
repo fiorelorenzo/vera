@@ -5,7 +5,10 @@
 //! page in Chrome, the page's commands answered by the device core: it runs `apps/app/src/models.real.test.ts`, with
 //! the processor slowed six times unless `VERA_SLOW` says otherwise.
 
-use crate::world::{Person, World};
+use crate::{
+    look::{Computer, asked, notices},
+    world::{Person, World},
+};
 use axum::{Json, Router, extract::State, routing::post};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -18,7 +21,9 @@ use std::{
 use tokio::{runtime::Runtime, time};
 use uuid::Uuid;
 use vera_device::{Failure, Gate, Settings, SigningIn, Started, Vault};
-use vera_protocol::{DeviceKind, SignInStatus, SignInTyped, SpaceId, StartSignIn};
+use vera_protocol::{
+    ConversationId, DeviceKind, Notice, SignInStatus, SignInTyped, SpaceId, StartSignIn,
+};
 
 /// A keychain in memory, which outlives the apps opened over it.
 #[derive(Clone, Default)]
@@ -241,6 +246,16 @@ async fn a_sign_in_outlives_the_app_and_takes_the_return_on_this_device() {
 struct Bridge {
     world: Arc<World>,
     apps: Arc<HashMap<String, tokio::sync::Mutex<App>>>,
+    /// Work of a team waiting for its person's yes, by the app that walks to it.
+    waiting: Arc<HashMap<String, Waiting>>,
+}
+
+/// Words said in a team's conversation, and the computer that holds it.
+struct Waiting {
+    person: Person,
+    team: SpaceId,
+    computer: Computer,
+    conversation: ConversationId,
 }
 
 #[derive(Deserialize)]
@@ -314,6 +329,16 @@ async fn stand_in(State(bridge): State<Bridge>, Json(said): Json<Value>) -> Json
     Json(bridge.world.stand_in(said).await)
 }
 
+/// Whether the conversation was told it needs the yes, and whether the computer was since given models for the words.
+async fn words(State(bridge): State<Bridge>, Json(said): Json<Value>) -> Json<Value> {
+    let waiting = &bridge.waiting[said["app"].as_str().unwrap()];
+    let told = notices(&bridge.world, &waiting.person, waiting.conversation).await;
+    Json(json!({
+        "asked": told.contains(&Notice::AskPlan { space: waiting.team }),
+        "left": waiting.computer.token(waiting.conversation).is_some(),
+    }))
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "drives Chrome: run it by hand"]
 async fn page_walks_every_kind_of_sign_in() {
@@ -321,6 +346,7 @@ async fn page_walks_every_kind_of_sign_in() {
     // Two people for each language, since one person starts only so many sign-ins at once.
     let mut apps = HashMap::new();
     let mut teams = HashMap::new();
+    let mut waiting = HashMap::new();
     for (lang, name) in [
         ("it", "Sara"),
         ("it-2", "Giulia"),
@@ -329,15 +355,29 @@ async fn page_walks_every_kind_of_sign_in() {
     ] {
         let person = world.person(name).await;
         let team = world.t.db.make_team(person.account, "Studio Nord").await;
-        teams.insert(lang, team.unwrap().0);
+        let team = team.unwrap();
+        teams.insert(lang, team.0);
         apps.insert(
             lang.to_owned(),
             tokio::sync::Mutex::new(App::new(&world, &person).await),
         );
+        if lang.ends_with("-2") {
+            let db = &world.t.db;
+            let (computer, token) = db.add_computer(person.account, "Portatile").await.unwrap();
+            let conversation = asked(&world, &person, team, computer).await;
+            let here = Waiting {
+                computer: Computer::connect(&world, computer, &token).await,
+                person,
+                team,
+                conversation,
+            };
+            waiting.insert(lang.to_owned(), here);
+        }
     }
     let bridge = Bridge {
         world: Arc::new(world),
         apps: Arc::new(apps),
+        waiting: Arc::new(waiting),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -347,6 +387,7 @@ async fn page_walks_every_kind_of_sign_in() {
             Router::new()
                 .route("/invoke", post(invoke))
                 .route("/stand-in", post(stand_in))
+                .route("/words", post(words))
                 .with_state(bridge.clone()),
         )
         .into_future(),
@@ -365,8 +406,12 @@ async fn page_walks_every_kind_of_sign_in() {
         .unwrap();
     served.abort();
     assert!(status.success(), "the page's walk failed");
-    let Bridge { world, apps } = bridge;
-    drop(apps);
+    let Bridge {
+        world,
+        apps,
+        waiting,
+    } = bridge;
+    drop((apps, waiting));
     if let Some(world) = Arc::into_inner(world) {
         world.end().await;
     }
