@@ -144,6 +144,7 @@ Once the domain is chosen the app gets back from the browser through App Links a
 |`crates/settings`|omp's settings as the product offers them: who sees each, what wins, and the file omp reads|
 |`crates/runner`|Runs a person's agents on one computer|
 |`crates/device`|What the app keeps on the desktop and the phone: the encrypted copy of the conversations, the connection and what waits to leave|
+|[`crates/line`](crates/line/README.md)|`vera-line`, a device on the command line for development: not given to people|
 |`packages/client`|The door between the interface and the Rust core|
 |`packages/ui`|Tokens, shared components, and the words and formats of the two languages|
 |`packages/conversation`|A conversation on the screen|

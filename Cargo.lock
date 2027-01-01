@@ -6659,10 +6659,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 name = "vera-app"
 version = "0.1.0"
 dependencies = [
- "android-native-keyring-store",
- "apple-native-keyring-store",
  "gethostname",
- "keyring-core",
  "serde",
  "serde_json",
  "tauri",
@@ -6677,8 +6674,6 @@ dependencies = [
  "uuid",
  "vera-device",
  "vera-protocol",
- "windows-native-keyring-store",
- "zbus-secret-service-keyring-store",
 ]
 
 [[package]]
@@ -6707,9 +6702,12 @@ dependencies = [
 name = "vera-device"
 version = "0.1.0"
 dependencies = [
+ "android-native-keyring-store",
+ "apple-native-keyring-store",
  "chacha20poly1305",
  "futures-util",
  "getrandom 0.4.4",
+ "keyring-core",
  "reqwest 0.12.28",
  "rusqlite",
  "rustls",
@@ -6725,6 +6723,8 @@ dependencies = [
  "vera-domain",
  "vera-protocol",
  "webpki-roots 1.0.12",
+ "windows-native-keyring-store",
+ "zbus-secret-service-keyring-store",
 ]
 
 [[package]]
@@ -6736,6 +6736,21 @@ dependencies = [
  "sha2 0.11.3",
  "ts-rs",
  "uuid",
+ "vera-protocol",
+]
+
+[[package]]
+name = "vera-line"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing-subscriber",
+ "uuid",
+ "vera-device",
+ "vera-domain",
  "vera-protocol",
 ]
 
