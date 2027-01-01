@@ -7,7 +7,9 @@ mod engine;
 mod guard;
 mod model;
 mod paths;
+mod place;
 mod terminal;
+mod walls;
 
 use model::Model;
 use std::{
@@ -16,7 +18,7 @@ use std::{
 };
 use tokio::sync::mpsc;
 use vera_protocol::{AccountId, ConversationId};
-use vera_runner::{Approval, Config, Engine, Event, Happened, Job, Turn};
+use vera_runner::{Approval, Config, Engine, Event, Happened, Job, Turn, Walls};
 
 /// Everything one test needs, in a folder of its own.
 pub struct World {
@@ -52,6 +54,19 @@ impl World {
         })
     }
 
+    /// Whether this computer made the wall the test is about. Where it is required, as in `ci`, not making it fails.
+    pub fn walled(engine: &Engine) -> bool {
+        let Some(missing) = engine.missing() else {
+            return true;
+        };
+        assert!(
+            std::env::var_os("VERA_REQUIRE_WALL").is_none(),
+            "no wall, and one is required: {missing}"
+        );
+        eprintln!("skipped: no wall here: {missing}");
+        false
+    }
+
     /// Somebody new to the engine.
     pub fn person(&self) -> AccountId {
         AccountId::new()
@@ -70,18 +85,45 @@ impl World {
             models: Some(self.model.listing()),
             model: Some("scripted/scripted".into()),
             tools: tools.iter().map(|t| (*t).to_owned()).collect(),
+            reach: Vec::new(),
+            branch: None,
+            in_place: false,
             approval,
         }
     }
 
-    pub async fn engine(&self, idle: Duration) -> (Engine, Heard) {
-        let (engine, happened) = Engine::start(Config {
+    /// An engine with the walls of this system.
+    pub fn config(&self, idle: Duration) -> Config {
+        Config {
             omp: self.omp.clone(),
             data: self.data.clone(),
             idle,
+            walls: Walls::System {
+                helper: env!("CARGO_BIN_EXE_vera-runner").into(),
+            },
+        }
+    }
+
+    pub async fn engine(&self, idle: Duration) -> (Engine, Heard) {
+        let (engine, heard) = self.engine_with(self.config(idle)).await;
+        if std::env::var_os("VERA_REQUIRE_WALL").is_some() {
+            Self::walled(&engine);
+        }
+        (engine, heard)
+    }
+
+    /// An engine whose jobs have no wall: for what the rules on the arguments of the tools hold by themselves, which a
+    /// wall under them would hide.
+    pub async fn without_walls(&self, idle: Duration) -> (Engine, Heard) {
+        self.engine_with(Config {
+            walls: Walls::Off,
+            ..self.config(idle)
         })
         .await
-        .unwrap();
+    }
+
+    pub async fn engine_with(&self, config: Config) -> (Engine, Heard) {
+        let (engine, happened) = Engine::start(config).await.unwrap();
         (
             engine,
             Heard {
@@ -213,10 +255,16 @@ pub async fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
     }
 }
 
-/// omp of the engines whose data is in `data`.
+/// omp of the engines whose data is in `data`: the program itself, not what holds it in.
 pub fn omp_of(data: &Path) -> Vec<String> {
+    let omp = std::env::var("VERA_OMP").unwrap();
+    let omp = Path::new(&omp)
+        .canonicalize()
+        .unwrap()
+        .display()
+        .to_string();
     running(&data.display().to_string())
         .into_iter()
-        .filter(|l| l.contains("--mode rpc"))
+        .filter(|l| l.contains("--mode rpc") && l.split_whitespace().nth(2) == Some(omp.as_str()))
         .collect()
 }

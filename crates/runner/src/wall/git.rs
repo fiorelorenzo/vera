@@ -1,0 +1,661 @@
+//! What git reads and runs at the person's next command is out of a job's reach, in one of two ways.
+//!
+//! A job on a repository works on a copy of its own: a folder the runner lays out by hand, whose objects are borrowed
+//! from the person's repository and only read, with a git folder where the job may do anything. No git runs on it
+//! outside the wall. Its commits come back as a bundle, made inside, read outside as hostile data, into one branch.
+//!
+//! A job in place works in the folder as it is, and nothing of git in it can be written.
+
+use super::folder::now;
+use crate::engine::Error;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeSet,
+    io,
+    path::{Component, Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
+use tokio::{process::Command, time::timeout};
+use vera_omp::Later;
+
+pub(super) const GIT: &str = "/usr/bin/git";
+/// The most a job's commits may weigh on their way back.
+pub(super) const BUNDLE: u64 = 512 * 1024 * 1024;
+/// How long one command of git outside may take.
+const LONG: Duration = Duration::from_secs(600);
+
+fn wrong(why: impl std::fmt::Display) -> Error {
+    Error::Wall(why.to_string())
+}
+
+/// git on the person's repository, with no hook, no monitor and no settings but the repository's own.
+fn outside(repository: &Path) -> Command {
+    let mut git = Command::new(GIT);
+    git.env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .arg("-C")
+        .arg(repository)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ])
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    git
+}
+
+/// What a command of git says, trimmed.
+async fn said(mut git: Command) -> Result<String, Error> {
+    let output = timeout(LONG, git.output())
+        .await
+        .map_err(|_| wrong("git did not answer"))??;
+    if !output.status.success() {
+        return Err(wrong(format!(
+            "git: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+async fn ask(repository: &Path, arguments: &[&str]) -> Result<String, Error> {
+    let mut git = outside(repository);
+    git.args(arguments);
+    said(git).await
+}
+
+/// The name and the email of the person's global settings, the only two things of them a job gets.
+pub(super) async fn identity() -> Vec<(&'static str, String)> {
+    let mut found = Vec::new();
+    for (key, author, committer) in [
+        ("user.name", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"),
+        ("user.email", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"),
+    ] {
+        let mut git = Command::new(GIT);
+        git.args(["config", "--global", "--includes", "--get", key])
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        if let Ok(value) = said(git).await
+            && !value.is_empty()
+        {
+            found.push((author, value.clone()));
+            found.push((committer, value));
+        }
+    }
+    found
+}
+
+/// Whether `folder` is the root of a repository. The empty one the runner puts there is none.
+pub(super) fn is_repository(folder: &Path) -> bool {
+    let git = folder.join(".git");
+    // The `HEAD` first, as `is_placeholder` asks.
+    git.symlink_metadata()
+        .is_ok_and(|m| m.is_file() || (m.is_dir() && git.join("HEAD").is_file()))
+        && !super::folder::is_placeholder(folder)
+}
+
+/// What the person's git reads or runs from inside `folder`, named from it, there or not: the files its settings
+/// include, its hooks, and the programs named in them. `gits` are the git folders and files of the folder, and `home`
+/// the person's, where their own settings are.
+pub(super) async fn configured(
+    folder: &Path,
+    gits: &[PathBuf],
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    // A file of settings, and the folder its relative hooks and programs are named from.
+    let mut open: Vec<(PathBuf, PathBuf, usize)> = Vec::new();
+    let above = folder
+        .ancestors()
+        .skip(1)
+        .map(|a| a.join(".git"))
+        .find(|g| g.is_dir());
+    for git in gits.iter().cloned().chain(above) {
+        let worktree = git.parent().unwrap_or(folder).to_owned();
+        // A `.git` file leads to the folder that holds the settings.
+        let named = git
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() < 4096)
+            .then(|| std::fs::read_to_string(&git).ok())
+            .flatten();
+        let at = match named.as_deref().and_then(|n| n.strip_prefix("gitdir:")) {
+            Some(to) => worktree.join(to.trim()),
+            None => git.clone(),
+        };
+        for name in ["config", "config.worktree"] {
+            open.push((at.join(name), worktree.clone(), 0));
+        }
+        // A linked worktree keeps the settings of its repository where `commondir` says.
+        let common = at.join("commondir");
+        if common.is_file()
+            && common.metadata().is_ok_and(|m| m.len() < 4096)
+            && let Ok(named) = std::fs::read_to_string(&common)
+        {
+            let common = at.join(named.trim_end_matches(['\n', '\r']));
+            open.push((common.join("config"), worktree.clone(), 0));
+        }
+    }
+    let settings = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home.map(|h| h.join(".config")));
+    let own = [
+        home.map(|h| h.join(".gitconfig")),
+        settings.map(|s| s.join("git/config")),
+    ];
+    for file in own.into_iter().flatten() {
+        open.push((file, folder.to_owned(), 0));
+    }
+
+    let mut found = BTreeSet::new();
+    let mut read = BTreeSet::new();
+    while let Some((file, worktree, depth)) = open.pop() {
+        // Only a file: what waits to be written to would not end.
+        if depth > 8 || !file.is_file() || !read.insert((file.clone(), worktree.clone())) {
+            continue;
+        }
+        let mut list = Command::new(GIT);
+        list.args(["config", "--no-includes", "--null", "--list", "--file"])
+            .arg(&file)
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        let Ok(listed) = said(list).await else {
+            continue;
+        };
+        let base = file.parent().unwrap_or(folder);
+        for one in listed.split('\0') {
+            let Some((key, value)) = one.split_once('\n') else {
+                continue;
+            };
+            let key = key.to_ascii_lowercase();
+            let include =
+                key == "include.path" || key.starts_with("includeif.") && key.ends_with(".path");
+            let mut named = Vec::new();
+            if include {
+                let path = resolve(base, value, home);
+                open.push((path.clone(), worktree.clone(), depth + 1));
+                named.push(path);
+            } else if key == "core.hookspath" {
+                named.push(resolve(&worktree, value, home));
+            } else if runs(&key) {
+                // A command, or an alias of one: what in it looks like a path.
+                named.extend(
+                    value
+                        .split_whitespace()
+                        .map(|word| word.trim_matches(['!', '"', '\'', ';']))
+                        .filter(|word| word.contains('/') && !word.ends_with('/'))
+                        .map(|word| resolve(&worktree, word, home))
+                        // git runs a program: a folder named among the words of an alias is not one.
+                        .filter(|path| !path.is_dir()),
+                );
+            }
+            found.extend(named.iter().filter_map(|path| {
+                let relative = path.strip_prefix(folder).ok()?;
+                (!relative.as_os_str().is_empty()).then(|| relative.to_owned())
+            }));
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// Whether git runs the value of this setting.
+fn runs(key: &str) -> bool {
+    matches!(
+        key,
+        "core.fsmonitor"
+            | "core.sshcommand"
+            | "core.pager"
+            | "core.editor"
+            | "core.askpass"
+            | "sequence.editor"
+            | "credential.helper"
+            | "diff.external"
+            | "gpg.program"
+            | "gpg.ssh.program"
+    ) || [
+        (&"alias.", &""),
+        (&"filter.", &".clean"),
+        (&"filter.", &".smudge"),
+        (&"filter.", &".process"),
+        (&"diff.", &".command"),
+        (&"diff.", &".textconv"),
+        (&"merge.", &".driver"),
+        (&"credential.", &".helper"),
+        (&"difftool.", &".cmd"),
+        (&"mergetool.", &".cmd"),
+    ]
+    .iter()
+    .any(|(start, end)| key.starts_with(**start) && key.ends_with(**end))
+}
+
+/// Where a path of a setting leads, also when nothing is there yet.
+fn resolve(base: &Path, value: &str, home: Option<&Path>) -> PathBuf {
+    let path = match (value.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => base.join(value),
+    };
+    if let Ok(there) = path.canonicalize() {
+        return there;
+    }
+    let mut folded = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                folded.pop();
+            }
+            part => folded.push(part),
+        }
+    }
+    folded
+}
+
+/// What is kept of a copy beside it, where the job does not write.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Kept {
+    /// The commit the copy started from.
+    base: String,
+    branch: String,
+    /// Where the branch was last put: it is moved only while it is still there.
+    at: Option<String>,
+    /// What of the repository the person's git reads or runs, named from its root.
+    #[serde(default)]
+    watched: Vec<PathBuf>,
+}
+
+/// The copy of a repository a job works on.
+#[derive(Debug, Clone)]
+pub(super) struct Copy {
+    repository: PathBuf,
+    /// The folder of the job.
+    pub at: PathBuf,
+    /// Beside it, where the job does not write.
+    record: PathBuf,
+    kept: Kept,
+    /// The folders of objects of the repository, which the job reads.
+    pub shared: Vec<PathBuf>,
+}
+
+impl Copy {
+    /// The copy of the conversation in `conversation`, laid out when it is new. Nothing of git runs on it here: its files
+    /// are still to be checked out, by git inside the wall.
+    pub(super) async fn of(
+        repository: &Path,
+        conversation: &Path,
+        branch: &str,
+        home: Option<&Path>,
+    ) -> Result<Self, Error> {
+        let at = conversation.join("copy");
+        let record = conversation.join("copy.json");
+        let common = ask(
+            repository,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .await?;
+        let common = PathBuf::from(common);
+        let shared = objects(&common.join("objects"))?;
+        let kept = match std::fs::read(&record) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(wrong)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                ask(repository, &["check-ref-format", "--branch", branch]).await?;
+                let name = format!("refs/heads/{branch}");
+                if ask(repository, &["rev-parse", "--verify", "--quiet", &name])
+                    .await
+                    .is_ok()
+                {
+                    return Err(wrong(format!(
+                        "the repository already has a branch {branch}"
+                    )));
+                }
+                let base = ask(repository, &["rev-parse", "--verify", "HEAD^{commit}"]).await?;
+                let format = ask(repository, &["rev-parse", "--show-object-format"]).await?;
+                lay_out(&at, &common, &shared, branch, &base, &format)?;
+                let watched = configured(repository, &[repository.join(".git")], home).await;
+                let kept = Kept {
+                    base,
+                    branch: branch.to_owned(),
+                    at: None,
+                    watched,
+                };
+                write(&record, &kept)?;
+                kept
+            }
+            Err(error) => return Err(error.into()),
+        };
+        // A job writes in here, and may have left anything in its place.
+        if !at.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Err(wrong("the copy of the repository is gone"));
+        }
+        Ok(Self {
+            repository: repository.to_owned(),
+            at,
+            record,
+            kept,
+            shared,
+        })
+    }
+
+    pub(super) fn branch(&self) -> &str {
+        &self.kept.branch
+    }
+
+    /// The arguments of the git that, inside the wall, writes the commits of the copy to its output.
+    pub(super) fn bundle(&self) -> Vec<String> {
+        [
+            "bundle",
+            "create",
+            "-",
+            "HEAD",
+            &format!("^{}", self.kept.base),
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    }
+
+    /// Takes the commits of `bundle` into the branch of the job, and says which files of those that run later they
+    /// change. The bundle was made by the job's side: it is read as hostile data, for one ref named here, into one
+    /// branch named here. Nothing when the branch is there already.
+    pub(super) async fn receive(
+        &mut self,
+        bundle: &Path,
+    ) -> Result<Option<(String, Vec<Later>)>, Error> {
+        let found = bundle.symlink_metadata()?;
+        if !found.is_file() || found.len() > BUNDLE {
+            return Err(wrong(
+                "what came back from the job is not a bundle of commits",
+            ));
+        }
+        let name = self
+            .record
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let conversation = self
+            .record
+            .parent()
+            .and_then(Path::file_name)
+            .unwrap_or_default()
+            .to_string_lossy();
+        let incoming = format!("refs/vera/{conversation}/{name}");
+        let mut fetch = outside(&self.repository);
+        fetch
+            .args([
+                "-c",
+                "fetch.fsckObjects=true",
+                "-c",
+                "transfer.fsckObjects=true",
+            ])
+            .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"])
+            .args(["--no-recurse-submodules", "--no-auto-maintenance"])
+            .arg(bundle)
+            .arg(format!("+HEAD:{incoming}"));
+        said(fetch).await?;
+        let new = ask(
+            &self.repository,
+            &["rev-parse", "--verify", &format!("{incoming}^{{commit}}")],
+        )
+        .await;
+        let moved = match new {
+            Ok(new) if Some(&new) != self.kept.at.as_ref() => self.put(&new).await.map(Some),
+            other => other.map(|_| None),
+        };
+        let _ = ask(&self.repository, &["update-ref", "-d", &incoming]).await;
+        moved
+    }
+
+    /// Moves the branch of the job to `new`, only from where it was last put.
+    async fn put(&mut self, new: &str) -> Result<(String, Vec<Later>), Error> {
+        let branch = &self.kept.branch;
+        let name = format!("refs/heads/{branch}");
+        let open = ask(
+            &self.repository,
+            &["for-each-ref", "--format=%(worktreepath)", &name],
+        )
+        .await?;
+        if !open.is_empty() {
+            return Err(wrong(format!(
+                "the branch {branch} is checked out in {open}: the commits of the job wait until it is not"
+            )));
+        }
+        // No name before: the branch must not be there.
+        let before = self.kept.at.clone().unwrap_or_default();
+        ask(&self.repository, &["update-ref", &name, new, &before])
+            .await
+            .map_err(|e| {
+                wrong(format!(
+                    "the branch {branch} was changed by somebody else, and is left as it is ({e})"
+                ))
+            })?;
+        let from = self.kept.at.as_deref().unwrap_or(&self.kept.base);
+        let changed = ask(
+            &self.repository,
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--name-only",
+                "-z",
+                from,
+                new,
+            ],
+        )
+        .await?;
+        let later = changed
+            .split('\0')
+            .filter(|path| {
+                let path = Path::new(path);
+                // The second, for a link where a folder of an editor would be.
+                runs_later(path)
+                    || runs_later(&path.join("within"))
+                    || self.kept.watched.iter().any(|w| path.starts_with(w))
+            })
+            .map(|path| Later {
+                path: path.to_owned(),
+                at: now(),
+                aside: None,
+            })
+            .collect();
+        self.kept.at = Some(new.to_owned());
+        write(&self.record, &self.kept)?;
+        Ok((new.to_owned(), later))
+    }
+}
+
+fn write(record: &Path, kept: &impl Serialize) -> Result<(), Error> {
+    let whole = record.with_extension("tmp");
+    std::fs::write(&whole, serde_json::to_vec(kept).map_err(wrong)?)?;
+    std::fs::rename(whole, record)?;
+    Ok(())
+}
+
+/// The folder of objects of a repository and every one it borrows from in turn.
+fn objects(first: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut found = vec![first.canonicalize()?];
+    let mut at = 0;
+    while at < found.len() && found.len() < 32 {
+        let listed = std::fs::read_to_string(found[at].join("info/alternates")).unwrap_or_default();
+        for line in listed
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        {
+            if let Ok(other) = found[at].join(line).canonicalize()
+                && !found.contains(&other)
+            {
+                found.push(other);
+            }
+        }
+        at += 1;
+    }
+    Ok(found)
+}
+
+/// A repository written by hand: the branch at `base`, its objects borrowed and never linked, no file checked out.
+fn lay_out(
+    at: &Path,
+    common: &Path,
+    shared: &[PathBuf],
+    branch: &str,
+    base: &str,
+    format: &str,
+) -> Result<(), Error> {
+    let git = at.join(".git");
+    let head = git.join("refs/heads").join(branch);
+    for folder in [
+        git.join("objects/info"),
+        git.join("objects/pack"),
+        head.parent().unwrap_or(&git).to_owned(),
+    ] {
+        super::private(&folder)?;
+    }
+    let alternates = shared
+        .first()
+        .and_then(|p| p.to_str())
+        .ok_or_else(|| wrong("the path of the repository cannot be written"))?;
+    std::fs::write(
+        git.join("objects/info/alternates"),
+        format!("{alternates}\n"),
+    )?;
+    std::fs::write(&head, format!("{base}\n"))?;
+    std::fs::write(git.join("HEAD"), format!("ref: refs/heads/{branch}\n"))?;
+    // A shallow repository says where its history stops.
+    if let Ok(shallow) = std::fs::read(common.join("shallow")) {
+        std::fs::write(git.join("shallow"), shallow)?;
+    }
+    let config = match format {
+        "sha1" => {
+            "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tlogallrefupdates = true\n"
+                .to_owned()
+        }
+        other => format!(
+            "[core]\n\trepositoryformatversion = 1\n\tbare = false\n\tlogallrefupdates = true\n[extensions]\n\tobjectformat = {other}\n"
+        ),
+    };
+    std::fs::write(git.join("config"), config)?;
+    Ok(())
+}
+
+/// Whether the person, their editor or their tools may run what a file says, some time after the job.
+pub(super) fn runs_later(path: &Path) -> bool {
+    const FILES: &[&str] = &[
+        ".envrc",
+        ".gitattributes",
+        ".gitmodules",
+        ".mcp.json",
+        ".mise.toml",
+        ".npmrc",
+        ".pnpmfile.cjs",
+        "mise.toml",
+        "compose.yml",
+        "docker-compose.yaml",
+        ".pre-commit-config.yaml",
+        "build.gradle",
+        "build.gradle.kts",
+        "build.rs",
+        "cmakelists.txt",
+        "compose.yaml",
+        "composer.json",
+        "docker-compose.yml",
+        "gemfile",
+        "gnumakefile",
+        "justfile",
+        "lefthook.yml",
+        "makefile",
+        "package.json",
+        "pyproject.toml",
+        "rakefile",
+        "setup.py",
+    ];
+    const FOLDERS: &[&str] = &[
+        ".cargo",
+        ".claude",
+        ".devcontainer",
+        ".githooks",
+        ".husky",
+        ".idea",
+        ".omp",
+        ".vscode",
+        "workflows",
+    ];
+    let lower = path.to_string_lossy().to_lowercase();
+    let mut parts: Vec<_> = lower.split('/').collect();
+    let Some(file) = parts.pop() else {
+        return false;
+    };
+    FILES.contains(&file) || parts.iter().any(|part| FOLDERS.contains(part))
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    async fn run(at: &Path, arguments: &[&str]) -> String {
+        let mut git = outside(at);
+        git.args([
+            "-c",
+            "user.name=Sara Riva",
+            "-c",
+            "user.email=sara@example.com",
+        ])
+        .args(arguments);
+        said(git).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_bundle_moves_only_the_branch_of_its_job() {
+        let root = std::env::temp_dir().join(format!("vera-bundle-{}", uuid::Uuid::new_v4()));
+        let (person, job, conversation) = (root.join("person"), root.join("job"), root.join("c"));
+        for folder in [&person, &conversation] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        run(&person, &["init", "-q", "-b", "main"]).await;
+        run(&person, &["commit", "-q", "--allow-empty", "-m", "first"]).await;
+        let main = run(&person, &["rev-parse", "main"]).await;
+        let mut copy = Copy::of(&person, &conversation, "vera/one", None)
+            .await
+            .unwrap();
+        // A bundle of another repository that names the person's main and a tag, as a job could write one.
+        run(&root, &["clone", "-q", person.to_str().unwrap(), "job"]).await;
+        run(&job, &["commit", "-q", "--allow-empty", "-m", "planted"]).await;
+        run(&job, &["tag", "planted"]).await;
+        let bundle = root.join("bundle");
+        run(
+            &job,
+            &[
+                "bundle",
+                "create",
+                bundle.to_str().unwrap(),
+                "refs/heads/main",
+                "refs/tags/planted",
+                "HEAD",
+            ],
+        )
+        .await;
+        let (commit, _) = copy.receive(&bundle).await.unwrap().unwrap();
+        assert_eq!(run(&person, &["rev-parse", "main"]).await, main);
+        assert_eq!(run(&person, &["rev-parse", "vera/one"]).await, commit);
+        assert_eq!(
+            run(&person, &["for-each-ref", "--format=%(refname)"]).await,
+            "refs/heads/main\nrefs/heads/vera/one"
+        );
+        // A branch the person moved since is theirs.
+        run(&person, &["update-ref", "refs/heads/vera/one", &main]).await;
+        run(&job, &["commit", "-q", "--allow-empty", "-m", "more"]).await;
+        run(
+            &job,
+            &["bundle", "create", bundle.to_str().unwrap(), "HEAD"],
+        )
+        .await;
+        assert!(copy.receive(&bundle).await.is_err());
+        assert_eq!(run(&person, &["rev-parse", "vera/one"]).await, main);
+        // A link and what is not a file are no bundle.
+        std::os::unix::fs::symlink(&bundle, root.join("linked")).unwrap();
+        assert!(copy.receive(&root.join("linked")).await.is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

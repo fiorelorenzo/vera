@@ -12,12 +12,12 @@ use tokio::sync::mpsc;
 use vera_protocol::{AccountId, ConversationId};
 use vera_runner::{
     Answer, Approval, Config, Decision, Ending, Engine, Event, HelperState, Job, Paid, Question,
+    Walls, Why,
 };
 
 #[derive(clap::Args)]
 pub struct Chat {
-    /// Where this runner keeps its homes and conversations. Sign in to a model there with
-    /// `HOME=<data>/people/00000000-0000-0000-0000-000000000000/home omp login`.
+    /// Where this runner keeps its conversations.
     #[arg(long)]
     data: PathBuf,
     /// Where the job works.
@@ -29,9 +29,19 @@ pub struct Chat {
     /// A file with omp's settings for the run, instead of the ones of the product.
     #[arg(long)]
     settings: Option<PathBuf>,
-    /// A `models.yml` of omp with providers of your own.
+    /// A `models.yml` of omp written as JSON, each provider with its `baseUrl` and `apiKey`: the runner keeps the key.
+    /// For a sign-in of your own, run `omp auth-gateway` and give its address and token.
     #[arg(long)]
     models: Option<PathBuf>,
+    /// Work in the folder as it is, also when it is a repository: otherwise a copy, on a branch of its own.
+    #[arg(long)]
+    in_place: bool,
+    /// The branch of the repository the commits come back to.
+    #[arg(long)]
+    branch: Option<String>,
+    /// An address the commands of the job may reach: `host`, `host:port` or `localhost:port`. Repeatable.
+    #[arg(long)]
+    allow: Vec<String>,
     #[arg(
         long,
         value_delimiter = ',',
@@ -72,14 +82,23 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         models: chat.models.map(std::fs::read_to_string).transpose()?,
         model: chat.model,
         tools: chat.tools,
+        reach: chat.allow,
+        branch: chat.branch,
+        in_place: chat.in_place,
         approval: chat.approval,
     };
     let (engine, mut happened) = Engine::start(Config {
         omp,
         data: chat.data,
         idle: Duration::from_secs(chat.idle),
+        walls: Walls::System {
+            helper: std::env::current_exe()?,
+        },
     })
     .await?;
+    if let Some(missing) = engine.missing() {
+        println!("no wall, so each command is asked: {missing}");
+    }
     let person = AccountId(uuid::Uuid::nil());
     let conversation = chat
         .conversation
@@ -259,6 +278,27 @@ fn show(event: Event, asked: &mut Asked) -> std::io::Result<()> {
             };
             writeln!(out, "? {}\n  :yes{always} or :no", permission.call)
         }
+        Event::Outside(outside) => {
+            asked.permission = Some(outside.id);
+            let reaches = outside.reaches.join(", ");
+            writeln!(
+                out,
+                "? {} wants to reach outside the job: {reaches}\n  :yes or :no",
+                outside.tool
+            )
+        }
+        Event::Unchecked(places) => places.iter().try_for_each(|place| {
+            let why = match &place.why {
+                Why::Replaced => "another folder is there, nothing in it was touched",
+                Why::TooDeep => "too deep to look through",
+                Why::Failed(error) => error,
+            };
+            writeln!(
+                out,
+                "! look here before you use git: {} ({why})",
+                place.path
+            )
+        }),
         Event::Question(question) => {
             for one in &question.questions {
                 writeln!(out, "? {}", one.text)?;
@@ -277,6 +317,21 @@ fn show(event: Event, asked: &mut Asked) -> std::io::Result<()> {
             .iter()
             .try_for_each(|r| writeln!(out, "still running: {}", r.label)),
         Event::Notice { text, .. } => writeln!(out, "! {text}"),
+        Event::Returned(returned) => {
+            if let (Some(branch), Some(commit)) = (returned.branch, returned.commit) {
+                writeln!(out, "commits are on the branch {branch}, up to {commit}")?;
+            }
+            for later in returned.run_later {
+                let aside = later.aside.map(|to| format!(", moved aside as {to}"));
+                writeln!(
+                    out,
+                    "look at this before you take the work, it may run later: {}{}",
+                    later.path,
+                    aside.unwrap_or_default()
+                )?;
+            }
+            Ok(())
+        }
         Event::Settled(turn) => {
             let ending = match turn.ending {
                 Ending::Done => "done",
