@@ -2,6 +2,7 @@
 import type { Agent } from "./Agent";
 import type { AgentId } from "./AgentId";
 import type { ConversationId } from "./ConversationId";
+import type { Mode } from "./Mode";
 import type { Reach } from "./Reach";
 import type { SpaceId } from "./SpaceId";
 import type { Unseen } from "./Unseen";
@@ -22,6 +23,10 @@ at: number,
  * The agent that works in it, when one does.
  */
 agent: AgentId | null, 
+/**
+ * How much its agent does before it asks.
+ */
+mode: Mode, 
 /**
  * The person this is told to started it: its agent works for them, and they alone steer it.
  */

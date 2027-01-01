@@ -397,6 +397,79 @@ pub enum Fault {
     Unreachable,
 }
 
+/// How much the agent of a conversation does before it asks its person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Mode {
+    /// It decides by itself what to allow, and asks in doubt.
+    #[default]
+    Auto,
+    /// Only a message, a payment or a publication is asked.
+    Yolo,
+    /// Every command is asked, and every write where the job asks for it.
+    Ask,
+}
+
+/// The mode of a conversation and the model that decides in auto, `provider/model`: when absent, a small fast one of
+/// the person's accounts. As a person's defaults, what new conversations take.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Permissions {
+    pub mode: Mode,
+    pub model: Option<String>,
+}
+
+/// What the person's defaults for permissions can be, and the models that can decide.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PermissionSettings {
+    pub defaults: Permissions,
+    /// `provider/model`, of the accounts connected now.
+    pub models: Vec<String>,
+}
+
+/// What leaves the person's hands and is always asked in auto, also when they asked for it: they see what goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Leaving {
+    Message,
+    Payment,
+    Publication,
+}
+
+/// Why a call went on, or why the person is asked about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "by", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Grounds {
+    /// Reading or editing in the folder of the job.
+    Folder,
+    /// A command that only looks or changes files of the folder, known so by a rule.
+    Harmless,
+    /// A message, a payment or a publication.
+    Leaves { kind: Leaving },
+    /// The model that looked at it, with its reason in a few words.
+    Model { why: String },
+    /// No model could be reached, and the rules do not know the call.
+    NoModel,
+    /// The model did not answer in time.
+    Slow,
+    /// What the model answered could not be read.
+    Broken,
+    /// The call, or what it may run, is too long to be looked at whole.
+    TooLong,
+    /// It changes a file with no repository behind it, and a copy of it cannot be kept first.
+    Unkept,
+    /// The person said no to this very call before.
+    SaidNo,
+    /// The person's own settings ask for it.
+    YourRule,
+    /// Yolo: it sends nothing out of the person's hands, so far as can be told.
+    Yolo,
+}
+
 /// How long a yes to a connection near the computer lasts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -422,8 +495,6 @@ pub enum Ask {
         /// The input as the tool will get it, as JSON, made safe to read: characters that would hide text or change
         /// its order are written `\uXXXX`. A yes covers this call, not the state of the files it touches.
         input: String,
-        /// The person may also say yes to every later call of this tool in this session.
-        for_session: bool,
         /// The paths and addresses outside the job that the call would reach, when that is why it is asked. Then
         /// `call` names the tool, and a yes is for this call alone unless `lasts` says longer.
         #[serde(default)]
@@ -434,6 +505,9 @@ pub enum Ask {
         /// Part of the input is not in `input`: a yes is taken only after the person has opened the step and been
         /// given the whole, whose SHA-256 this is, in hexadecimal. Empty when nothing holds the whole.
         cut: Option<String>,
+        /// Why auto asks, when it is auto that asks.
+        #[serde(default)]
+        why: Option<Grounds>,
     },
     Question {
         questions: Vec<Query>,
@@ -478,8 +552,8 @@ pub struct Reply {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum Decision {
+    /// For this one call: what lets more go by is the mode of the conversation.
     Allow,
-    AllowForSession,
     Deny,
 }
 

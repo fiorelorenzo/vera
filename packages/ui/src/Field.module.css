@@ -47,6 +47,7 @@
 }
 
 .composer {
+	container-type: inline-size;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--space-1);
@@ -91,6 +92,19 @@
 }
 .grow:first-child {
 	padding-left: var(--space-3);
+}
+/* Where the buttons leave the text no room, like enlarged text on a phone, it takes a line of its own above them. */
+@container (max-width: 20em) {
+	.message {
+		flex-wrap: wrap;
+	}
+	.grow {
+		order: -1;
+		flex-basis: 100%;
+	}
+	.grow + * {
+		margin-left: auto;
+	}
 }
 .grow textarea {
 	width: 100%;

@@ -152,6 +152,25 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),
 	},
+	// A job that goes on by itself: the drawing by the field, the bolt in the list, and what it still asks.
+	"job-yolo": {
+		seed: {
+			state: atWork(
+				[
+					did("m2", { did: "mode", mode: "yolo", by: "me" }),
+					permission("m2", "r1", { why: { by: "leaves", kind: "publication" } }),
+				],
+				working(),
+				{
+					conversations: [
+						{ ...talk("c1", "Catalogo di primavera"), agent: "a1", stands: "working", mode: "yolo", yours: true },
+						{ ...talk("c2", "Visita al cantiere", NOW - 90_000_000), agent: "a2", stands: "done", mode: "auto" },
+					],
+				},
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
 	"agent-asks-permission": {
 		seed: {
 			state: atWork([step("m2", "s1", "Legge le pagine", true), permission("m2", "r1", { cut: "00", step: "s1" })]),
@@ -329,6 +348,14 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await settings(page, lang);
 			await press(page, lang === "it" ? "Accesso" : "Signing in", "[data-settings-pages] button");
 			await has(page, "luca@example.com");
+		},
+	},
+	"settings-permissions": {
+		seed: { state: world({ permissions: { mode: "yolo", model: null } }) },
+		async go(page, lang) {
+			await settings(page, lang);
+			await press(page, lang === "it" ? "Permessi" : "Permissions", "[data-settings-pages] button");
+			await has(page, "Yolo");
 		},
 	},
 	"recovery-asked": {

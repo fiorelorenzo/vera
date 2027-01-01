@@ -978,14 +978,11 @@ impl Conversation {
     }
 
     async fn give(&mut self, live: &str, verdict: Verdict) {
-        let (engine, person, id, shared) = (&self.engine, self.person, self.id, self.shared);
+        let (engine, person, id) = (&self.engine, self.person, self.id);
         let given = match verdict {
             Verdict::Decide(decision) => {
                 let decision = match decision {
                     Decision::Allow => vera_omp::Decision::Allow,
-                    // omp keeps it for the whole tool: where others write, each call is asked.
-                    Decision::AllowForSession if shared => vera_omp::Decision::Allow,
-                    Decision::AllowForSession => vera_omp::Decision::AllowForSession,
                     Decision::Deny => vera_omp::Decision::Deny,
                 };
                 engine.decide(person, id, live, decision).await
@@ -1268,10 +1265,21 @@ impl Conversation {
                     call.as_ref().map(|(name, ..)| name.clone()),
                     &permission.call,
                     call.as_ref().map(|(.., input)| input.as_str()),
-                    permission.for_session && !self.shared,
+                    permission.why,
                 );
                 self.asked(permission.id, tool, print, ask).await;
             }
+            Event::Judged(judged) => self.add(What::Judged {
+                tool: judged.tool,
+                input: judged.input,
+                asked: judged.asked,
+                grounds: judged.grounds,
+                ms: judged.ms,
+                model: judged.model,
+                cost_micros: judged.cost_micros,
+            }),
+            // The engine's own to answer.
+            Event::Gate(_) => {}
             Event::Outside(outside) => {
                 let print = format!("{}\n{}", outside.tool, outside.reaches.join("\n"));
                 let tool = Some(format!("outside {}", outside.tool));
@@ -2073,6 +2081,7 @@ mod tests {
             reported: 0,
             agent: AgentId::new(),
             shared: false,
+            permissions: Default::default(),
             stop: None,
             models: None,
         };
@@ -2112,6 +2121,7 @@ mod tests {
             reported: 0,
             agent: AgentId::new(),
             shared: false,
+            permissions: Default::default(),
             stop: None,
             models: None,
         }
@@ -2633,6 +2643,7 @@ mod tests {
             reported: 7,
             agent: AgentId::new(),
             shared: false,
+            permissions: Default::default(),
             stop: None,
             models: None,
         };
@@ -2698,6 +2709,7 @@ mod tests {
             reported: 0,
             agent: AgentId::new(),
             shared: false,
+            permissions: Default::default(),
             stop: None,
             models: None,
         });

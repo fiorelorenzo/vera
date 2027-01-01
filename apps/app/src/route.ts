@@ -1,7 +1,7 @@
 import type { AgentId, ConversationId, SpaceId } from "@vera/client";
 import { useCallback, useEffect, useState } from "react";
 
-export type SettingsPage = "models" | "devices" | "ways";
+export type SettingsPage = "models" | "devices" | "ways" | "permissions";
 
 /** What is in view: a conversation, the chat with an agent, a new job, or with none of them Today. */
 export type Where = {

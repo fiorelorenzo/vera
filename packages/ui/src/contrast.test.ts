@@ -53,6 +53,8 @@ describe.each(Object.entries(themes))("in the %s theme", (_, theme: Record<strin
 		// A button that is pressed, the bar of no connection, a count that went wrong.
 		["--surface", "--ink"],
 		["--surface", "--danger"],
+		// The mode of a conversation where nothing is asked.
+		["--surface", "--yolo"],
 		// A message of the person, the main button, a chosen card, the mark of an agent.
 		...AGENTS.map((agent): [string, string] => ["--on-colour", agent]),
 		["--on-colour", "--agent-stopped"],

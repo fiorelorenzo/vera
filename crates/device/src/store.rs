@@ -88,6 +88,7 @@ impl Item {
             | FromDevice::Answer { conversation, .. }
             | FromDevice::Dismiss { conversation, .. }
             | FromDevice::StopRunning { conversation, .. }
+            | FromDevice::SetMode { conversation, .. }
             | FromDevice::Seen { conversation, .. } => *conversation,
             // Nothing else is ever queued.
             FromDevice::Hello { .. } => ConversationId(Uuid::nil()),

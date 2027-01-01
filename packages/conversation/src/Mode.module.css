@@ -1,0 +1,89 @@
+.mode {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: var(--button);
+	height: var(--button);
+	border: 0;
+	border-radius: 50%;
+	background: none;
+	color: var(--muted);
+}
+button.mode {
+	cursor: pointer;
+}
+button.mode:hover,
+button.mode:focus-visible,
+button.mode[aria-expanded="true"] {
+	background: var(--surface-2);
+	color: var(--ink);
+}
+.mode[data-mode="yolo"],
+button.mode[data-mode="yolo"]:hover,
+button.mode[data-mode="yolo"]:focus-visible,
+button.mode[data-mode="yolo"][aria-expanded="true"] {
+	background: var(--yolo);
+	color: var(--surface);
+}
+.art {
+	display: inline-flex;
+}
+.art[data-mode="yolo"] {
+	color: var(--yolo);
+}
+.line {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	margin: 0;
+	color: var(--muted);
+	font: var(--text-small);
+}
+.line[data-mode="yolo"] {
+	color: var(--yolo);
+}
+.decided {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.decided li {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	column-gap: var(--space-2);
+}
+.decided button {
+	display: grid;
+	min-width: 0;
+	min-height: var(--button);
+	align-content: center;
+	border: 0;
+	border-radius: var(--radius-item);
+	background: none;
+	padding: var(--space-1) var(--space-2);
+	text-align: left;
+	cursor: pointer;
+}
+.decided button:hover {
+	background: var(--surface-2);
+}
+.decided code {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.decided button[aria-expanded="true"] code {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.decided small {
+	color: var(--muted);
+}
+.decided li[data-asked] small {
+	color: var(--ink);
+}

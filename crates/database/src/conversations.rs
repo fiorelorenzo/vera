@@ -33,8 +33,6 @@ pub(crate) struct Standing {
     writing: Option<Uuid>,
     /// The agent that works in it.
     pub(crate) agent: Option<AgentId>,
-    /// Others of its space see it and may write in it.
-    pub(crate) shared: bool,
 }
 
 impl Standing {
@@ -62,7 +60,6 @@ struct StandingRow {
     last: i64,
     writing: Option<Uuid>,
     agent_id: Option<Uuid>,
-    team: bool,
     /// What an agent that acts may do here, when one does.
     limit: Option<String>,
 }
@@ -75,7 +72,6 @@ pub(crate) async fn standing(
     let found: Option<StandingRow> = sqlx::query_as(
         "select my_role(space_id) as role, coalesce(author_id = me(), false) as author, opened_to_me(id) as opened,
              reach, last, writing, agent_id,
-             exists (select from space s where s.id = space_id and s.kind = 'team') as team,
              case when acting() is not null then agent_in(space_id) end as limit
          from conversation where id = $1",
     )
@@ -98,7 +94,6 @@ pub(crate) async fn standing(
         last: found.last,
         writing: found.writing,
         agent: found.agent_id.map(AgentId),
-        shared: found.team && found.reach == "space",
     };
     if !standing.may(Action::Read) {
         return Err(Error::No(Refusal::Unknown));
@@ -399,6 +394,7 @@ struct SummaryRow {
     opened: bool,
     role: String,
     agent_id: Option<Uuid>,
+    mode: String,
     chat: bool,
     /// How work ended here, when no device of the person has shown it.
     ending: Option<String>,
@@ -465,6 +461,7 @@ impl SummaryRow {
             last: self.last,
             at: self.at_ms,
             agent: self.agent_id.map(AgentId),
+            mode: crate::permissions::mode(&self.mode)?,
             chat: self.chat,
             origin,
             unseen,
@@ -480,7 +477,7 @@ macro_rules! summaries {
             "select c.id, c.space_id, c.title, c.reach, c.last, (extract(epoch from c.at) * 1000)::bigint as at_ms,
                  coalesce(c.author_id = me(), false) as author,
                  case when m.role = 'guest' then opened_to_me(c.id) else false end as opened, m.role, c.agent_id,
-                 c.chat and c.agent_id is not null as chat,
+                 c.mode, c.chat and c.agent_id is not null as chat,
                  case when c.ended > coalesce(seen.n, 0) then c.ending end as ending, c.ended,
                  o.id as origin, o.reach as origin_reach, o.author as origin_author, o.opened as origin_opened,
                  o.role as origin_role, w.name as worker_name, w.look as worker_look, w.space_id as worker_space

@@ -1,7 +1,10 @@
 //! What the runner has to remember of a conversation to go on after it is stopped: what omp saved says what was said,
 //! not what was still to happen. Whatever somebody said is written here first, and stays until what omp saved holds it.
 
-use crate::Job;
+use crate::{
+    Job,
+    permission::{Added, Said},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -10,9 +13,14 @@ use std::{
 };
 use uuid::Uuid;
 use vera_omp::{Note, Saved};
+use vera_protocol::Grounds;
 
 /// How many ids of words are remembered, to take the same words once.
 const REMEMBERED: usize = 1000;
+/// How many of the person's messages are kept for [`crate::permission`].
+const WORDS: usize = 50;
+/// How many calls the person was asked about are remembered.
+const CALLS: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Journal {
@@ -42,6 +50,22 @@ pub(crate) struct Journal {
     /// A call or a question waits for the person, and nothing of it has happened.
     #[serde(default)]
     pub waiting: bool,
+    /// What the person wrote, the latest last: their words as auto takes them, from here and never from what the job
+    /// saved, which it can write.
+    #[serde(default)]
+    pub person: VecDeque<Said>,
+    /// The calls the person said no to: their print, and what was shown of them.
+    #[serde(default)]
+    pub refused: VecDeque<(String, String)>,
+    /// The calls asked of the person and not answered yet, with why.
+    #[serde(default)]
+    pub asking: VecDeque<(String, Grounds)>,
+    /// The files the agent wrote, by path, as [`crate::permission::remember`] keeps them: a later call may run one.
+    #[serde(default)]
+    pub written: VecDeque<String>,
+    /// The lines the agent put in those files by editing them: shown also from the middle of a large one.
+    #[serde(default)]
+    pub added: VecDeque<Added>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +94,71 @@ impl Journal {
             stopped: false,
             given: VecDeque::new(),
             waiting: false,
+            person: VecDeque::new(),
+            refused: VecDeque::new(),
+            asking: VecDeque::new(),
+            written: VecDeque::new(),
+            added: VecDeque::new(),
+        }
+    }
+
+    /// Words of the person, as auto takes them.
+    pub(crate) fn wrote(&mut self, text: &str) {
+        self.keep_words(Said::new(text));
+    }
+
+    /// What the person typed to a question of the agent, kept with the question: alone it may read as an order.
+    pub(crate) fn typed(&mut self, question: &str, text: &str) {
+        let question = Said::new(question).text;
+        self.keep_words(Said {
+            question: Some(question),
+            ..Said::new(text)
+        });
+    }
+
+    fn keep_words(&mut self, said: Said) {
+        if self.person.len() == WORDS {
+            self.person.pop_front();
+        }
+        self.person.push_back(said);
+    }
+
+    /// A turn ended: the words the agent had taken in were for work that is over. Those still to be read are not.
+    pub(crate) fn turned(&mut self) {
+        let waiting: Vec<&str> = self
+            .pending
+            .iter()
+            .filter(|w| !w.heard)
+            .map(|w| w.text.as_str())
+            .collect();
+        for said in &mut self.person {
+            said.earlier |= !waiting.iter().any(|text| text.starts_with(&said.text));
+        }
+    }
+
+    /// Words that were never read are not the person's words to auto.
+    fn unwrote(&mut self, text: &str) {
+        let said = |kept: &Said| kept.question.is_none() && text.starts_with(&kept.text);
+        if let Some(at) = self.person.iter().rposition(said) {
+            self.person.remove(at);
+        }
+    }
+
+    pub(crate) fn asked(&mut self, print: String, why: Grounds) {
+        if self.asking.len() == CALLS {
+            self.asking.pop_front();
+        }
+        self.asking.push_back((print, why));
+    }
+
+    pub(crate) fn answered(&mut self, print: &str, shown: &str, allowed: bool) {
+        self.asking.retain(|(asked, _)| asked != print);
+        self.refused.retain(|(refused, _)| refused != print);
+        if !allowed {
+            if self.refused.len() == CALLS {
+                self.refused.pop_front();
+            }
+            self.refused.push_back((print.to_owned(), shown.to_owned()));
         }
     }
 
@@ -89,6 +178,7 @@ impl Journal {
         let held = saved.words.iter().filter(|w| *w == text).count();
         let earlier = self.pending.iter().filter(|w| w.text == text);
         let before = told_by(held, earlier.map(|w| w.before));
+        self.wrote(text);
         self.pending.push(Words {
             text: text.to_owned(),
             before,
@@ -125,6 +215,9 @@ impl Journal {
         if saved.is_none() {
             return;
         }
+        for words in pending.iter().filter(|words| !words.heard) {
+            self.unwrote(&words.text);
+        }
         self.given.retain(|given| {
             !pending
                 .iter()
@@ -149,6 +242,7 @@ impl Journal {
     /// One of the same words leaves without being saved: those after it are now told by one copy fewer.
     fn remove(&mut self, at: usize) {
         let gone = self.pending.remove(at);
+        self.unwrote(&gone.text);
         for words in &mut self.pending {
             if words.text == gone.text && words.before > gone.before {
                 words.before -= 1;

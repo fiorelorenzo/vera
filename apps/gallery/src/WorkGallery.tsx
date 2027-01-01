@@ -6,6 +6,7 @@ import {
 	LiveContext,
 	type Mark,
 	Messages,
+	ModeMenu,
 	NowLine,
 	Request,
 	Segment,
@@ -84,10 +85,10 @@ const permission = (more: Partial<Extract<Ask, { kind: "permission" }>> = {}): A
 	step: "s9",
 	call: "bash: pnpm publish",
 	input: '{"command":"pnpm publish --filter catalogo","timeout":600}',
-	for_session: true,
 	reaches: [],
 	lasts: null,
 	cut: null,
+	why: null,
 	...more,
 });
 
@@ -242,8 +243,8 @@ export function WorkStates() {
 				<Segment
 					items={[
 						request("r1", permission()),
-						request("r2", permission({ call: "bash: pnpm release", cut: "0".repeat(64), for_session: false })),
-						request("r3", permission({ cut: "", reaches: ["/home/luca/.ssh"], for_session: false, call: "read" })),
+						request("r2", permission({ call: "bash: pnpm release", cut: "0".repeat(64) })),
+						request("r3", permission({ cut: "", reaches: ["/home/luca/.ssh"], call: "read" })),
 						request("r4", { kind: "question", questions: [query, many] }),
 					]}
 				/>
@@ -251,6 +252,32 @@ export function WorkStates() {
 			<With value={{ offline: true, sending: new Set(["r5"]) }}>
 				<Segment items={[request("r5", permission({ call: "bash: pnpm deploy" }))]} />
 			</With>
+			<With>
+				<Segment
+					items={[
+						work({ did: "mode", mode: "auto", by: "luca" }),
+						request(
+							"r11",
+							permission({
+								call: "bash: pnpm publish --access public",
+								input: '{"command":"pnpm publish --access public"}',
+								why: { by: "leaves", kind: "publication" },
+							}),
+						),
+						work({ did: "mode", mode: "yolo", by: "luca" }),
+					]}
+				/>
+			</With>
+			{(["auto", "yolo", "ask"] as const).map((mode) => (
+				<MessageField
+					key={mode}
+					label={say.message}
+					value=""
+					onChange={() => {}}
+					onSend={() => {}}
+					before={<ModeMenu mode={mode} onMode={() => {}} />}
+				/>
+			))}
 			<With>
 				<Segment
 					items={[
