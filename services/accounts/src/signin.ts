@@ -25,6 +25,25 @@ export type Said =
 	| { done: { provider: string; credential: AuthCredential } }
 	| { failed: string };
 
+const NOT_YET = "A custom or Enterprise address is not supported yet.";
+
+/**
+ * Whether an answer says where the requests go, which would send this server wherever the person says. The door keeps
+ * it off private networks; this keeps it to the addresses omp knows, until one of a person's own is decided on.
+ */
+function namesAnAddress({ message }: Question, answer: string): boolean {
+	const typed = answer.trim();
+	// A key that holds several things can be written as a small document, an address among them.
+	if (typed.startsWith("{")) return true;
+	if (!typed) return false;
+	if (message.includes("Enterprise URL")) return true;
+	// Alibaba's two plans and Otari offer their regions by number, then one of the person's own.
+	if (message.includes("3=Custom")) return typed === "3";
+	// Kiro's start address is called as it is typed; omp checks the region that goes with it itself.
+	if (message === "Enter Start URL") return !/^https:\/\/[a-z0-9-]+\.awsapps\.com(\/|$)/i.test(typed);
+	return false;
+}
+
 export async function signIn(way: string): Promise<void> {
 	// omp would log to a file as it is, and the file would stay if the service were killed.
 	setLogForwarder({ emit: () => {}, flush: () => {} });
@@ -46,8 +65,9 @@ export async function signIn(way: string): Promise<void> {
 	})();
 
 	const ask = (message: Question) => {
-		const { promise, resolve } = Promise.withResolvers<string>();
-		waiting.answer = resolve;
+		const { promise, resolve, reject } = Promise.withResolvers<string>();
+		waiting.answer = (answer) =>
+			namesAnAddress(message, answer) ? reject(new Error(NOT_YET)) : resolve(answer);
 		say({ ask: message });
 		return promise;
 	};

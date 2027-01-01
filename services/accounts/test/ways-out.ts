@@ -48,7 +48,7 @@ const ways: Record<string, (done: () => void) => void> = {
 		socket.onopen = socket.onerror = socket.onclose = done;
 	},
 	"Bun.connect": (done) => void Bun.connect({ port, hostname: "127.0.0.1", socket: { data() {} } }).then(done, done),
-	datagram: (done) => dgram.createSocket("udp4").send("x", port, "127.0.0.1", done),
+	datagram: (done) => dgram.createSocket("udp4").on("error", done).send("x", port, "127.0.0.1", done),
 	"a program": (done) => spawn("curl", ["-s", url]).on("close", done).on("error", done),
 	"a program of Bun": (done) => void Bun.spawn(["curl", "-s", url]).exited.then(done, done),
 };

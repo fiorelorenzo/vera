@@ -114,6 +114,23 @@ test("every provider of omp is connected by a sign-in that reaches its end, or s
 	expect(ways.length).toBeGreaterThan(90);
 }, 240_000);
 
+test("an address of the person's own is refused with a sentence, and nothing is asked of it", async () => {
+	const typed: [way: string, answers: string[]][] = [
+		["github-copilot", ["company.ghe.com"]],
+		["alibaba-coding-plan", ["3", "https://proxy.example.com/v1"]],
+		["alibaba-token-plan", ["3", "https://proxy.example.com/v1"]],
+		["otari", ["3", "https://proxy.example.com/api/v1"]],
+		["kiro", ["1", "https://internal.example.com/start"]],
+		["deepseek", ['{"token":"key-sara","baseUrl":"https://internal.example.com/v1"}']],
+	];
+	const before = (await standIn()).calls.length;
+	for (const [way, answers] of typed) {
+		const state = await connect(way, "sara", answers);
+		expect([way, state.status, state.error]).toEqual([way, "failed", "A custom or Enterprise address is not supported yet."]);
+	}
+	expect((await standIn()).calls.length).toBe(before);
+});
+
 test("an access with no way to renew it ends when the provider refuses it", async () => {
 	const done = (await connect("anthropic", "sara")).done!;
 	const credential = { ...done.credential, refresh: "" };
