@@ -454,9 +454,10 @@ export const covered = (page: Page) =>
 		for (const e of over.querySelectorAll('button, textarea, input:not([type="radio"], [type="checkbox"])'))
 			if (!skipped(e))
 				add(e, e.getAttribute("aria-label") ?? e.textContent?.slice(0, 40) ?? e.tagName, e.getBoundingClientRect());
-		for (const e of over.querySelectorAll("[data-state] > svg"))
-			if (!skipped(e) && e.parentElement?.hasAttribute("data-lod"))
-				add(e, `face ${e.parentElement.getAttribute("data-character") ?? ""}`, e.getBoundingClientRect());
+		// The first drawing of a face: the eyelids of a blink are a second one, laid over it.
+		for (const e of over.querySelectorAll("[data-lod] > svg:first-of-type"))
+			if (!skipped(e))
+				add(e, `face ${e.parentElement?.getAttribute("data-character") ?? ""}`, e.getBoundingClientRect());
 		const found = new Set<string>();
 		for (const [at, a] of drawn.entries())
 			for (const b of drawn.slice(at + 1)) {
