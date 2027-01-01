@@ -436,7 +436,8 @@ impl Conversation {
         job
     }
 
-    fn report(&mut self, report: Report) {
+    fn report(&mut self, mut report: Report) {
+        consent::readable(&mut report);
         self.book.report(report);
         self.changed = true;
     }
@@ -531,7 +532,11 @@ impl Conversation {
             && self.out.send(FromRunner::Progress {
                 conversation,
                 lease,
-                progress: self.progress.clone(),
+                progress: {
+                    let mut progress = self.progress.clone();
+                    consent::readable_progress(&mut progress);
+                    progress
+                },
             })
         {
             self.progress_sent = Some(self.progress.clone());
@@ -830,7 +835,9 @@ impl Conversation {
     }
 
     fn end_turn(&mut self, turn: What) {
-        self.book.turned = self.book.report(Report::Add { what: turn });
+        let mut report = Report::Add { what: turn };
+        consent::readable(&mut report);
+        self.book.turned = self.book.report(report);
         self.set_aside.clear();
         self.book.underway = false;
         self.changed = true;
@@ -1618,7 +1625,7 @@ fn usage(usage: &vera_omp::Usage) -> Usage {
     }
 }
 
-fn query(asked: vera_omp::Asked) -> Query {
+pub(super) fn query(asked: vera_omp::Asked) -> Query {
     Query {
         id: asked.id,
         text: asked.text,

@@ -99,6 +99,15 @@
 [data-how="waiting"] .ending::before {
 	border-radius: var(--radius-pill);
 }
+.standing {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	align-items: center;
+	gap: var(--space-1-5);
+	font: var(--text-small);
+	color: var(--muted);
+}
 @keyframes blink {
 	to {
 		opacity: 0.25;

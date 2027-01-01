@@ -13,6 +13,7 @@ const PATHS = {
 	chevron: "M5 7.5l5 5 5-5",
 	busy: "M4 10h.1M10 10h.1M16 10h.1",
 	lock: "M4.5 9h11v8h-11zM7 9V6.5a3 3 0 0 1 6 0V9",
+	stop: "M6 6h8v8H6z",
 	person: "M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 17a6.5 5 0 0 1 13 0",
 };
 

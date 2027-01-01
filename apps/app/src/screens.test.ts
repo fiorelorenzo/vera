@@ -8,7 +8,11 @@ import axe from "axe-core";
 import type { Page } from "puppeteer-core";
 import { expect, test } from "vitest";
 import {
-	field,
+	ADA,
+	atWork,
+	beside,
+	did,
+	ELIA,
 	frames,
 	has,
 	long,
@@ -16,15 +20,19 @@ import {
 	NOW,
 	open,
 	openTalk,
+	PORTATILE,
+	permission,
 	press,
+	question,
 	type Seeded,
 	type Shown,
 	scroller,
 	serveApp,
 	settle,
+	step,
 	talk,
-	text,
 	theirs,
+	working,
 	world,
 } from "../test/harness";
 
@@ -117,6 +125,174 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		go: (page) => openTalk(page, "Visita al cantiere"),
 	},
 	"in-use": { seed: { fails: { watch_list: "in_use", watch_connection: "in_use", drafts: "in_use" } } },
+	"agent-working": {
+		seed: {
+			state: atWork(
+				[
+					step("m2", "s1", "Legge le pagine", true),
+					step("m2", "s2", "Esegue le prove", false),
+					did("m2", {
+						did: "helper",
+						helper: "h1",
+						kind: "task",
+						about: "Cerca le foto del cantiere",
+						state: "working",
+					}),
+				],
+				working({ behind: [{ id: "h1", kind: "task", label: "Cerca le foto", since: NOW, wakes: true }] }),
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-asks-permission": {
+		seed: {
+			state: atWork([step("m2", "s1", "Legge le pagine", true), permission("m2", "r1", { cut: "00", step: "s1" })]),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-asks-long": {
+		seed: {
+			state: atWork([
+				permission("m2", "r1", { input: `{"command":"echo ${"una riga lunga della chiamata; ".repeat(60)}"}` }),
+			]),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-of-a-colleague": {
+		seed: {
+			state: atWork([permission("m2", "r1"), question("m2", "r2")], undefined, {
+				conversations: [{ ...talk("c1", "Catalogo di primavera"), agent: "a1", yours: false }],
+			}),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-asks-edit": {
+		seed: {
+			state: atWork([
+				permission("m2", "r1", {
+					call: "edit",
+					input: JSON.stringify({
+						input:
+							"@@:open catalogo/README.md\n@@:find\n# Catalogo\nUscita: 2 marzo\n@@:rep\n# Catalogo di primavera\nUscita: 19 marzo\n",
+					}),
+				}),
+			]),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-asks-dangerous-start": {
+		seed: {
+			state: atWork([
+				permission("m2", "r1", {
+					input: JSON.stringify({
+						command: `rm -rf ~/catalogo/originali && ${"cp bozze/pagina.pdf consegne/ && ".repeat(50)}echo fatto`,
+					}),
+				}),
+			]),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-no-computer-none-yet": {
+		seed: {
+			state: atWork(
+				[],
+				beside({ now: { computer: null, without: "none_yet", working: false, doing: null, helpers: [] } }),
+				{ team: { agents: [ELIA, ADA], computers: [] } },
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-no-computer-removed": {
+		seed: {
+			state: atWork(
+				[],
+				beside({ now: { computer: null, without: "removed", working: false, doing: null, helpers: [] } }),
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-no-computer-limited": {
+		seed: {
+			state: atWork(
+				[],
+				beside({ now: { computer: null, without: "limited", working: false, doing: null, helpers: [] } }),
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-asks-question": {
+		seed: { state: atWork([question("m2", "r2")]) },
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-words-waiting": {
+		seed: {
+			state: atWork(
+				[did("m2", { did: "stop", by: "luca" })],
+				beside({
+					pending: [
+						{ message: "m5", later: true, held: false },
+						{ message: "m6", later: false, held: true },
+					],
+					never_read: ["m7"],
+					aside: ["m8"],
+				}),
+				{
+					messages: {
+						c1: [
+							mine("m1", "Prepara il catalogo"),
+							theirs("m2", "Guardo i file."),
+							mine("m5", "Poi il listino"),
+							mine("m6", "Usa le foto nuove"),
+							mine("m7", "E il logo"),
+							mine("m8", "Grazie a tutti"),
+						],
+					},
+				},
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-no-account": {
+		seed: {
+			state: atWork([
+				did("m2", { did: "notice", notice: { notice: "no_account" } }),
+				did("m2", { did: "notice", notice: { notice: "ask_plan", space: "s1" } }),
+				did("m2", {
+					did: "notice",
+					notice: { notice: "account", provider: "anthropic", fault: { is: "ended" }, other: false },
+				}),
+				did("m2", {
+					did: "notice",
+					notice: { notice: "account", provider: "openai", fault: { is: "unreachable" }, other: true },
+				}),
+			]),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-trouble": {
+		seed: {
+			state: atWork(
+				[
+					did("m2", { did: "notice", notice: { notice: "gave_up", tries: 3 } }),
+					did("m2", {
+						did: "runs_later",
+						files: [{ path: ".git/hooks/pre-commit", at: 0, aside: ".git/hooks/pre-commit.vera" }],
+					}),
+				],
+				beside({
+					now: {
+						computer: { ...PORTATILE, on: false, missing: { missing: "bubblewrap" } },
+						without: null,
+						working: false,
+						doing: null,
+						helpers: [],
+					},
+				}),
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agents-to-choose": { seed: { state: atWork([]) } },
 	"way-in": { seed: { state: { access: { is: "signed_out", note: null } } } },
 	"way-ended": { seed: { state: { access: { is: "signed_out", note: "ended" } } } },
 	"way-kept": { seed: { state: { access: { is: "signed_out", note: "kept" } } } },

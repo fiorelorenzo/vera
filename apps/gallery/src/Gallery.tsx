@@ -38,6 +38,7 @@ import {
 import { type ReactNode, useId, useState } from "react";
 import look from "./Gallery.module.css";
 import picture from "./picture.svg";
+import { WorkStates } from "./WorkGallery";
 
 const all = words({
 	en: {
@@ -393,6 +394,7 @@ export function Gallery() {
 			</Section>
 			<Faces />
 			<Conversation />
+			<Agents />
 		</main>
 	);
 }
@@ -878,6 +880,14 @@ function Faces() {
 					))}
 				</div>
 			</div>
+		</Section>
+	);
+}
+
+function Agents() {
+	return (
+		<Section name="Steps, Helpers, Requests, Notices">
+			<WorkStates />
 		</Section>
 	);
 }
