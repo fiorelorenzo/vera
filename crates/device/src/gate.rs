@@ -17,7 +17,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
     APP_SCHEME, Account, AccountId, Approve, Approved, DeviceKind, DeviceSession, Exchange,
-    JoinAsking, JoinCode, NewSession, Page,
+    JoinAsking, JoinCode, NewSession, Page, PermissionSettings, Permissions,
 };
 
 use crate::account::{Api, Failure};
@@ -695,6 +695,26 @@ impl Gate {
             self.ask(Method::GET, "/api/devices", None::<&()>).await?;
         devices.sort_by_key(|device| !device.current);
         Ok(devices)
+    }
+
+    /// What new conversations take, and the models that can decide in auto.
+    pub async fn permissions(&self) -> Result<PermissionSettings, Failure> {
+        self.ask(Method::GET, "/api/permissions", None::<&()>).await
+    }
+
+    pub async fn set_permissions(&self, defaults: &Permissions) -> Result<(), Failure> {
+        let session = self.session().ok_or(Failure::SignedOut)?;
+        let api = Api::new(&session.server)?;
+        match api
+            .hand(Method::PUT, "/api/permissions", &session.token, defaults)
+            .await
+        {
+            Err(Failure::SignedOut) => {
+                self.ended(&session.token).await;
+                Err(Failure::SignedOut)
+            }
+            done => done,
+        }
     }
 
     /// The computer that shows this code.

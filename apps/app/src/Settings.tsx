@@ -3,6 +3,7 @@ import { Dialog, Field, Icon, type IconName, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
 import { Models } from "./Models";
+import { Permissions } from "./Permissions";
 import type { SettingsPage } from "./route";
 import look from "./Settings.module.css";
 import { Ways } from "./Ways";
@@ -19,6 +20,8 @@ const all = words({
 		devicesMore: "computer telefono scollega esci sessione collega codice",
 		ways: "Accesso",
 		waysMore: "passkey google password email account entrare",
+		permissions: "Permessi",
+		permissionsMore: "auto yolo chiedi autorizzazioni modello comandi",
 	},
 	en: {
 		pages: "Settings pages",
@@ -31,11 +34,18 @@ const all = words({
 		devicesMore: "computer phone sign out session connect code",
 		ways: "Signing in",
 		waysMore: "passkey google password email account",
+		permissions: "Permissions",
+		permissionsMore: "auto yolo ask model commands",
 	},
 });
 
-const PAGES = ["models", "devices", "ways"] as const satisfies readonly SettingsPage[];
-const ICONS: Record<SettingsPage, IconName> = { models: "key", devices: "laptop", ways: "person" };
+const PAGES = ["models", "devices", "ways", "permissions"] as const satisfies readonly SettingsPage[];
+const ICONS: Record<SettingsPage, IconName> = {
+	models: "key",
+	devices: "laptop",
+	ways: "person",
+	permissions: "shield",
+};
 
 /** The pages of settings, each with its name and the other words it is found by. */
 export function useSettingsPages() {
@@ -118,8 +128,10 @@ export function Settings({
 					<Models spaces={list.spaces} team={team} />
 				) : shown === "devices" ? (
 					<Devices list={list} drafts={drafts} standing={standing} />
-				) : (
+				) : shown === "ways" ? (
 					<Ways />
+				) : (
+					<Permissions />
 				)}
 			</section>
 		</div>

@@ -7,8 +7,8 @@ import {
 	type Returned,
 	type Space,
 } from "@vera/client";
-import { Refused } from "@vera/conversation";
-import { Face, type FaceState, IconButton, List, plural, Row, useFormats, useWords, words } from "@vera/ui";
+import { MODE_ICONS, Refused } from "@vera/conversation";
+import { Face, type FaceState, Icon, IconButton, List, plural, Row, useFormats, useWords, words } from "@vera/ui";
 import { memo } from "react";
 import type { Field } from "./drafts";
 import look from "./Jobs.module.css";
@@ -37,6 +37,7 @@ const all = words({
 		done: "Completato",
 		stopped: "Fermato",
 		failed: "Non riuscito",
+		yolo: "Yolo",
 	},
 	en: {
 		jobs: "Jobs",
@@ -60,6 +61,7 @@ const all = words({
 		done: "Done",
 		stopped: "Stopped",
 		failed: "Failed",
+		yolo: "Yolo",
 	},
 });
 
@@ -152,6 +154,15 @@ export const Jobs = memo(function Jobs({
 									size="small"
 									name={agent.name}
 								/>
+							),
+						}
+					: {})}
+				{...(talk.mode === "yolo"
+					? {
+							trailing: (
+								<span className={look.yolo} role="img" aria-label={say.yolo}>
+									<Icon name={MODE_ICONS.yolo} />
+								</span>
 							),
 						}
 					: {})}

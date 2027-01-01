@@ -56,6 +56,10 @@ pub fn routes(app: App) -> Router<App> {
         .route("/api/seen", get(api::seen))
         .route("/api/account", get(api::account))
         .route(
+            "/api/permissions",
+            get(api::permissions).put(api::set_permissions),
+        )
+        .route(
             "/api/devices",
             get(api::devices).delete(api::sign_out_others),
         )

@@ -38,6 +38,8 @@ use vera_protocol::{Notice, Traffic};
 
 /// The name of the tool of an ask that a connection raises, and not a tool of omp.
 pub(crate) const NETWORK: &str = "network";
+/// The ports mail is sent through.
+const MAIL: [u16; 4] = [25, 465, 587, 2525];
 /// Connections of one session at a time: the runner's own are shared by all.
 const MOST: usize = 64;
 /// For a client to say what it wants.
@@ -261,6 +263,17 @@ impl Asks {
 
     fn asked(&self) -> std::sync::MutexGuard<'_, Asked> {
         self.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Yolo's answer to the ask of this `id`: a yes, but to a port of mail, which writes to people and stays for the
+    /// person. Whether it was given.
+    pub(crate) fn let_by(&self, id: &str) -> bool {
+        let mail = self
+            .asked()
+            .of
+            .iter()
+            .any(|((_, port), d)| d.id == id && MAIL.contains(port));
+        !mail && self.decide(id, true)
     }
 
     /// The answer of the person to the ask of this `id`. Whether it was one of these.

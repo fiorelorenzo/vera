@@ -52,10 +52,10 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			step: "s1",
 			call: "bash",
 			input,
-			for_session: true,
 			reaches: [],
 			lasts: null,
 			cut,
+			why: null,
 		});
 		let current = ask();
 		/* What the person was shown from its start to its end, as it was on the screen. */

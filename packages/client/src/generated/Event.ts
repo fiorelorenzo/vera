@@ -3,10 +3,12 @@ import type { AccountId } from "./AccountId";
 import type { Ask } from "./Ask";
 import type { Author } from "./Author";
 import type { Ending } from "./Ending";
+import type { Grounds } from "./Grounds";
 import type { HelperState } from "./HelperState";
 import type { How } from "./How";
 import type { Later } from "./Later";
 import type { MessageId } from "./MessageId";
+import type { Mode } from "./Mode";
 import type { Notice } from "./Notice";
 import type { Paid } from "./Paid";
 import type { RequestId } from "./RequestId";
@@ -34,7 +36,19 @@ input: string, more: boolean, } | { "what": "stepped", step: string, ok: boolean
 /**
  * Nothing when nobody decided: it was withdrawn.
  */
-by: Where | null, } | { "what": "behind", running: Array<Running>, } | { "what": "stop", by: AccountId, } | { "what": "turn", ending: Ending, error: string | null, 
+by: Where | null, } | { "what": "behind", running: Array<Running>, } | { "what": "stop", by: AccountId, } | { "what": "judged", tool: string, 
+/**
+ * The command, the path or the input of the call, shortened.
+ */
+input: string, asked: boolean, grounds: Grounds, 
+/**
+ * How long the look took.
+ */
+ms: number, 
+/**
+ * The model that looked, when one did, and what it cost at list prices.
+ */
+model: string | null, cost_micros: number, } | { "what": "mode", mode: Mode, by: AccountId, } | { "what": "turn", ending: Ending, error: string | null, 
 /**
  * As `provider/model`.
  */

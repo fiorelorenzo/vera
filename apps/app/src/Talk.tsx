@@ -13,6 +13,7 @@ import {
 	type SpaceId,
 	say as send,
 	sendNow,
+	setMode,
 	stop as stopWork,
 	takeBack,
 	type Work,
@@ -24,9 +25,11 @@ import {
 	asking,
 	Behind,
 	ComputerLines,
+	Decided,
 	FACES,
 	LiveContext,
 	type Marked,
+	ModeMenu,
 	marksOf,
 	NowLine,
 	onWay,
@@ -177,6 +180,7 @@ export function Talk({
 	const [unreadable, setUnreadable] = useState(false);
 	const [sent, setSent] = useState(0);
 	const [notOpened, setNotOpened] = useState(false);
+	const [decided, setDecided] = useState(false);
 
 	useEffect(() => watchConversation(id, setMessages, () => setUnreadable(true)), [id]);
 
@@ -332,6 +336,7 @@ export function Talk({
 	const handlers = useRef({ letGo, sendNow: (message: Message) => act(sendNow(id, message.id)) });
 	handlers.current = { letGo, sendNow: (message) => act(sendNow(id, message.id)) };
 
+	const judged = work.some((one) => one.did === "judged");
 	const live = useLive(id, {
 		name: agent?.name ?? say.agent,
 		look: agent?.look,
@@ -485,15 +490,25 @@ export function Talk({
 								placeholder={queued ? say.writeLater : stoppable ? say.writeWorking : say.write}
 								stop={stoppable ? { label: say.stop, shortcut: STOP_KEYS, onStop: stop } : undefined}
 								before={
-									// While the agent works, words can wait until it has finished.
-									stoppable && (
-										<IconButton
-											icon="clock"
-											label={say.after}
-											aria-pressed={later === "after"}
-											onClick={() => setLater(later === "after" ? "now" : "after")}
-										/>
-									)
+									<>
+										{listed && (
+											<ModeMenu
+												mode={listed.mode}
+												onMode={yours ? (mode) => act(setMode(id, mode)) : undefined}
+												unwalled={!!state.now?.computer?.missing}
+												onDecided={judged ? () => setDecided(true) : undefined}
+											/>
+										)}
+										{/* While the agent works, words can wait until it has finished. */}
+										{stoppable && (
+											<IconButton
+												icon="clock"
+												label={say.after}
+												aria-pressed={later === "after"}
+												onClick={() => setLater(later === "after" ? "now" : "after")}
+											/>
+										)}
+									</>
 								}
 								focus={focus}
 								onSend={async (text) => {
@@ -503,6 +518,7 @@ export function Talk({
 							/>
 						)}
 					</div>
+					<Decided open={decided} onClose={() => setDecided(false)} work={work} />
 				</div>
 			</StatusContext>
 		</LiveContext>

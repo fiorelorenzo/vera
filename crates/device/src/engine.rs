@@ -13,7 +13,7 @@ use vera_domain::conversation::{
 };
 use vera_protocol::{
     AccountId, ActionId, AgentId, Asked, Author, ConversationId, Ending, Event, FromDevice,
-    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Now, Piece, Reach, Refusal, RequestId, Space,
+    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Mode, Now, Piece, Reach, Refusal, RequestId, Space,
     SpaceId, SpaceKind, Summary, ToDevice, VERSION, What,
 };
 
@@ -368,7 +368,7 @@ impl Engine {
         }
         let mut send = (act.send)(act.conversation, ActionId::new());
         // A stop is for the work there is on this screen now.
-        if let FromDevice::Stop { after, .. } = &mut send {
+        if let FromDevice::Stop { after, .. } | FromDevice::SetMode { after, .. } = &mut send {
             *after = self.chats[&act.conversation].held;
         }
         if let FromDevice::Seen { n, .. } = &mut send {
@@ -495,6 +495,8 @@ impl Engine {
             last: 0,
             at,
             agent,
+            // What the server gives it is not known until it has it.
+            mode: Mode::default(),
             chat,
             origin,
             unseen: None,
