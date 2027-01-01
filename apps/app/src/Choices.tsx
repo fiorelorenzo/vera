@@ -227,7 +227,8 @@ export function Choices({
 				!problem && <p className={look.quiet}>{say.loading}</p>
 			) : (
 				<>
-					<div className={look.presets} role="group" aria-label={say.profile}>
+					<fieldset className={look.presets}>
+						<legend className="unseen">{say.profile}</legend>
 						{PROFILES.map(({ id, cost }) => (
 							<button
 								key={id}
@@ -244,7 +245,7 @@ export function Choices({
 								</i>
 							</button>
 						))}
-					</div>
+					</fieldset>
 					<h3>{custom ? say.custom : say.each}</h3>
 					<p className={look.quiet}>{say.next}</p>
 					{shown.unlisted && (
@@ -311,11 +312,12 @@ function Row({
 
 	return (
 		<div className={look.row}>
-			<span id={`kind-${kind}`}>
+			<span>
 				<b>{say[kind]}</b>
 				<small>{say[`${kind}Means`]}</small>
 			</span>
-			<div role="group" aria-labelledby={`kind-${kind}`} className={look.chain}>
+			<fieldset className={look.chain}>
+				<legend className="unseen">{say[kind]}</legend>
 				{chain.length === 0 && <span className={look.quiet}>{say.none}</span>}
 				{chain.map((one, at) => {
 					const place = at === 0 ? say.first : `${say.reserve} ${at}`;
@@ -375,7 +377,7 @@ function Row({
 						)}
 					/>
 				)}
-			</div>
+			</fieldset>
 		</div>
 	);
 }
