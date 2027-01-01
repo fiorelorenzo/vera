@@ -2,6 +2,7 @@
 import type { Computer } from "./Computer";
 import type { Doing } from "./Doing";
 import type { HelperNow } from "./HelperNow";
+import type { Without } from "./Without";
 
 /**
  * What is happening now in a conversation with an agent. It changes often and is not part of the list of events: each
@@ -9,10 +10,15 @@ import type { HelperNow } from "./HelperNow";
  */
 export type Now = { 
 /**
- * The computer the conversation was given to. Nothing when none of the person's has it yet. Words said while it is
+ * The computer the conversation was given to. Nothing when none of the person's has it. Words said while it is
  * off wait for it.
  */
-computer: Computer | null, working: boolean, 
+computer: Computer | null, 
+/**
+ * Why there is no computer, told only to the person the agent works for. Nothing when there is one, and when one
+ * of theirs is given it with the next words.
+ */
+without: Without | null, working: boolean, 
 /**
  * The tool in use.
  */
