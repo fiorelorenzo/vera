@@ -5,4 +5,4 @@ import type { Reply } from "./Reply";
 /**
  * How a request ended.
  */
-export type How = { "kind": "decided", decision: Decision, } | { "kind": "answered", answers: Array<Reply>, } | { "kind": "dismissed" } | { "kind": "withdrawn" } | { "kind": "unknown" };
+export type How = { "kind": "decided", decision: Decision, } | { "kind": "chosen", folder: string, } | { "kind": "answered", answers: Array<Reply>, } | { "kind": "dismissed" } | { "kind": "withdrawn" } | { "kind": "unknown" };

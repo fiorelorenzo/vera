@@ -69,18 +69,20 @@ export function Request({
 	}
 	const how = closed.how;
 	const word =
-		how.kind === "decided" && ask.kind === "folder"
-			? say[how.decision === "deny" ? "without" : "there"](visible(ask.name))
-			: how.kind === "decided"
-				? say[how.decision]
-				: how.kind === "answered"
-					? say.answered
-					: how.kind === "dismissed"
-						? say.dismissed
-						: how.kind === "withdrawn"
-							? say.withdrawn
-							: say.unknown;
-	const yes = how.kind === "answered" || (how.kind === "decided" && how.decision !== "deny");
+		how.kind === "chosen"
+			? say.there(visible(how.folder))
+			: how.kind === "decided" && ask.kind === "folder"
+				? say[how.decision === "deny" ? "without" : "there"](visible(ask.name))
+				: how.kind === "decided"
+					? say[how.decision]
+					: how.kind === "answered"
+						? say.answered
+						: how.kind === "dismissed"
+							? say.dismissed
+							: how.kind === "withdrawn"
+								? say.withdrawn
+								: say.unknown;
+	const yes = how.kind === "answered" || how.kind === "chosen" || (how.kind === "decided" && how.decision !== "deny");
 	const where = closed.by ? `${say.from} ${closed.by.device}, ${format.time(closed.at)}` : format.time(closed.at);
 	return (
 		<details className={look.done} data-request={request}>

@@ -172,6 +172,7 @@ async fn story() -> Story {
         cut: None,
         why: None,
         same: None,
+        renews: false,
     };
     fake.send(&FromRunner::Report {
         conversation: talk,
@@ -579,6 +580,7 @@ async fn a_yes_is_for_the_input_of_its_own_permission() {
             cut: Some(hash(input)),
             why: None,
             same: None,
+            renews: false,
         };
         s.fake
             .send(&FromRunner::Report {

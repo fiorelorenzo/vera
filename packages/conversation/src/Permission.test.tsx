@@ -57,6 +57,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			cut,
 			why: null,
 			same: null,
+			renews: false,
 		});
 		let current = ask();
 		/* What the person was shown from its start to its end, as it was on the screen. */

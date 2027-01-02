@@ -17,4 +17,8 @@ key: string,
 /**
  * What the code of the folder holds, for a command: a rule passes while it is what was last said yes to.
  */
-seen: string, };
+seen: string, 
+/**
+ * A rule for the act holds other code: a yes makes it pass again.
+ */
+renews: boolean, };

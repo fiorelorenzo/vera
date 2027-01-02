@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { type Live, LiveContext } from "./context";
 import { FolderCard } from "./FolderCard";
 import { OfferLine } from "./Offer";
+import { Request } from "./Request";
 import { STILL_MS } from "./still";
 
 afterEach(() => {
@@ -108,4 +109,18 @@ test("a press on the rule as it appears does nothing, and says so", async () => 
 	now += STILL_MS;
 	await press();
 	expect(offers).toEqual([true]);
+});
+
+test("the closed card names the folder that was taken, which may not be the one proposed", () => {
+	const view = render(
+		<LiveContext value={live({})}>
+			<Request
+				request="r1"
+				ask={{ kind: "folder", name: "Foto", path: null, copy: false }}
+				closed={{ how: { kind: "chosen", folder: "Foto cantiere" }, by: null, at: 0 }}
+				tool={undefined}
+			/>
+		</LiveContext>,
+	);
+	expect(view.container.querySelector("summary")?.textContent).toContain("Working in Foto cantiere");
 });

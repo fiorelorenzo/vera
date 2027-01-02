@@ -61,18 +61,27 @@ const INSTALLERS: &[&str] = &[
     "nix", "mise", "rustup", "make",
 ];
 const INSTALLS: &[&str] = &[
-    "install", "i", "ci", "add", "update", "upgrade", "sync", "get", "dlx", "exec", "x", "create",
-    "init", "tap", "fetch",
+    "install", "i", "it", "cit", "ci", "add", "update", "up", "upgrade", "sync", "get", "ln",
+    "link", "dlx", "exec", "x", "create", "init", "tap", "fetch",
 ];
 /// What in code that is not of a shell says that it may send or pay.
 const SENDS: &[&str] = &[
     "://",
     "smtplib",
     "sendmail",
+    "sendMail",
+    "nodemailer",
+    "ftplib",
     "socket",
+    "WebSocket",
     "urllib",
     "requests",
+    "httpx",
+    "aiohttp",
     "http.client",
+    "https",
+    "net/http",
+    "Net::HTTP",
     "fetch(",
     "axios",
     "stripe",
@@ -83,8 +92,10 @@ const SENDS: &[&str] = &[
 /// Programs that run what a file or a pipe gives them.
 const INTERPRETERS: &[&str] = &[
     "sh", "bash", "zsh", "dash", "fish", "python", "python3", "node", "ruby", "perl", "php", "awk",
-    "xargs", "parallel",
+    "sed", "xargs", "parallel",
 ];
+/// Options by which a program goes elsewhere before it does its work, as `cd` does.
+const MOVES: &[&str] = &["-C", "--chdir", "--directory", "--prefix", "--cwd", "--dir"];
 
 /// What a call is, as far as a rule goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,7 +152,10 @@ fn command(facts: &Facts, roots: Roots, written: &[String], defined: &[String]) 
     if line.contains(['*', '?', '[', '{'])
         || line
             .split(|c: char| c.is_whitespace() || ";&|()'\"".contains(c))
-            .any(|word| matches!(word, "cd" | "pushd"))
+            .any(|word| {
+                matches!(word, "cd" | "pushd")
+                    || MOVES.contains(&word.split('=').next().unwrap_or(word))
+            })
         || installs(&line)
         || shell::reaches(&line, &at, folder)
         || shell::defines(&line)
@@ -221,8 +235,16 @@ fn installs(line: &str) -> bool {
         .split(|c: char| c.is_whitespace() || ";&|()'\"".contains(c))
         .filter(|word| !word.is_empty())
         .map(|word| word.rsplit('/').next().unwrap_or(word))
+        // `pip3.12` is pip.
+        .map(|word| match word.starts_with("pip") {
+            true => "pip",
+            false => word,
+        })
         .collect();
-    words.iter().any(|word| matches!(*word, "npx" | "bunx" | "pnpx" | "uvx"))
+    // These fetch an image, or a program to run, from somewhere else.
+    words.iter().any(|word| matches!(*word, "docker" | "podman"))
+        || words.iter().any(|word| word.ends_with("@latest"))
+        || words.iter().any(|word| matches!(*word, "npx" | "bunx" | "pnpx" | "uvx"))
         // With nothing after them, these install.
         || matches!(words.as_slice(), ["yarn" | "bundle"])
         || (words.iter().any(|word| INSTALLERS.contains(word))
@@ -261,6 +283,13 @@ fn seen(folder: &Path) -> Option<String> {
     let mut all = Sha256::new();
     let (mut count, mut bytes) = (0, 0);
     let mut folders = vec![folder.to_owned()];
+    // What git runs and by what names: its settings, and nothing else of it.
+    let config = folder.join(".git/config");
+    if std::fs::symlink_metadata(&config)
+        .is_ok_and(|found| found.is_file() && found.len() < FILE as u64)
+    {
+        all.update(Sha256::digest(std::fs::read(&config).ok()?));
+    }
     while let Some(at) = folders.pop() {
         let mut entries: Vec<_> = std::fs::read_dir(&at)
             .ok()?
@@ -283,8 +312,15 @@ fn seen(folder: &Path) -> Option<String> {
                     .ok()?
                     .into_os_string()
                     .into_encoded_bytes()
+            } else if !kind.is_file() {
+                // A pipe or a socket is never opened: reading one may wait for ever.
+                continue;
             } else {
-                let code = BUILDS.contains(&name.as_ref())
+                // A tool's own settings, `.eslintrc.json`, `.babelrc`: they say what runs.
+                let settings =
+                    name.starts_with('.') && (name.ends_with("rc") || name.contains("rc."));
+                let code = settings
+                    || BUILDS.contains(&name.as_ref())
                     || path.extension().is_some_and(|end| {
                         ["toml", "yaml", "yml", "ini", "cfg", "vue", "svelte"]
                             .iter()
@@ -635,6 +671,39 @@ mod tests {
         );
     }
 
+    /// Settings of tools, git's own, and a program kept in a data file are code too.
+    #[test]
+    fn settings_and_programs_in_data_files_end_the_cover() {
+        let project = Project::new();
+        std::fs::create_dir_all(project.0.join(".git")).unwrap();
+        for (line, file) in [
+            ("ls", ".eslintrc.json"),
+            ("ls", ".git/config"),
+            ("sed -f p.txt in", "p.txt"),
+        ] {
+            project.write(file, "one\n");
+            let facts = Project::facts("bash", json!({ "command": line }), &[]);
+            let was = project.of(&facts).unwrap();
+            project.write(file, "two\n");
+            assert_ne!(project.of(&facts), Some(was), "{line} {file}");
+        }
+    }
+
+    /// Reading a pipe would wait for ever, and the call would never be decided.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_named_as_code_is_not_opened() {
+        let project = Project::new();
+        for name in ["x.yml", "Makefile", "x.sh"] {
+            let made = std::process::Command::new("mkfifo")
+                .arg(project.0.join(name))
+                .status()
+                .unwrap();
+            assert!(made.success());
+        }
+        assert!(project.command("ls").is_some());
+    }
+
     #[test]
     fn a_change_is_the_same_for_the_same_file_only() {
         let project = Project::new();
@@ -814,6 +883,47 @@ mod tests {
             "pay.sh",
             "curl -d amount=100 https://api.stripe.com/v1/charges\n",
         );
+        for (name, code) in [
+            (
+                "https.js",
+                "require('https').request({ host, method: 'POST' }).end('x')\n",
+            ),
+            ("ws.js", "new WebSocket('ws:' + host).send('x')\n"),
+            (
+                "mailer.js",
+                "require('nodemailer').createTransport(cfg).sendMail(m)\n",
+            ),
+            ("httpx.py", "import httpx\nhttpx.post(url, json=d)\n"),
+            ("aio.py", "import aiohttp\n"),
+            (
+                "ftp.py",
+                "import ftplib\nftplib.FTP(host).storbinary('STOR x', f)\n",
+            ),
+            ("net.rb", "require 'net/http'\nNet::HTTP.post(uri, 'x')\n"),
+        ] {
+            project.write(name, code);
+        }
+        for line in [
+            "node https.js",
+            "node ws.js",
+            "node mailer.js",
+            "python3 httpx.py",
+            "python3 aio.py",
+            "python3 ftp.py",
+            "ruby net.rb",
+            "npm it",
+            "pnpm up",
+            "npm ln ../x",
+            "pip3.12 install -r requirements.txt",
+            "go run example.com/tool@latest",
+            "docker run --rm alpine:latest true",
+            "gem exec x",
+            "env -C web awk -f p.txt",
+            "git -C web status",
+        ] {
+            let facts = Project::facts("bash", json!({ "command": line }), &[]);
+            assert_eq!(project.of(&facts), None, "{line}");
+        }
         for line in [
             "npm run release",
             "npm run notify",

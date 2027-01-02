@@ -80,6 +80,7 @@ pub fn call(
         input: input.map(|input| input.shown).unwrap_or_default(),
         reaches: Vec::new(),
         lasts: None,
+        renews: cut.is_none() && same.as_ref().is_some_and(|same| same.renews),
         same: same.filter(|_| cut.is_none()).map(Box::new),
         cut,
         why,
@@ -102,6 +103,7 @@ pub fn outside(tool: &str, reaches: &[String], shared: bool) -> Ask {
         cut,
         why: None,
         same: None,
+        renews: false,
     }
 }
 

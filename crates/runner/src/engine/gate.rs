@@ -21,7 +21,7 @@ use vera_omp::{
     Approval, Asked, Decision, EDITING, Event, Gate, Judged, LOOKING, Outside, Permission,
     Question, Session, Step,
 };
-use vera_protocol::{Grounds, Mode, Permissions, RuleId, Same};
+use vera_protocol::{Grounds, Mode, Permissions, RuleId, Same, runner::Allowed};
 
 /// How many commands that defined something are shown with the calls after them, and how much of each.
 const DEFINED: usize = 10;
@@ -235,10 +235,26 @@ impl Engine {
         tokio::spawn(async move {
             let began = Instant::now();
             let Gate { id, facts } = gate;
-            let same = engine.same(&conversation, &place, &job, &facts).await;
+            // Telling what a call is reads the folder's code: only where a rule may let it by, or a card will ask.
+            let ruled = !engine
+                .rules_here(&conversation, &job.folder.display().to_string())
+                .is_empty();
+            let mut same = match ruled {
+                true => engine.same(&conversation, &place, &job, &facts).await,
+                false => None,
+            };
             let ruling = engine
                 .ruling(&conversation, &place, &job, &facts, same.as_ref())
                 .await;
+            // In ask mode omp asks by itself, once the gate let the call through.
+            let card = match &ruling {
+                Ruling::Ask(_) => true,
+                Ruling::Go { by: None, .. } => job.approval != Approval::Never,
+                Ruling::Go { .. } | Ruling::Deny | Ruling::Outside => false,
+            };
+            if card && !ruled {
+                same = engine.same(&conversation, &place, &job, &facts).await;
+            }
             let ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
             // A session that is gone has nothing to decide any more.
             let _ = back.send(Decided {
@@ -280,34 +296,44 @@ impl Engine {
         })
         .await
         .ok()??;
+        let folder = job.folder.display().to_string();
+        // A rule for this very act that holds other code than this: the yes asked here renews it.
+        let renews = self
+            .rules_here(conversation, &folder)
+            .iter()
+            .any(|rule| rule.key == alike.key && rule.seen != alike.seen);
         Some(Same {
             act: alike.act,
-            folder: job.folder.display().to_string(),
+            folder,
             key: alike.key,
             seen: alike.seen,
+            renews,
         })
+    }
+
+    /// The rules of the person that hold now for the conversation's agent in `folder`.
+    fn rules_here(&self, conversation: &Conversation, folder: &str) -> Vec<Allowed> {
+        let Some(agent) = locked(&self.0.agents).get(&conversation.id).copied() else {
+            return Vec::new();
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(i64::MAX, |d| {
+                i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+            });
+        locked(&self.0.rules)
+            .iter()
+            .filter(|rule| rule.agent == agent && rule.folder == folder && rule.until > now)
+            .cloned()
+            .collect()
     }
 
     /// The rule that lets this call by, when one of the person's covers it now.
     fn covering(&self, conversation: &Conversation, same: &Same) -> Option<RuleId> {
-        let agent = *locked(&self.0.agents).get(&conversation.id)?;
-        let now = i64::try_from(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()?
-                .as_millis(),
-        )
-        .ok()?;
-        locked(&self.0.rules)
-            .iter()
-            .find(|rule| {
-                rule.agent == agent
-                    && rule.folder == same.folder
-                    && rule.key == same.key
-                    // The code a command may run is what the person last said yes to.
-                    && rule.seen == same.seen
-                    && rule.until > now
-            })
+        self.rules_here(conversation, &same.folder)
+            .into_iter()
+            // The code a command may run is what the person last said yes to.
+            .find(|rule| rule.key == same.key && rule.seen == same.seen)
             .map(|rule| rule.rule)
     }
 
