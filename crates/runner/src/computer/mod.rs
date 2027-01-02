@@ -6,7 +6,7 @@ pub mod join;
 pub(crate) use join::seen_from;
 pub mod machine;
 pub mod omp;
-mod record;
+pub(crate) mod record;
 pub mod service;
 #[cfg(test)]
 mod testing;
