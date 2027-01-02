@@ -33,12 +33,12 @@ const TEAMS = JSON.parse(process.env.VERA_TEAMS ?? "{}") as Record<string, strin
 const WORDS = {
 	it: {
 		menu: "Il tuo menu",
-		page: "Modelli e account",
+		page: "Modelli",
 		confirm: "Conferma",
 		close: "Chiudi",
 		cancel: "Annulla il collegamento",
-		other: "Altro fornitore",
-		apiKey: "Chiave API",
+		other: "fornitore",
+		apiKey: "hiave API",
 		inBrowser: "Continua nel browser",
 		open: "Apri il browser",
 		copyAndOpen: "Copia il codice e apri il browser",
@@ -59,11 +59,11 @@ const WORDS = {
 	},
 	en: {
 		menu: "Your menu",
-		page: "Models and accounts",
+		page: "Models",
 		confirm: "Confirm",
 		close: "Close",
 		cancel: "Cancel the connection",
-		other: "Another provider",
+		other: "provider",
 		apiKey: "API key",
 		inBrowser: "Go on in your browser",
 		open: "Open the browser",
@@ -137,13 +137,13 @@ async function walker(app: string, lang: Lang, width: number) {
 	const holding = async (words: string) => {
 		const button = await page.waitForFunction(
 			(words) =>
-				[...document.querySelectorAll<HTMLButtonElement>("main button, dialog[open] button")].find(
+				[...document.querySelectorAll<HTMLButtonElement>("main button")].find(
 					// The chains of the choice name models of the same providers: they are not what is meant.
 					(b) =>
 						b.textContent?.includes(words) &&
 						b.offsetParent !== null &&
 						!b.disabled &&
-						!b.closest("[aria-labelledby=choices]"),
+						!b.closest("article, [aria-labelledby=choices]"),
 				),
 			{},
 			words,
@@ -191,9 +191,8 @@ async function walker(app: string, lang: Lang, width: number) {
 		await field?.type(words);
 		await press(page, say.confirm);
 	};
-	/** Closes the card of a sign-in that ended: the settings have a cross of their own, above it. */
-	const closed = async () =>
-		(await page.waitForSelector(`main button[aria-describedby][aria-label="${say.close}"]`))?.click();
+	/** Closes the card of a sign-in that ended. */
+	const closed = () => press(page, say.close, "[data-status] button");
 	const connected = async (state: string) => {
 		await status("connected");
 		await accessible(state);
@@ -308,7 +307,7 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await has(page, say.setting);
 		await w.accessible("before-a-code");
 		await settle(page);
-		await press(page, say.go, "dialog button");
+		await press(page, say.go, "[data-inline] button");
 		await page.waitForSelector("output");
 		await w.accessible("code");
 		await w.holding(say.copyAndOpen);
@@ -418,17 +417,17 @@ test.runIf(BRIDGE).each(VIEWS)(
 
 		// A name, and then the team's words: told they wait, from the notice to the yes, and they leave.
 		const words = () => post("/words", { app: `${lang}-2` }) as Promise<{ asked: boolean; left: boolean }>;
+		/** Opens one account's row, by its name, and presses what it holds. */
 		const onCard = async (title: string, name: string) => {
-			const id = await page.evaluate(
-				(title) => [...document.querySelectorAll("article h4")].find((h) => h.textContent === title)?.id,
-				title,
-			);
-			await page.click(`article[aria-labelledby=${id}] button[aria-label="${name}"]`);
+			const row = `article[aria-label="${title}"]`;
+			const head = await page.waitForSelector(`${row} button[aria-expanded]`);
+			if ((await head?.evaluate((b) => b.ariaExpanded)) === "false") await head?.click();
+			await press(page, name, `${row} button`);
 		};
 		await onCard("DeepSeek", say.rename);
-		await page.type("dialog input", "Studio");
+		await page.type("[data-inline] input", "Studio");
 		await press(page, say.name);
-		await has(page, "Studio\n");
+		await page.waitForSelector('article[aria-label="Studio"]');
 		await expect.poll(words, { timeout: 60_000 }).toEqual({ asked: true, left: false });
 		while (await page.$("[data-settings-pages]")) await page.goBack();
 		await openTalk(page, "Catalogo di primavera");
@@ -444,11 +443,11 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await page.waitForFunction(async () => (await window.__bridge("team_plans", {})).ok.length === 0);
 		await w.accessible("accounts-all");
 		await onCard("Studio", say.remove);
-		await page.waitForSelector("dialog[open]");
-		expect(await page.$eval("dialog[open]", (e) => (e as HTMLElement).innerText)).toContain(say.last);
+		await page.waitForSelector("[data-inline]");
+		expect(await page.$eval("[data-inline]", (e) => (e as HTMLElement).innerText)).toContain(say.last);
 		await w.accessible("remove");
-		await press(page, say.remove, "dialog button");
-		await page.waitForFunction(() => ![...document.querySelectorAll("h4")].some((h) => h.textContent === "Studio"));
+		await press(page, say.remove, "[data-inline] button");
+		await page.waitForFunction(() => !document.querySelector('article[aria-label="Studio"]'));
 		await page.done();
 	},
 	600_000,

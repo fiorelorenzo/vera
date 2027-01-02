@@ -52,7 +52,7 @@ export VERA_TOKEN="$(cargo run -p vera-server -- dev-session --name "Luca Ferri"
 pnpm dev                                       # the app
 ```
 
-Connect them in the app, in Settings, Models and accounts. The device listens where Claude and ChatGPT send the browser back; where it cannot hear, copy the whole `localhost` address the browser ends on and paste it in the app.
+Connect them in the app, in Settings, Models. The device listens where Claude and ChatGPT send the browser back; where it cannot hear, copy the whole `localhost` address the browser ends on and paste it in the app.
 
 ## Pictures of the README
 

@@ -646,7 +646,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		async go(page, lang) {
 			await device(page, lang);
 			await press(page, lang === "it" ? "Esci da questo dispositivo" : "Sign out of this device");
-			await page.waitForSelector("dialog[open]");
+			await page.waitForSelector("[data-inline]");
 		},
 	},
 	"computer-asks": {
@@ -666,6 +666,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		},
 		async go(page, lang) {
 			await device(page, lang);
+			await press(page, lang === "it" ? "Collega un computer" : "Connect a computer");
 			await page.type('input[autocapitalize="characters"]', "ABCD-EFGH");
 			await page.keyboard.press("Enter");
 			await has(page, "192.0.2.14");
@@ -676,8 +677,8 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		async go(page, lang) {
 			await device(page, lang);
 			await press(page, lang === "it" ? "Scollega iPhone" : "Sign out iPhone");
-			await page.waitForSelector("dialog[open]");
-			await press(page, lang === "it" ? "Scollega" : "Sign out", "dialog[open] button");
+			await page.waitForSelector("[data-inline]");
+			await press(page, lang === "it" ? "Scollega" : "Sign out", "[data-inline] button");
 			await has(page, "Server di casa");
 		},
 	},
@@ -727,8 +728,8 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 test("a folder shared with the agents is taken back from the devices page", async () => {
 	const page = await show("computers-and-undone", { lang: "it" });
 	await press(page, "Smetti di condividere /srv/studio-nord/listini");
-	await page.waitForSelector("dialog[open]");
-	await press(page, "Smetti di condividere", "dialog[open] button");
+	await page.waitForSelector("[data-inline]");
+	await press(page, "Smetti di condividere", "[data-inline] button");
 	await page.waitForFunction(() => !document.body.textContent?.includes("listini"));
 	await page.close();
 });

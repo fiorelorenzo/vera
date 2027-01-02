@@ -4,7 +4,7 @@
 /* Getting in and out, the new device and its yes, the fingerprint, and the settings of devices. */
 import type { Page } from "puppeteer-core";
 import { describe, expect, test } from "vitest";
-import { announced, calls, has, open, press, serveApp, text, world } from "../test/harness";
+import { announced, atWork, calls, has, open, press, serveApp, text, world } from "../test/harness";
 
 serveApp();
 
@@ -229,28 +229,87 @@ describe("settings", () => {
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, "luca@example.com");
 		expect(await page.$eval("[data-settings-pages]", (e) => e.getClientRects().length)).toBe(0);
-		await press(page, "Indietro");
-		await page.waitForFunction(() => document.querySelector("[data-settings-pages]")?.getClientRects().length);
-		await press(page, "Indietro");
+		// The arrow says where it goes, and Escape and the system's back do what it does.
+		for (const leave of [
+			() => press(page, "Torna alle impostazioni"),
+			() => page.keyboard.press("Escape"),
+			() => page.goBack(),
+		]) {
+			await leave();
+			await page.waitForFunction(() => document.querySelector("[data-settings-pages]")?.getClientRects().length);
+			await press(page, "Accesso", "[data-settings-pages] button");
+			await has(page, "luca@example.com");
+		}
+		await press(page, "Torna alle impostazioni");
+		await press(page, "Torna a Vera");
 		await title(page, "Vera");
 		await page.waitForSelector("nav li");
 		await page.done();
 	}, 30_000);
 
+	test("has one way back, no cross and nothing of the app over it, whatever way it was opened", async () => {
+		for (const leave of ["arrow", "Escape", "system"] as const) {
+			const page = await open({ state: world() });
+			await press(page, "Il tuo menu");
+			// From the menu straight to a page: one step, and one back leaves.
+			await page.click("[role=menu] button:first-child");
+			await has(page, "Usa l'impronta");
+			expect(await page.$("[aria-label='Chiudi']")).toBeNull();
+			expect(await page.$eval("header [aria-label='Il tuo menu']", (e) => (e as HTMLElement).offsetParent)).toBeNull();
+			expect(
+				await page.$$eval("[data-way-back]", (all) => all.filter((e) => (e as HTMLElement).offsetParent).length),
+			).toBe(1);
+			if (leave === "arrow") await press(page, "Torna a Vera");
+			else if (leave === "Escape") await page.keyboard.press("Escape");
+			else await page.goBack();
+			await title(page, "Vera");
+			await page.done();
+		}
+	}, 60_000);
+
 	test("shows the list beside the first page where there is room, searches it, and one back leaves", async () => {
 		const page = await open({ state: world() });
 		await settings(page);
 		// The first page of the list is the one on show.
-		await has(page, "Nessun account collegato");
+		await has(page, "Collega il tuo primo account");
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, "Usa l'impronta");
 		await press(page, "Dispositivi", "[data-settings-pages] button");
-		await page.type("input[type=search]", "passkey");
-		expect(await page.$$eval("[data-settings-pages] li", (all) => all.map((e) => e.textContent))).toEqual(["Accesso"]);
+		await page.type("input[type=search]", "yolo");
+		await page.click("[aria-label=Risultati] button");
+		// The page it is on, with it marked and under the keys.
+		await page.waitForFunction(() => document.activeElement?.closest("[data-found]"));
+		expect(await page.$eval("[data-found]", (e) => e.getAttribute("data-setting"))).toBe("yolo");
 		await page.type("input[type=search]", " nothing");
-		await has(page, "Nessuna pagina parla di questo");
-		await press(page, "Chiudi");
+		await has(page, "Nessun risultato.");
+		// Escape empties the search first, and then leaves.
+		await page.keyboard.press("Escape");
+		expect(await page.$eval("input[type=search]", (e) => (e as HTMLInputElement).value)).toBe("");
+		await page.keyboard.press("Escape");
 		await title(page, "Vera");
+		await page.done();
+	}, 30_000);
+
+	test("a rule is taken back in its row, by the keys, with no window over the page", async () => {
+		const rule = {
+			id: "k1",
+			act: { act: "command", line: "pnpm test" },
+			folder: "/srv/studio-nord",
+			computer: "Portatile",
+			agent: "Elia",
+			until: Date.UTC(2027, 1, 1),
+			used: 0,
+		};
+		const page = await open({ state: world({ rules: [rule] }) }, { width: 390 });
+		await settings(page);
+		await press(page, "Permessi", "[data-settings-pages] button");
+		await has(page, "Senza chiedere");
+		await page.focus("[aria-label='Togli la regola: pnpm test']");
+		await page.keyboard.press("Enter");
+		await announced(page, "Regola tolta.");
+		expect(await calls(page, "forget_rule")).toHaveLength(1);
+		expect(await page.$("dialog[open]")).toBeNull();
+		expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Senza chiedere");
 		await page.done();
 	}, 30_000);
 
@@ -263,15 +322,15 @@ describe("settings", () => {
 		await page.evaluate(() => dispatchEvent(new Event("focus")));
 		await has(page, "Salvata il");
 		await press(page, "Togli l'impronta");
-		await press(page, "Togli", "dialog[open] button");
+		await press(page, "Togli", "[data-inline] button");
 		await page.waitForFunction(() => !document.body.innerText.includes("Salvata il"));
 		expect(await calls(page, "remove_passkey")).toHaveLength(1);
 		await press(page, "Crea codici");
 		await has(page, "Abbiamo mandato 6 numeri a luca@example.com");
-		await page.type("dialog[open] input", "123456");
+		await page.type("[data-inline] input", "123456");
 		await has(page, "AB2C-DE3F-GH4J");
-		await press(page, "Fatto", "dialog[open] button");
-		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		await press(page, "Li ho salvati", "[data-inline] button");
+		await page.waitForFunction(() => !document.querySelector("[data-inline]"));
 		await page.done();
 	}, 30_000);
 
@@ -349,9 +408,9 @@ describe("devices", () => {
 			"Questo dispositivo",
 		);
 		await press(page, "Scollega iPhone");
-		await page.waitForSelector("dialog[open]");
+		await page.waitForSelector("[data-inline]");
 		expect(await calls(page, "sign_out_device")).toEqual([]);
-		await press(page, "Scollega", "dialog[open] button");
+		await press(page, "Scollega", "[data-inline] button");
 		await has(page, "Server di casa");
 		expect(await text(page)).not.toContain("Portatile");
 		await press(page, "Rimuovilo");
@@ -371,11 +430,11 @@ describe("devices", () => {
 		});
 		await devices(page);
 		await press(page, "Scollega iPhone");
-		await press(page, "Scollega", "dialog[open] button");
+		await press(page, "Scollega", "[data-inline] button");
 		await has(page, "Rimuovere anche il computer?");
 		await press(page, "Rimuovilo");
 		await has(page, "Il server non risponde");
-		await press(page, "Chiudi");
+		await press(page, "Torna a Vera");
 		await title(page, "Vera");
 		await settings(page);
 		await press(page, "Dispositivi", "[data-settings-pages] button");
@@ -388,7 +447,7 @@ describe("devices", () => {
 		const page = await open({ state: world(), refuse: { sign_out_device: "later" } });
 		await devices(page);
 		await press(page, "Scollega iPhone");
-		await press(page, "Scollega", "dialog[open] button");
+		await press(page, "Scollega", "[data-inline] button");
 		await has(page, "Troppi tentativi");
 		// The list is read again, and what was not done stays said.
 		await page.evaluate(() => dispatchEvent(new Event("focus")));
@@ -432,12 +491,12 @@ describe("devices", () => {
 			await has(page, said);
 		await press(page, "Rimuovi Server di casa");
 		expect(await calls(page, "remove_computer")).toEqual([]);
-		await press(page, "Rimuovi", "dialog[open] button");
+		await press(page, "Rimuovi", "[data-inline] button");
 		await announced(page, "Computer rimosso.");
 		await page.waitForFunction(() => !document.body.innerText.includes("Server di casa"));
 		await has(page, "la copia di un altro account");
 		await press(page, "Cancellala");
-		await press(page, "Cancellala", "dialog[open] button");
+		await press(page, "Cancellala", "[data-inline] button");
 		await page.waitForFunction(() => !document.body.innerText.includes("un altro account"));
 		await page.done();
 	}, 30_000);
@@ -473,10 +532,10 @@ describe("devices", () => {
 		await press(page, "Esci da questo dispositivo");
 		await has(page, "1 messaggio non è ancora partito e andrà perso");
 		await has(page, "1 bozza andrà persa");
-		await press(page, "Annulla", "dialog[open] button");
+		await press(page, "Annulla", "[data-inline] button");
 		expect(await calls(page, "sign_out")).toEqual([]);
 		await press(page, "Esci da questo dispositivo");
-		await press(page, "Esci", "dialog[open] button");
+		await press(page, "Esci", "[data-inline] button");
 		await title(page, "Crea il tuo account");
 		expect(await calls(page, "sign_out")).toHaveLength(1);
 		await page.done();
@@ -488,7 +547,7 @@ describe("devices", () => {
 		await press(page, "Dispositivi", "[data-settings-pages] button");
 		await has(page, "Il server non risponde");
 		await press(page, "Esci da questo dispositivo");
-		await press(page, "Esci", "dialog[open] button");
+		await press(page, "Esci", "[data-inline] button");
 		await title(page, "Crea il tuo account");
 		await page.done();
 	}, 30_000);
@@ -502,6 +561,7 @@ describe("devices", () => {
 			}),
 		});
 		await devices(page);
+		await press(page, "Collega un computer");
 		const code = 'input[autocapitalize="characters"]';
 		await page.type(code, "WRONG");
 		await page.keyboard.press("Enter");
@@ -556,6 +616,7 @@ describe("devices", () => {
 			fails: { refuse_computer: "expired" },
 		});
 		await devices(page);
+		await press(page, "Collega un computer");
 		await page.type('input[autocapitalize="characters"]', "ABCD-EFGH");
 		await page.keyboard.press("Enter");
 		await has(page, "Nome e sistema li dichiara il computer");
@@ -582,6 +643,7 @@ describe("devices", () => {
 			}),
 		});
 		await devices(page);
+		await press(page, "Collega un computer");
 		await page.type('input[autocapitalize="characters"]', "ABCD-EFGH");
 		await page.keyboard.press("Enter");
 		await has(page, "Debian 13");
@@ -702,21 +764,66 @@ describe("no dead end, and nothing lost", () => {
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, "luca@example.com");
 		await press(page, "Crea codici");
-		await page.waitForSelector(`dialog[open] ${six}`);
-		await page.type(`dialog[open] ${six}`, "111111");
+		await page.waitForSelector(`[data-inline] ${six}`);
+		await page.type(`[data-inline] ${six}`, "111111");
 		// Said also to whoever does not see the screen.
 		await announced(page, "I numeri non sono giusti. Controlla l'ultima mail.");
-		await page.type(`dialog[open] ${six}`, "123456");
+		await page.type(`[data-inline] ${six}`, "123456");
 		await has(page, "AB2C-DE3F-GH4J");
 		await page.keyboard.press("Escape");
 		await page.keyboard.press("Escape");
 		await page.mouse.click(5, 5);
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		expect(await text(page)).toContain("AB2C-DE3F-GH4J");
-		await press(page, "Fatto", "dialog[open] button");
-		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		await press(page, "Li ho salvati", "[data-inline] button");
+		await page.waitForFunction(() => !document.querySelector("[data-inline]"));
 		await page.done();
 	}, 30_000);
+
+	test("nothing leads away from codes until they are said to be saved, and a closed app says they were not", async () => {
+		const page = await open({ state: world({ account_of: ME }) });
+		await settings(page);
+		await press(page, "Accesso", "[data-settings-pages] button");
+		await has(page, "luca@example.com");
+		await press(page, "Crea codici");
+		await page.waitForSelector(`[data-inline] ${six}`);
+		await page.type(`[data-inline] ${six}`, "123456");
+		await has(page, "AB2C-DE3F-GH4J");
+		// Nothing is said of it until a press tries to lead away.
+		const why = "Premi Li ho salvati per continuare.";
+		expect(await text(page)).not.toContain(why);
+		await press(page, "Torna a Vera");
+		await has(page, why);
+		await press(page, "Dispositivi", "[data-settings-pages] button");
+		await page.goBack();
+		await page.goBack();
+		await page.keyboard.press("Escape");
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await text(page)).toContain("AB2C-DE3F-GH4J");
+		// The app closed and opened again.
+		await page.reload({ waitUntil: "networkidle0" });
+		await has(page, "non hai confermato di aver salvato i codici");
+		await press(page, "Crea codici");
+		await page.waitForSelector(`[data-inline] ${six}`);
+		await page.type(`[data-inline] ${six}`, "123456");
+		await has(page, "AB2C-DE3F-GH4J");
+		await press(page, "Li ho salvati", "[data-inline] button");
+		await page.waitForFunction(() => !document.body.innerText.includes("non hai confermato"));
+		expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Crea codici");
+		await press(page, "Torna a Vera");
+		await title(page, "Vera");
+		await page.done();
+	}, 60_000);
+
+	test("an agent that waits for a yes is seen from settings, and one press goes to it", async () => {
+		for (const width of [390, 1280]) {
+			const page = await open({ state: atWork([]) }, { width });
+			await settings(page);
+			await press(page, "Ada aspetta te", "[data-settings-pages] button, main section button");
+			await title(page, "Visita al cantiere");
+			await page.done();
+		}
+	}, 60_000);
 
 	test("codes being made are not left behind by closing", async () => {
 		const page = await open({ state: world({ account_of: ME }), silent: ["make_codes"] });
@@ -724,12 +831,12 @@ describe("no dead end, and nothing lost", () => {
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, "luca@example.com");
 		await press(page, "Crea codici");
-		await page.waitForSelector(`dialog[open] ${six}`);
-		await page.type(`dialog[open] ${six}`, "123456");
+		await page.waitForSelector(`[data-inline] ${six}`);
+		await page.type(`[data-inline] ${six}`, "123456");
 		await page.keyboard.press("Escape");
 		await page.mouse.click(5, 5);
 		await new Promise((resolve) => setTimeout(resolve, 300));
-		expect(await page.$("dialog[open]")).not.toBeNull();
+		expect(await page.$("[data-inline]")).not.toBeNull();
 		await page.done();
 	}, 30_000);
 
@@ -804,8 +911,8 @@ describe("the numbers and the yes", () => {
 		await has(page, "È il tuo nuovo telefono?");
 		await has(page, "È entrato da una rete diversa");
 		expect(await calls(page, "admit_device")).toEqual([]);
-		await press(page, "Sì, è mio", "dialog[open] button");
-		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		await press(page, "Sì, è mio", "[data-inline] button");
+		await page.waitForFunction(() => !document.querySelector("[data-inline]"));
 		expect(await calls(page, "admit_device")).toEqual([{ device: "d2" }]);
 		await page.done();
 	}, 30_000);
@@ -825,7 +932,7 @@ describe("signing the others out", () => {
 		});
 		await devices(page);
 		await press(page, "Scollega tutti gli altri");
-		await page.waitForSelector("dialog[open]");
+		await page.waitForSelector("[data-inline]");
 		await page.done();
 	}, 30_000);
 });

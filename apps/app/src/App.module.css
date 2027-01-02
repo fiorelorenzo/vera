@@ -109,11 +109,7 @@
 .titled h1:focus-visible {
 	outline: none;
 }
-.close {
-	display: none;
-}
-/* On a phone settings take the screen, with their own title and way out. */
-.app[data-settings] .header {
+.header[hidden] {
 	display: none;
 }
 /* One column: what is in view, and the list of jobs in its place when asked for. */
@@ -151,13 +147,12 @@
 	justify-content: flex-end;
 	min-height: 0;
 }
-/* Settings are one surface, a page of it at a time. */
+/* Settings take the window, on the app's own ground. */
 .sheet {
 	display: flex;
 	flex: 1;
 	flex-direction: column;
 	min-height: 0;
-	background: var(--surface);
 }
 .choice {
 	display: flex;
@@ -178,9 +173,6 @@
 	}
 	.right .jobs {
 		display: none;
-	}
-	.app[data-settings] .header {
-		display: flex;
 	}
 	.columns,
 	.app[data-jobs] .columns {
@@ -206,22 +198,6 @@
 	.app[data-jobs] .columns > main {
 		display: flex;
 		grid-area: 1 / 1;
-	}
-	.sheet {
-		width: min(var(--sheet-wide), 100% - 2 * var(--space-6));
-		margin: var(--space-3) auto var(--space-5);
-		overflow: hidden;
-		border-radius: var(--radius-panel);
-	}
-	.sheet .titled {
-		justify-content: space-between;
-		padding: var(--space-2) var(--space-2) 0 var(--space-5);
-	}
-	.sheet .back {
-		display: none;
-	}
-	.close {
-		display: inline-grid;
 	}
 }
 

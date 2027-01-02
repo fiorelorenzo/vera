@@ -6,17 +6,17 @@ import { ThisComputer, type ThisComputerState } from "./ThisComputer";
 
 const all = words({
 	it: {
-		models: "Modelli e account",
+		models: "Modelli",
 		modelsMore: "Collega il tuo piano di Claude o di ChatGPT.",
-		modelsDo: "Apri Modelli e account",
+		modelsDo: "Apri Modelli",
 		agent: "Il tuo primo agente",
 		agentMore: "Vera è già pronta.",
 		agentDo: "Nuovo agente",
 	},
 	en: {
-		models: "Models and accounts",
+		models: "Models",
 		modelsMore: "Connect your Claude or ChatGPT plan.",
-		modelsDo: "Open Models and accounts",
+		modelsDo: "Open Models",
 		agent: "Your first agent",
 		agentMore: "Vera is ready.",
 		agentDo: "New agent",

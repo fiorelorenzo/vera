@@ -29,67 +29,37 @@
 	overflow-wrap: anywhere;
 }
 
-/* Accounts: two side by side where there is room, as in the prototype. */
-.accounts {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--least)), 1fr));
-	gap: var(--space-2);
+.models article {
+	min-width: 0;
 }
-.account,
 .signIn {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	align-content: start;
 	gap: var(--space-2-5);
 	min-width: 0;
-	border-radius: var(--radius-panel);
+	border-radius: var(--radius-row);
 	background: var(--surface);
-	padding: var(--space-4) var(--space-5);
+	padding: var(--space-3) var(--space-4);
 }
-/* On the white card of the settings an account is a grey card, as in the prototype; what stands on it turns white. */
-.account {
+/* Inside the row of its account it is part of the row. */
+.signIn[data-inside] {
+	background: none;
+	padding: 0;
+}
+.chip {
+	border-radius: var(--radius-pill);
 	background: var(--surface-2);
-	--hover: var(--surface-3);
+	font: var(--text-caption);
+	font-weight: var(--weight-strong);
+	padding: var(--space-05) var(--space-2-5);
 }
-.account input,
-.account .mark,
-.tiles .mark {
-	background: var(--surface);
+.chip[data-state="expired"] {
+	color: var(--danger);
 }
-/* The drawings stand beside the name; what is said of the account goes under both, so that an address has room. */
-.account header {
-	display: grid;
-	grid-template-columns: auto minmax(0, 1fr) auto;
-	align-items: center;
-	column-gap: var(--space-3);
-}
-.account header > :first-child {
-	grid-row: span 2;
-	align-self: start;
-}
-.account header > span:not(:first-child) {
-	display: contents;
-}
-.account h4,
-.account small {
-	grid-column: 2;
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-.account small {
-	grid-column: 2 / -1;
-}
-/* The drawings of what can be done with it, at the top right. */
-.account header > div {
-	grid-column: 3;
-	grid-row: 1;
-	display: flex;
-	margin-inline-end: calc(-1 * var(--space-2-5));
-}
-.account small {
-	display: block;
-	font: var(--text-small);
-	color: var(--muted);
+.chip[data-state="limited"],
+.chip[data-state="off"] {
+	color: var(--warning);
 }
 .works {
 	color: var(--good);
@@ -132,37 +102,43 @@
 	font-weight: var(--weight-strong);
 }
 
-/* Connect: the providers looked for first, then the others and keys. */
-/* Three a row on a phone and four where there is room, as in the prototype; fewer with larger text. */
-.tiles {
+/* Connect: the providers looked for first, then keys and all the others, two a row where there is room. */
+.tiles,
+.first {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(2 * var(--button-tall))), 1fr));
+	grid-template-columns: minmax(0, 1fr);
 	gap: var(--space-2);
 }
-@container (min-width: 60rem) {
+@container (min-width: 30rem) {
 	.tiles {
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
-.tiles button {
-	display: grid;
-	justify-items: center;
-	align-content: center;
-	gap: var(--space-2);
-	min-height: calc(var(--row) + var(--space-6));
+.tiles button,
+.first > button {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--row);
 	border: 0;
 	border-radius: var(--radius-row);
-	background: var(--surface-2);
-	padding: var(--space-3);
+	background: var(--surface);
+	padding: var(--space-2) var(--space-3);
 	font-weight: var(--weight-medium);
-	text-align: center;
+	text-align: left;
 	overflow-wrap: anywhere;
 	cursor: pointer;
 }
-.tiles button:hover:not(:disabled) {
-	background: var(--surface-3);
+.tiles button > span:last-child,
+.first > button > span:last-child {
+	min-width: 0;
 }
-.tiles svg {
+.tiles button:hover:not(:disabled),
+.first > button:hover:not(:disabled) {
+	background: var(--surface-2);
+}
+.tiles > button > svg {
+	flex: none;
 	width: var(--avatar);
 	height: var(--avatar);
 	padding: var(--space-2);
@@ -170,13 +146,26 @@
 .tiles button[aria-expanded="true"] {
 	box-shadow: inset 0 0 0 var(--stroke) var(--ink);
 }
-.tiles button:disabled {
+.tiles button:disabled,
+.first > button:disabled {
 	color: var(--muted);
 	cursor: default;
 }
-.tiles small {
+.tiles small,
+.first small {
+	display: block;
 	font: var(--text-caption);
 	color: var(--muted);
+}
+.links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+}
+.ask {
+	border-radius: var(--radius-row);
+	background: var(--surface-2);
+	padding: var(--space-3) var(--space-4);
 }
 .chooser {
 	display: grid;
@@ -279,4 +268,7 @@
 	mask-position: center;
 	mask-repeat: no-repeat;
 	mask-size: contain;
+}
+.actions[hidden] {
+	display: none;
 }

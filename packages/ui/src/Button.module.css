@@ -14,10 +14,19 @@
 .button:active:not(:disabled) {
 	scale: 0.97;
 }
+.button[hidden] {
+	display: none;
+}
 .main {
 	padding-inline: var(--space-5);
 	background: var(--agent);
 	color: var(--on-agent);
+	font-weight: var(--weight-strong);
+}
+.danger {
+	padding-inline: var(--space-5);
+	background: var(--danger);
+	color: var(--surface);
 	font-weight: var(--weight-strong);
 }
 .second {

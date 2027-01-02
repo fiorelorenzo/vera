@@ -21,10 +21,13 @@ export function Row({
 	current,
 	onOpen,
 	children,
+	below,
 	id,
 	meta,
 	waiting = false,
 }: {
+	/** Under the whole row, with buttons and fields of its own: what is asked about it. */
+	below?: ReactNode;
 	leading?: ReactNode;
 	title: string;
 	detail?: string;
@@ -78,6 +81,7 @@ export function Row({
 				<div className={look.main}>{inside}</div>
 			)}
 			{trailing && <div className={look.trailing}>{trailing}</div>}
+			{below && <div className={look.below}>{below}</div>}
 		</li>
 	);
 }

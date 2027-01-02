@@ -1,5 +1,5 @@
 import { forgetRule, type Rule, type RuleId, rules } from "@vera/client";
-import { announce, IconButton, Notice, plural, Skeleton, useFormats, useWaiting, useWords, words } from "@vera/ui";
+import { announce, Button, Notice, plural, Skeleton, useFormats, useWaiting, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { named } from "./folders";
 import look from "./Permissions.module.css";
@@ -16,6 +16,7 @@ const all = words({
 		until: (date: string) => `fino al ${date}`,
 		never: "mai usata",
 		used: plural({ one: "usata {n} volta", other: "usata {n} volte" }),
+		takeShort: "Togli",
 		take: (act: string) => `Togli la regola: ${act}`,
 		taken: "Regola tolta.",
 		notTaken: "Non tolta: serve la connessione.",
@@ -31,6 +32,7 @@ const all = words({
 		until: (date: string) => `until ${date}`,
 		never: "never used",
 		used: plural({ one: "used {n} time", other: "used {n} times" }),
+		takeShort: "Take back",
 		take: (act: string) => `Take back the rule: ${act}`,
 		taken: "Rule taken back.",
 		notTaken: "Not removed: a connection is needed.",
@@ -72,7 +74,7 @@ export function Rules() {
 	};
 
 	return (
-		<section className={look.rules} aria-labelledby="rules">
+		<section className={look.rules} aria-labelledby="rules" data-setting="rules">
 			<h3 id="rules" ref={heading} tabIndex={-1}>
 				{say.title}
 			</h3>
@@ -105,7 +107,9 @@ export function Rules() {
 										].join(" · ")}
 									</p>
 								</div>
-								<IconButton icon="trash" label={say.take(act)} busy={busy === rule.id} onClick={() => take(rule)} />
+								<Button kind="quiet" aria-label={say.take(act)} busy={busy === rule.id} onClick={() => take(rule)}>
+									{say.takeShort}
+								</Button>
 							</li>
 						);
 					})}

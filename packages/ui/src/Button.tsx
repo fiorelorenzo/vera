@@ -33,8 +33,8 @@ const held = (waiting: boolean, children: ReactNode) =>
 		children
 	);
 
-/** Main: the one thing a surface is for. Second: another way. Quiet: leaving it alone. */
-export type ButtonKind = "main" | "second" | "quiet";
+/** Main: the one thing a surface is for. Second: another way. Quiet: leaving it alone. Danger: a yes that takes away. */
+export type ButtonKind = "main" | "second" | "quiet" | "danger";
 
 type Acting = ComponentProps<"button"> & {
 	/** What it does is going on: it stays where it is, with the focus, and another press is ignored. */

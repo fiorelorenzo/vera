@@ -3,10 +3,11 @@
  * codes are shown once. Whoever has no mailbox any more gets back in with one of them.
  */
 import { askCodes, type Failure, makeCodes } from "@vera/client";
-import { announce, Button, CodeField, Dialog, IconButton, Notice, useWords, Waiting, words } from "@vera/ui";
-import { useEffect, useState } from "react";
+import { announce, Button, CodeField, Dialog, IconButton, Inline, Notice, useWords, Waiting, words } from "@vera/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
 import look from "./Codes.module.css";
 import { failureOf, failures } from "./failures";
+import { holdRoute } from "./route";
 
 const all = words({
 	it: {
@@ -17,9 +18,12 @@ const all = words({
 		keep: "Conserva questi codici: ognuno vale una volta, per rientrare se perdi la mail. Li vedi solo ora.",
 		copy: "Copia",
 		copied: "Copiati",
-		done: "Fatto",
+		done: "Li ho salvati",
+		press: "Premi Li ho salvati per continuare.",
+		wait: "Aspetta i codici per continuare.",
 		resend: "Rimanda",
 		retry: "Riprova",
+		close: "Annulla",
 	},
 	en: {
 		title: "Recovery codes",
@@ -29,18 +33,23 @@ const all = words({
 		keep: "Keep these codes: each works once, to get back in if you lose your mailbox. You see them only now.",
 		copy: "Copy",
 		copied: "Copied",
-		done: "Done",
+		done: "I have saved them",
+		press: "Press I have saved them to continue.",
+		wait: "Wait for the codes to continue.",
 		resend: "Send again",
 		retry: "Retry",
+		close: "Cancel",
 	},
 });
 
 export function CodesDialog({
+	account,
 	open,
 	email,
 	onClose,
 	onMade,
 }: {
+	account: string;
 	open: boolean;
 	email: string;
 	onClose(): void;
@@ -56,22 +65,64 @@ export function CodesDialog({
 	};
 	return (
 		<Dialog open={open} onClose={close} title={say.title} kept={kept}>
-			{open && <Making email={email} onClose={close} onMade={onMade} onKept={setKept} />}
+			{open && <Making account={account} email={email} onClose={close} onMade={onMade} onKept={setKept} />}
 		</Dialog>
 	);
 }
 
-/** From the numbers to the codes, once for each time the dialog opens. */
+/** Kept on this device while codes made for an account have not been said to be saved. */
+const unseen = (account: string) => `vera.codes-unseen.${account}`;
+export const codesUnseen = (account: string) => localStorage.getItem(unseen(account)) !== null;
+
+/** The same in the row of the account's page, where nothing is put over it. */
+export function CodesHere({
+	account,
+	email,
+	onClose,
+	onMade,
+}: {
+	account: string;
+	email: string;
+	onClose(): void;
+	onMade(): void;
+}) {
+	const say = useWords(all);
+	const [kept, setKept] = useState(false);
+	/** How many presses tried to lead away: none is said anything before the first. */
+	const [tried, setTried] = useState(0);
+	const refused = useCallback(() => setTried((n) => n + 1), []);
+	// Codes being made replace the old ones, and codes made are shown only once: until the person says they have them
+	// nothing leads away, the system's back included.
+	useEffect(() => (kept ? holdRoute(refused) : undefined), [kept, refused]);
+	return (
+		<Inline label={say.title} onLeave={kept ? refused : onClose} className={look.here ?? ""}>
+			<h3>{say.title}</h3>
+			<Making account={account} email={email} onClose={onClose} onMade={onMade} onKept={setKept} tried={tried} />
+			{!kept && (
+				<Button kind="quiet" onClick={onClose}>
+					{say.close}
+				</Button>
+			)}
+		</Inline>
+	);
+}
+
+/** From the numbers to the codes, once for each time it is opened. */
 function Making({
+	account,
 	email,
 	onClose,
 	onMade,
 	onKept,
+	tried = 0,
 }: {
+	account: string;
 	email: string;
 	onClose(): void;
 	onMade(): void;
 	onKept(kept: boolean): void;
+	/** Presses elsewhere that led nowhere. */
+	tried?: number;
 }) {
 	const say = useWords(all);
 	const said = useWords(failures);
@@ -92,12 +143,28 @@ function Making({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: sent once, when the dialog opens
 	useEffect(send, []);
 
+	// Brought to the eye at each press that led nowhere, and said.
+	const why_not = useRef<HTMLParagraphElement>(null);
+	const stuck = codes ? say.press : say.wait;
+	useEffect(() => {
+		if (!tried) return;
+		why_not.current?.scrollIntoView({ block: "nearest" });
+		announce(stuck);
+	}, [tried, stuck]);
+	const line = tried > 0 && (
+		<p ref={why_not} className={look.stuck}>
+			{stuck}
+		</p>
+	);
+
 	const type = (value: string) => {
 		setTyped(value);
 		setFailed(undefined);
 		if (value.length !== 6) return;
 		setBusy(true);
 		onKept(true);
+		// Should the app close before the person says they have them, the account's page says so.
+		localStorage.setItem(unseen(account), "1");
 		makeCodes(value)
 			.then(
 				(made) => {
@@ -106,6 +173,7 @@ function Making({
 				},
 				(error) => {
 					onKept(false);
+					localStorage.removeItem(unseen(account));
 					setFailed(failureOf(error));
 				},
 			)
@@ -134,10 +202,21 @@ function Making({
 				</ol>
 				<div className={look.choice}>
 					<IconButton icon="copy" label={say.copy} onClick={copy} />
-					<Button kind="main" data-autofocus onClick={onClose}>
+					{/* biome-ignore lint/a11y/noAutofocus: what was typed in is gone, and the focus comes here */}
+					<Button
+						kind="main"
+						autoFocus
+						data-autofocus
+						onClick={() => {
+							localStorage.removeItem(unseen(account));
+							onKept(false);
+							onClose();
+						}}
+					>
 						{say.done}
 					</Button>
 				</div>
+				{line}
 			</div>
 		);
 	}
@@ -152,6 +231,7 @@ function Making({
 				!failed && <Waiting>{say.sending}</Waiting>
 			)}
 			{failed && !numbers && <Notice tone="warning">{said[failed]}</Notice>}
+			{busy && line}
 			{(failed || sent) && (
 				<div className={look.choice}>
 					<Button kind="quiet" onClick={send}>

@@ -49,6 +49,7 @@ const all = words({
 		asks: "Il fornitore chiede:",
 		says: "Il fornitore dice:",
 		cancel: "Annulla il collegamento",
+		stop: "Annulla",
 		connected: "Collegato.",
 		cancelled: "Collegamento annullato.",
 		expired: "Il tempo è scaduto: un collegamento dura 10 minuti.",
@@ -103,6 +104,7 @@ const all = words({
 		asks: "The provider asks:",
 		says: "The provider says:",
 		cancel: "Cancel the connection",
+		stop: "Cancel",
 		connected: "Connected.",
 		cancelled: "Connection cancelled.",
 		expired: "Time ran out: a connection lasts 10 minutes.",
@@ -201,10 +203,16 @@ function why(error: string, say: (typeof all)["it"], provider: string, previous:
 	return known[error];
 }
 
+/* What was looked at and opened, by sign-in and page. Kept outside the card: a sign-in is drawn anew where its row
+   changes place, as when the first account appears, and the browser must not open again. */
+const looked = new Set<string>();
+const opened = new Set<string>();
+
 /** One sign-in under way, from what the server shows to its end. */
 export function SignIn({
 	signing,
 	name,
+	inside,
 	way,
 	old,
 	listed,
@@ -217,6 +225,8 @@ export function SignIn({
 	signing: SigningIn;
 	/** What the provider is called on the page. */
 	name: string;
+	/** It is drawn in the row of the account it renews, which already says the name. */
+	inside?: boolean | undefined;
 	/** What the person does in this sign-in. */
 	way: SignInKind | undefined;
 	/** The account that is being signed in again. */
@@ -246,7 +256,7 @@ export function SignIn({
 	/** The person types or pastes back what the page gives them. */
 	const typedBack = !!ask || way === "key" || way === "paste" || (show?.returns_to ? !listening : paste);
 	/** The page this card opened last: before that, nothing says to go on there, or to open it again. */
-	const [openedUrl, setOpenedUrl] = useState<string>();
+	const [openedUrl, setOpenedUrl] = useState(() => (url && opened.has(`${id} ${url}`) ? url : undefined));
 	const title = `sign-in-${id}`;
 	const heading = useRef<HTMLHeadingElement>(null);
 	/** What could not be done about it. */
@@ -305,26 +315,27 @@ export function SignIn({
 			setFailed(undefined);
 			setUnopened(false);
 			setOpenedUrl(address);
+			opened.add(`${id} ${address}`);
 			openLink(address).catch((cause) => {
+				opened.delete(`${id} ${address}`);
 				setOpenedUrl(undefined);
 				setFailed(said[failureOf(cause)]);
 				setUnopened(true);
 			});
 		},
-		[said],
+		[said, id],
 	);
 	// No press that the app can make by itself, and no page in front of what has to be read: each page of a sign-in the
 	// person started is looked at once, when it first arrives, and opens only if it asks for nothing here.
-	const looked = useRef<string>(undefined);
 	const unheard = !!show?.returns_to && !listening;
 	const byItself = !code && !typedBack && !replaced && !!url?.startsWith("https://");
 	// Before the paint, so that a button for a page that opens by itself is never seen.
 	useLayoutEffect(() => {
-		if (!started || status !== "working" || !url || looked.current === url) return;
-		looked.current = url;
+		if (!started || status !== "working" || !url || looked.has(`${id} ${url}`)) return;
+		looked.add(`${id} ${url}`);
 		if (unheard && onInstead) onInstead();
 		else if (byItself) open(url);
-	}, [started, status, url, unheard, byItself, onInstead, open]);
+	}, [id, started, status, url, unheard, byItself, onInstead, open]);
 	const copy = (text: string) =>
 		navigator.clipboard.writeText(text).then(
 			() => {
@@ -368,28 +379,11 @@ export function SignIn({
 	);
 
 	return (
-		<section className={look.signIn} aria-labelledby={title} data-status={status}>
-			<header>
+		<section className={look.signIn} aria-labelledby={title} data-status={status} data-inside={inside ? "" : undefined}>
+			<header className={inside ? "unseen" : ""}>
 				<h4 id={title} ref={heading} tabIndex={-1}>
 					{name}
 				</h4>
-				{(status === "failed" || status === "expired") && (
-					<IconButton
-						icon="renew"
-						label={say.retry}
-						aria-describedby={title}
-						onClick={() => {
-							void forgetModelSignIn(id);
-							onRestart(signIn.way, signIn.replaces);
-						}}
-					/>
-				)}
-				<IconButton
-					icon="close"
-					label={status === "working" ? say.cancel : say.close}
-					aria-describedby={title}
-					onClick={() => void attempt(status === "working" ? cancelModelSignIn(id) : forgetModelSignIn(id))}
-				/>
 			</header>
 			{replaced && status === "working" ? (
 				<p>{say.replacing(replaced)}</p>
@@ -486,6 +480,28 @@ export function SignIn({
 				</>
 			)}
 			{failed && <Notice tone="warning">{failed}</Notice>}
+			{/* The way out of it, in words, at its foot. */}
+			<div className={look.actions}>
+				{(status === "failed" || status === "expired") && (
+					<Button
+						aria-describedby={title}
+						onClick={() => {
+							void forgetModelSignIn(id);
+							onRestart(signIn.way, signIn.replaces);
+						}}
+					>
+						{say.retry}
+					</Button>
+				)}
+				<Button
+					kind="quiet"
+					aria-label={status === "working" ? say.cancel : undefined}
+					aria-describedby={title}
+					onClick={() => void attempt(status === "working" ? cancelModelSignIn(id) : forgetModelSignIn(id))}
+				>
+					{status === "working" ? say.stop : say.close}
+				</Button>
+			</div>
 		</section>
 	);
 }

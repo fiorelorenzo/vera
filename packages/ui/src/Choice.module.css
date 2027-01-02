@@ -61,7 +61,7 @@
 	grid-template-columns: repeat(auto-fit, minmax(var(--card-min), 1fr));
 	gap: var(--space-2);
 }
-.card span {
+.card > span {
 	display: grid;
 	align-content: start;
 	min-height: var(--button-tall);
