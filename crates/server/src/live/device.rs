@@ -166,6 +166,16 @@ fn asked(request: &FromDevice) -> Asked {
             action,
             ..
         }
+        | FromDevice::AnswerOffer {
+            conversation,
+            action,
+            ..
+        }
+        | FromDevice::WorkIn {
+            conversation,
+            action,
+            ..
+        }
         | FromDevice::SetMode {
             conversation,
             action,
@@ -681,6 +691,8 @@ impl Device {
             | FromDevice::Answer { .. }
             | FromDevice::Dismiss { .. }
             | FromDevice::StopRunning { .. }
+            | FromDevice::AnswerOffer { .. }
+            | FromDevice::WorkIn { .. }
             | FromDevice::SetMode { .. }
             | FromDevice::SetFolder { .. }
             | FromDevice::Merge { .. }
@@ -724,6 +736,8 @@ impl Device {
             | FromDevice::Decide { .. }
             | FromDevice::Answer { .. }
             | FromDevice::Dismiss { .. }
+            | FromDevice::AnswerOffer { .. }
+            | FromDevice::WorkIn { .. }
             | FromDevice::SetMode { .. }
             | FromDevice::SetFolder { .. }
             | FromDevice::Merge { .. }
@@ -1040,6 +1054,25 @@ async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(),
             commit,
             into,
         } => db.merge(me, conversation, action, (commit, into)).await,
+        FromDevice::WorkIn {
+            conversation,
+            action,
+            request,
+            folder,
+        } => {
+            let from = from().await?;
+            db.work_in(me, conversation, action, request, folder, &from)
+                .await
+        }
+        FromDevice::AnswerOffer {
+            conversation,
+            action,
+            request,
+            given,
+        } => {
+            db.answer_offer(me, conversation, action, request, given)
+                .await
+        }
         FromDevice::SetMode {
             conversation,
             action,

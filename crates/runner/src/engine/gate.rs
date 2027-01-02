@@ -22,7 +22,7 @@ use vera_omp::{
     Approval, Asked, Decision, EDITING, Event, Gate, Judged, LOOKING, Outside, Permission,
     Question, Session, Step,
 };
-use vera_protocol::{Grounds, Mode, Permissions, Publication};
+use vera_protocol::{Grounds, Mode, Permissions, Publication, RuleId, Same};
 
 /// The tool of ours that publishes.
 const PUBLISH: &str = vera_omp::OWN_TOOLS[2];
@@ -48,6 +48,8 @@ pub(super) struct Gates {
     asked: HashMap<String, Pending>,
     /// Steps said before omp said them, to be dropped when it does.
     told: HashSet<String>,
+    /// What a yes could be repeated for, by the id of a call that omp may still ask about.
+    same: HashMap<String, Same>,
     /// The commands run in the shell of this process that defined something in it, the latest last: after one, no rule
     /// passes a command on its own.
     defined: Vec<String>,
@@ -72,6 +74,7 @@ impl Gates {
         self.allowed.clear();
         self.asked.clear();
         self.told.clear();
+        self.same.clear();
         self.questions.clear();
         self.plans.clear();
         self.publishing = None;
@@ -80,6 +83,11 @@ impl Gates {
     /// What was said yes to is published once.
     pub(super) fn publishing(&mut self) -> Option<Result<Approved, String>> {
         self.publishing.take()
+    }
+
+    /// What was weighed of a call that omp asks about now.
+    pub(super) fn same(&mut self, call: &str) -> Option<Same> {
+        self.same.remove(call)
     }
 
     /// A process with a shell of its own starts: nothing is defined in it.
@@ -144,6 +152,7 @@ pub(super) struct Decided {
     id: String,
     facts: Facts,
     ruling: Ruling,
+    same: Option<Same>,
     ms: u64,
 }
 
@@ -264,16 +273,133 @@ impl Engine {
                     let _ = kept.await;
                 }
             }
-            let ruling = engine.ruling(&conversation, &place, &job, &facts).await;
+            let same = engine.same(&conversation, &place, &job, &facts).await;
+            let ruling = engine
+                .ruling(&conversation, &place, &job, &facts, same.as_ref())
+                .await;
             let ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
             // A session that is gone has nothing to decide any more.
             let _ = back.send(Decided {
                 id,
                 facts,
                 ruling,
+                same,
                 ms,
             });
         });
+    }
+
+    /// What a rule of the person's could cover of this call. Nothing where others write: a rule is one person's, and
+    /// their words are not the only ones that reach the agent there.
+    async fn same(
+        &self,
+        conversation: &Conversation,
+        place: &Place,
+        job: &Job,
+        facts: &Facts,
+    ) -> Option<Same> {
+        if job.shared {
+            return None;
+        }
+        let written: Vec<String> = locked(&conversation.journal)
+            .written
+            .iter()
+            .cloned()
+            .collect();
+        let defined = locked(&conversation.gates).defined.clone();
+        let (folder, temporary) = (place.folder.clone(), place.temporary.clone());
+        let facts = facts.clone();
+        let alike = tokio::task::spawn_blocking(move || {
+            let roots = permission::Roots {
+                folder: &folder,
+                temporary: Some(&temporary),
+            };
+            permission::same(&facts, roots, &written, &defined)
+        })
+        .await
+        .ok()??;
+        Some(Same {
+            act: alike.act,
+            folder: job.folder.display().to_string(),
+            key: alike.key,
+            seen: alike.seen,
+        })
+    }
+
+    /// The rule that lets this call by, when one of the person's covers it now.
+    fn covering(&self, conversation: &Conversation, same: &Same) -> Option<RuleId> {
+        let agent = *locked(&self.0.agents).get(&conversation.id)?;
+        let now = i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_millis(),
+        )
+        .ok()?;
+        locked(&self.0.rules)
+            .iter()
+            .find(|rule| {
+                rule.agent == agent
+                    && rule.folder == same.folder
+                    && rule.key == same.key
+                    // The code a command may run is what the person last said yes to.
+                    && rule.seen == same.seen
+                    && rule.until > now
+            })
+            .map(|rule| rule.rule)
+    }
+
+    /// A call that a rule covers, let by. Yolo asks nothing a rule could spare, and what was refused once is asked.
+    /// A rule never silences what leaves: the one question yolo asks is asked of it too, and with a yes, doubt or
+    /// no model to answer, the person is.
+    async fn by_rule(
+        &self,
+        conversation: &Conversation,
+        place: &Place,
+        job: &Job,
+        facts: &Facts,
+        same: &Same,
+        mode: Mode,
+    ) -> Option<Ruling> {
+        if mode == Mode::Yolo {
+            return None;
+        }
+        let rule = self.covering(conversation, same)?;
+        let print = permission::print(facts);
+        let refused = locked(&conversation.journal)
+            .refused
+            .iter()
+            .any(|(one, _)| *one == print);
+        // With no repository behind the folder, what an edit replaces is kept first, as in auto.
+        if refused
+            || (place.branch.is_none()
+                && EDITING.contains(&facts.tool.as_str())
+                && !permission::keep(
+                    &conversation.folder.join("before"),
+                    &place.folder,
+                    &facts.writes,
+                ))
+        {
+            return None;
+        }
+        let leaving = Permissions { mode: Mode::Yolo };
+        Some(
+            match self.weighed(conversation, place, job, facts, leaving).await {
+                Ruling::Go { verdict, .. } => {
+                    let (model, cost_micros) =
+                        verdict.map_or((None, 0), |looked| (looked.model, looked.cost_micros));
+                    Ruling::Go {
+                        by: Some(By::Rule(mode)),
+                        verdict: Some(Verdict {
+                            model,
+                            cost_micros,
+                            ..Verdict::by_rule(Grounds::Rule { rule })
+                        }),
+                    }
+                }
+                asked => asked,
+            },
+        )
     }
 
     async fn ruling(
@@ -282,6 +408,7 @@ impl Engine {
         place: &Place,
         job: &Job,
         facts: &Facts,
+        same: Option<&Same>,
     ) -> Ruling {
         // Publishing is asked in every mode, naming where it goes.
         if facts.tool == PUBLISH {
@@ -314,8 +441,16 @@ impl Engine {
         loop {
             let permissions = self.permissions(conversation, place.walled);
             let mode = permissions.mode;
-            let ruling = match mode {
-                Mode::Ask => {
+            let covered = match same {
+                Some(same) => {
+                    self.by_rule(conversation, place, job, facts, same, mode)
+                        .await
+                }
+                None => None,
+            };
+            let ruling = match (covered, mode) {
+                (Some(covered), _) => covered,
+                (None, Mode::Ask) => {
                     let tool = facts.tool.as_str();
                     // What a helper may do where nobody answers it: what the job may do without asking.
                     let path = facts.input["path"].as_str().unwrap_or_default();
@@ -338,7 +473,7 @@ impl Engine {
                         },
                     }
                 }
-                Mode::Yolo | Mode::Auto => {
+                (None, Mode::Yolo | Mode::Auto) => {
                     self.weighed(conversation, place, job, facts, permissions)
                         .await
                 }
@@ -478,6 +613,7 @@ impl Engine {
             id,
             facts,
             ruling,
+            same,
             ms,
         } = decided;
         let Some(session) = session.upgrade() else {
@@ -500,6 +636,9 @@ impl Engine {
             Ruling::Go { by, verdict } => {
                 if let Some(by) = by {
                     gates.allowed.insert(facts.call.clone(), by);
+                } else if let Some(same) = same {
+                    // Ask mode: omp shows its own card for this call, which takes what was weighed.
+                    gates.same.insert(facts.call.clone(), same);
                 }
                 gates.ran(&facts);
                 if let Err(error) = self.record(conversation, |j| wrote(j, &facts)) {
@@ -532,12 +671,15 @@ impl Engine {
                     input: facts.input.clone(),
                 }));
                 let why = verdict.grounds.clone();
+                // What leaves carries no rule, whoever says that it does: a yes to it counts for none.
+                let same = same.filter(|_| !matches!(why, Grounds::Leaves { .. }));
                 said.push(judged(verdict));
                 said.push(Event::Permission(Permission {
                     id: id.clone(),
                     step: Some(facts.call.clone()),
                     call: format!("Allow tool: {}", facts.tool),
                     why: Some(why.clone()),
+                    same,
                 }));
                 let print = permission::print(&facts);
                 if let Err(error) = self.record(conversation, |j| j.asked(print, why)) {

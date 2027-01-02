@@ -41,7 +41,7 @@ files?: Array<FileId>, } | { "do": "queue", conversation: ConversationId, messag
  * The number of the last event the device held when the person pressed: a turn that ended after it was the
  * work meant, and nothing that came later is stopped.
  */
-after: number, } | { "do": "decide", conversation: ConversationId, action: ActionId, request: RequestId, decision: Decision, } | { "do": "answer", conversation: ConversationId, action: ActionId, request: RequestId, answers: Array<Reply>, } | { "do": "dismiss", conversation: ConversationId, action: ActionId, request: RequestId, } | { "do": "stop_running", conversation: ConversationId, action: ActionId, running: string, } | { "do": "set_mode", conversation: ConversationId, action: ActionId, mode: Mode, 
+after: number, } | { "do": "decide", conversation: ConversationId, action: ActionId, request: RequestId, decision: Decision, } | { "do": "answer", conversation: ConversationId, action: ActionId, request: RequestId, answers: Array<Reply>, } | { "do": "dismiss", conversation: ConversationId, action: ActionId, request: RequestId, } | { "do": "stop_running", conversation: ConversationId, action: ActionId, running: string, } | { "do": "work_in", conversation: ConversationId, action: ActionId, request: RequestId, folder: JobFolder, } | { "do": "answer_offer", conversation: ConversationId, action: ActionId, request: RequestId, given: boolean, } | { "do": "set_mode", conversation: ConversationId, action: ActionId, mode: Mode, 
 /**
  * The number of the last event the device held when the person chose, as in `Stop`: a mode that lets more by
  * is not set over a change of mode they had not seen.

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use vera_protocol::{Ending, Grounds, Later, Notice, Traffic, Unchecked, Why};
+pub use vera_protocol::{Ending, Grounds, Later, Notice, Same, Traffic, Unchecked, Why};
 
 /// Something that happened in a session, in the order it did.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +28,8 @@ pub enum Event {
     Permission(Permission),
     /// The agent waits for an answer.
     Question(Question),
+    /// The agent proposes a folder for the work: answered with [`crate::Session::proposed`].
+    Propose(Proposal),
     /// A tool wants to reach outside what the job was given. Answered as a permission is, and for this call only.
     Outside(Outside),
     /// A call that has not run yet waits to be decided: answered with [`crate::Session::pass`].
@@ -247,6 +249,27 @@ pub struct Permission {
     pub call: String,
     /// Why it is asked, when whoever decides for the person asks it.
     pub why: Option<Grounds>,
+    /// What a yes could be repeated for, when a rule may cover it.
+    pub same: Option<Same>,
+}
+
+/// A folder the agent proposes, by the name it was given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Proposal {
+    pub id: String,
+    pub name: String,
+}
+
+/// What the agent reads of its proposal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Proposed {
+    /// The work moves there.
+    Yes,
+    No,
+    /// It works there already.
+    Here,
+    /// No folder of that name is shared and the person did not name it.
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

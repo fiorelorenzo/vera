@@ -51,6 +51,10 @@ const LEAVING: usize = 256;
 /// Whether the computer's person shares a folder for jobs to work in, and with which project.
 pub type MayWork = Arc<dyn Fn(&Path) -> Option<Permit> + Send + Sync>;
 
+/// The folders the computer's person shared to work in, beside the usual one, asked each time they are needed.
+/// Nothing on a computer where folders are not shared: its agents propose none.
+pub type SharedFolders = Arc<dyn Fn() -> Option<Vec<PathBuf>> + Send + Sync>;
+
 /// A job may work in a folder.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Permit {
@@ -69,6 +73,8 @@ pub struct Link {
     pub job: Job,
     /// Whether a job may work in a folder chosen for it, asked when it is about to.
     pub may_work: MayWork,
+    /// What an agent may propose to work in.
+    pub shared_folders: SharedFolders,
     /// What the computer hears and says besides its jobs, when it is one that joined.
     pub host: Option<Host>,
 }
@@ -156,6 +162,7 @@ struct Conversations {
     server: String,
     job: Job,
     may_work: MayWork,
+    shared_folders: SharedFolders,
     books: PathBuf,
     out: Out,
     /// Where files are fetched from and handed to.
@@ -172,7 +179,7 @@ impl Conversations {
         let Some(person) = self.person else { return };
         let to = self.live.entry(conversation).or_insert_with(|| {
             let (to, inbox) = mpsc::unbounded_channel();
-            let one = Conversation::new(
+            let mut one = Conversation::new(
                 self.engine.clone(),
                 person,
                 conversation,
@@ -183,6 +190,7 @@ impl Conversations {
                 self.remote.clone(),
                 to.downgrade(),
             );
+            one.shared_folders = self.shared_folders.clone();
             self.tasks.spawn(one.run(inbox));
             to
         });
@@ -212,6 +220,7 @@ impl Conversations {
     /// What is given is heard with its mode and accounts first: nothing starts without them.
     fn held(&mut self, mut hold: Hold) {
         self.permit(hold.conversation, std::mem::take(&mut hold.permissions));
+        self.engine.belongs(hold.conversation, hold.agent);
         if let Some(models) = hold.models.take() {
             self.accounts(hold.conversation, models);
         }
@@ -261,6 +270,7 @@ impl Conversations {
             } => self.tell(conversation, In::Folder { lease, folder }),
             // For whoever keeps the computer's record, which the line has told.
             ToRunner::Unshare { .. } => {}
+            ToRunner::Rules { rules } => self.engine.allow(rules),
             ToRunner::Permissions {
                 conversation,
                 permissions,
@@ -346,6 +356,8 @@ impl Conversations {
     }
 
     fn cut(&mut self) {
+        // Nor take a rule back: everything is asked until it says them again.
+        self.engine.allow(Vec::new());
         // Nobody can turn yolo off while the server is not heard: auto until it says again.
         for (conversation, permissions) in &self.modes {
             if permissions.mode == Mode::Yolo {
@@ -407,6 +419,7 @@ pub async fn run(link: Link, stop: impl Future<Output = ()>) -> Result<(), Faile
         server: link.server.trim_end_matches('/').to_owned(),
         job: link.job,
         may_work: link.may_work,
+        shared_folders: link.shared_folders,
         books,
         out: out.clone(),
         remote: Remote::new(&link.server, &link.token),

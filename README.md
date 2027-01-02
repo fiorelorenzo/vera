@@ -20,9 +20,9 @@ People who want agents to do real work on their own machines and accounts, witho
 - **Follow and steer.** See each step, write while it works, stop it.
 - **See what changed.** Next to a job you can read what it changed and comment on a line. Merging it or opening a pull request happens when you say so.
 - **Files and pictures.** Paste, drop or choose them; the agent sees pictures and hands back the files it makes.
-- **You decide how far it goes.** [Three permission modes](docs/safety.md#what-is-asked), and a wall around what a job can read, write and reach (macOS and Linux).
+- **You decide how far it goes.** [Three permission modes](docs/safety.md#what-is-asked), and a wall around what a job can read, write and reach (macOS and Linux). After the same yes three times you can stop being asked, for that one act.
 - **Your own models.** Connect your own account or key with one of many model providers that [omp](https://github.com/can1357/oh-my-pi), its engine, knows. Your account is yours alone.
-- **Your machines.** This computer, or [a server](docs/computers.md) joined with one command.
+- **Your machines.** This computer, or [a server](docs/computers.md) joined with one command. An agent can propose which of your shared folders a job needs.
 - **Accounts for people.** Get in from the app with Google or six numbers by mail, then with your fingerprint. Teams are by invitation, and a new device waits for your yes before it reaches anything delicate.
 
 <picture>

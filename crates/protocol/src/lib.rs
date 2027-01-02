@@ -69,6 +69,8 @@ ids!(
     ComputerId,
     /// One permission or one question an agent asked.
     RequestId,
+    /// One rule of a person, that lets a same act by without asking.
+    RuleId,
     /// Chosen by a device for something its person does that is not a message, so that sending it twice does it once.
     ActionId,
     /// Chosen by whoever has the file, so that sending it twice does not keep two. One in its conversation.
@@ -510,6 +512,17 @@ pub enum What {
     },
     /// The person changed the mode of the conversation.
     Mode { mode: Mode, by: AccountId },
+    /// The person said yes to the same act again and again: a rule for it is proposed, once for this request.
+    Offered {
+        request: RequestId,
+        act: Act,
+        folder: String,
+        /// When the rule would end, in milliseconds since 1970.
+        #[ts(type = "number")]
+        until: i64,
+    },
+    /// Their answer to it.
+    Ruled { request: RequestId, given: bool },
     /// A turn of the agent is over: why, and what it cost.
     Turn {
         ending: Ending,
@@ -918,6 +931,21 @@ pub enum FromDevice {
         conversation: ConversationId,
         action: ActionId,
         running: String,
+    },
+    /// Yes to the folder the agent proposed in this request: the work of the conversation goes on there. A no is
+    /// `Decide` with `deny`. Only the author of the conversation.
+    WorkIn {
+        conversation: ConversationId,
+        action: ActionId,
+        request: RequestId,
+        folder: JobFolder,
+    },
+    /// The answer to a rule proposed in `Offered`. Only the author of the conversation.
+    AnswerOffer {
+        conversation: ConversationId,
+        action: ActionId,
+        request: RequestId,
+        given: bool,
     },
     /// Changes the mode of a conversation, from the next call of its agent. Only its author.
     SetMode {

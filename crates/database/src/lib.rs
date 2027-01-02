@@ -25,6 +25,7 @@ mod requests;
 mod review;
 mod roles;
 mod rotation;
+mod rules;
 mod runner;
 mod secret;
 mod secrets;

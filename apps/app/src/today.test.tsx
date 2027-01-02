@@ -4,6 +4,7 @@ import type { Listed, Listing, Work } from "@vera/client";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
+import type { Folders } from "./Folder";
 import { Today } from "./Today";
 
 const core = vi.hoisted(() => ({
@@ -22,6 +23,10 @@ vi.mock("@vera/client", () => ({
 	},
 	decide: async (conversation: string, request: string, decision: string) =>
 		core.sent?.({ conversation, request, decision }),
+	workIn: async (conversation: string, request: string, folder: unknown) =>
+		core.sent?.({ conversation, request, folder }),
+	answerOffer: async (conversation: string, request: string, given: boolean) =>
+		core.sent?.({ conversation, request, given }),
 	answer: async (conversation: string, request: string, replies: { chosen: string[] }[]) =>
 		core.sent?.({ conversation, request, chosen: replies[0]?.chosen[0] }),
 	dismissQuestion: async (conversation: string, request: string) => core.sent?.({ conversation, request }),
@@ -42,6 +47,9 @@ const random = (seed: number) => () => {
 	t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
 	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
+
+/** No computer here: nothing of folders is offered. */
+const NO_FOLDERS: Folders = { computers: [], jobs: [], here: { local: null } as unknown as Folders["here"] };
 
 test("what a press on Today sends is what was on the card under it", async () => {
 	let now = 0;
@@ -92,6 +100,7 @@ test("what a press on Today sends is what was on the card under it", async () =>
 						onOpen={() => {}}
 						onUnsent={() => {}}
 						onModels={() => {}}
+						folders={NO_FOLDERS}
 					/>,
 				);
 			});
@@ -266,6 +275,7 @@ test("a program that got in is said on Today, sent away with one act, or kept an
 					onOpen={() => {}}
 					onUnsent={() => {}}
 					onModels={() => {}}
+					folders={NO_FOLDERS}
 				/>,
 			),
 		);
@@ -303,6 +313,7 @@ test("the computers a program let in are asked about on Today", async () => {
 				onOpen={() => {}}
 				onUnsent={() => {}}
 				onModels={() => {}}
+				folders={NO_FOLDERS}
 				pending={[{ todo: { what: "decide", computer: "k1", name: "Server di casa" }, failed: null, running: false }]}
 			/>,
 		);

@@ -15,7 +15,7 @@ On macOS (Seatbelt) and Linux (bubblewrap) every process of a job runs behind a 
 | Vera's own server and services on this computer | Never, in any mode and with any yes |
 | A git project | The job works on a copy made from the last commit, and its commits come back on a branch. It can read the whole history of the repository, stashes and other branches too |
 
-By default an agent works in `~/Vera`. A folder of yours is opened to it only by your choice on that computer; in a folder that is not a git project, it works on the files themselves.
+By default an agent works in `~/Vera`. A folder of yours is opened to it only by your choice on that computer; in a folder that is not a git project, it works on the files themselves. An agent may propose one of the folders you share, by name, with a card: it moves there only on your yes. A page it reads could make it propose one of your shared folders, which you then see and refuse or allow; it cannot make up a card for a folder you did not share or name.
 
 Windows is not supported yet as a computer for agents: it has no wall. On a Linux system that cannot make the wall, every command and every write is asked, and so is each path outside the folder and each web address, and the app says why.
 
@@ -34,6 +34,12 @@ A conversation has one of three modes. Your default is chosen in settings.
 **Publishing** is always asked, in every mode: the card shows the title and text, the address your git sends to, the branch, the repository the pull request is opened on and, folded, the messages of the commits that go, and only that goes out, with your own git and no hook. `gh`, where it is installed, is told the repository and does not choose one. Your git may use a credential it keeps, and the system may ask you for it.
 
 Auto and Yolo lower the risk and guarantee nothing: a send hidden deep in a project's own scripts can pass. Use Yolo on your own projects, not on code from strangers. The rules and what was measured are in [the permissions notes](../crates/runner/src/permission/README.md).
+
+After three yeses to the same act, Vera proposes a rule that lets it pass without asking, for one agent in one folder of one computer, for 30 days. Only your yes to the proposal makes it, and Settings, Permissions, takes it back. There are no rules where others write.
+
+A rule never silences what leaves. Nothing is proposed for what pays, writes to others or publishes, whether the command says so, a script it runs does, or the model that looks does; and a command a rule covers is still shown to that model with Yolo's one question, whether something leaves. A yes, a doubt or no model to ask means you are asked. That look takes about a second and costs about $0.00003 (measured for Yolo; with a scripted model, which answers at once, it added 3 ms).
+
+A rule covers the very same command, or changes to one file. There is none for a command with a pattern, `cd`, an install, an expansion or a name outside the folder, nor a file rule that would remove or move a file, or for files that run by themselves later (hidden files and folders, hooks, CI, `Makefile`, `package.json` and the like). A command that has a rule is asked again when any code of the folder changed since your last yes. Code is told by the ending of its name or by being executable: what is installed (`node_modules`, `target` and the like), data and what is outside the folder are not looked at, so a test that reads data, or a script that takes commands from a file, runs with what is there. Only the scripts the command names or a known runner finds are read for what leaves; what those call is left to the model's question. In a folder with more than 5,000 files of code, or 32 MB of them, commands have no rules.
 
 An agent that reads a page with hidden orders could send out whatever the job can read, because the internet is open. The wall itself does not let it read your model keys or your other folders. A service on this computer or your network could: Auto and Ask ask before reaching one, Yolo does not. Vera's own server and services on the computer are closed to jobs in every mode, on macOS and Linux. That does not hold for a server reached through another program that forwards to it, or a service the install did not declare.
 
