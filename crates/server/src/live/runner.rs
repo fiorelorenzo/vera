@@ -8,7 +8,7 @@ use crate::accounts::Client;
 use crate::{
     App,
     computers::bounded,
-    models::{Listed, Models},
+    models::{Models, Plan, Wanted},
 };
 use axum::{
     extract::{
@@ -26,14 +26,17 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{broadcast, mpsc},
+    sync::broadcast,
     time::{self, Instant, MissedTickBehavior},
 };
 use uuid::Uuid;
-use vera_database::{Database, Error, Looked, Note, ProviderAccount, Runner, Taken, TokenId};
+use vera_database::{
+    Database, Error, Looked, Note, Opens, ProviderAccount, Runner, Taken, TokenId,
+};
 use vera_protocol::{
-    ActionId, ConversationId, Notice, Refusal, Update, VERSION,
-    runner::{self, FromRunner, Hold, ToRunner},
+    ActionId, AgentId, ConversationId, Ending, ModelChoice, ModelPick, Notice, Refusal, Update,
+    VERSION, What,
+    runner::{self, FromRunner, Hold, Report, ToRunner},
 };
 
 /// The longest thing a runner may send.
@@ -127,7 +130,6 @@ struct Link {
     models: Option<Arc<Models>>,
     /// What each conversation the computer holds was given to run on.
     jobs: HashMap<ConversationId, Job>,
-    listed: Listed,
     /// Whether the computer has something to do for a conversation, as it last said under a lease.
     said: HashMap<ConversationId, (i64, bool)>,
     /// The runner this server wants its computers to have.
@@ -139,6 +141,10 @@ struct Link {
 /// What one look at the jobs reads once, however many they are.
 struct Look {
     accounts: Vec<ProviderAccount>,
+    /// The person's own choice of models, under no agent, and those of the agents that have one.
+    choices: Vec<(Option<AgentId>, ModelChoice)>,
+    /// Their chains may go on with what is paid by use when their plans cannot.
+    paid_goes_on: bool,
     looked: HashMap<ConversationId, Looked>,
     /// The tokens of jobs that are still good.
     tokens: HashSet<TokenId>,
@@ -151,6 +157,9 @@ struct Job {
     given: runner::Models,
     /// The token's id, and when it ends if it is not kept going.
     token: Option<(TokenId, Instant)>,
+    opens: Opens,
+    /// What the conversation's own turns had first.
+    first: Option<ModelPick>,
     /// What the conversation was last told, and after which turn.
     told: Option<(i64, Notice)>,
 }
@@ -170,7 +179,10 @@ async fn serve(
         // No room in this process: the runner tries again.
         return;
     };
-    let (came, mut lists) = mpsc::channel(1);
+    // Without accounts nothing listens, and the channel stays closed.
+    let mut lists = models
+        .as_ref()
+        .map_or_else(|| broadcast::channel(1).1, |m| m.lists.listen());
     let mut link = Link {
         socket,
         db,
@@ -180,7 +192,6 @@ async fn serve(
         sent: HashSet::new(),
         models,
         jobs: HashMap::new(),
-        listed: Listed::new(came),
         said: HashMap::new(),
         update,
         seen_at,
@@ -233,7 +244,7 @@ impl Link {
     async fn run(
         &mut self,
         mut notes: broadcast::Receiver<Note>,
-        lists: &mut mpsc::Receiver<()>,
+        lists: &mut broadcast::Receiver<()>,
     ) -> Result<std::convert::Infallible, End> {
         let first = time::timeout(HELLO_WITHIN, self.next()).await;
         let missing = match first.map_err(|_| End::Left)??.map(|(said, _)| said) {
@@ -296,10 +307,17 @@ impl Link {
                     self.still_mine().await?;
                 }
                 _ = jobs.tick(), if self.models.is_some() => {
-                    self.listed.again();
+                    if let Some(models) = &self.models {
+                        models.lists.again();
+                    }
                     self.keep_jobs().await?;
                 }
-                Some(()) = lists.recv() => self.keep_jobs().await?,
+                // One behind has missed that lists came, which one look takes all in.
+                came = lists.recv(), if self.models.is_some() => {
+                    if !matches!(came, Err(broadcast::error::RecvError::Closed)) {
+                        self.keep_jobs().await?;
+                    }
+                }
             }
         }
     }
@@ -344,6 +362,7 @@ impl Link {
                 computer,
                 conversation,
             } if computer == mine => self.permit(Some(conversation)).await,
+            Note::Models { account } if account == self.runner.account => self.keep_jobs().await,
             Note::Folder {
                 computer,
                 conversation,
@@ -358,7 +377,6 @@ impl Link {
                 }
                 Ok(())
             }
-            Note::Judge { account } if account == self.runner.account => self.permit(None).await,
             _ => Ok(()),
         }
     }
@@ -433,26 +451,23 @@ impl Link {
         let (person, computer) = (self.runner.account, self.runner.computer);
         let look = Look {
             accounts: turn!(self, self.db.provider_accounts(person))?,
+            choices: turn!(self, self.db.model_choices(person))?,
+            paid_goes_on: turn!(self, self.db.paid_goes_on(person))?,
             looked: turn!(self, self.db.looked(self.runner))?,
             tokens: turn!(self, self.db.job_tokens(person, computer))?,
         };
         let mut keep = Vec::new();
-        let mut named = Vec::new();
         // Only what is known to have nothing to do, or no account to do it with, loses its tokens: until the computer
         // says, those of an earlier connection run out by themselves.
         let mut back = Vec::new();
         let mut given = Vec::with_capacity(holds.len());
         for hold in holds {
-            given.push(
-                self.job(models, &look, hold, &mut keep, &mut named, &mut back)
-                    .await?,
-            );
+            given.push(self.job(models, &look, hold, &mut keep, &mut back).await?);
         }
         if !keep.is_empty() {
             turn!(
                 self,
-                self.db
-                    .keep_job_tokens(person, &keep, &named, models.job_lasts)
+                self.db.keep_job_tokens(person, &keep, models.job_lasts)
             )?;
         }
         let all: Vec<ConversationId> = self.jobs.keys().copied().collect();
@@ -463,7 +478,9 @@ impl Link {
     /// Whether there is something to do for a conversation: asked and not done, or as the computer says. Nothing when
     /// it has not said.
     fn activity(&self, look: &Look, conversation: &ConversationId, lease: i64) -> Option<bool> {
-        if look.looked.get(conversation).is_some_and(|l| l.ordered) {
+        let asked = look.looked.get(conversation);
+        // One that waits for its plan is looked at until it goes on.
+        if asked.is_some_and(|l| l.ordered || l.waits.is_some()) {
             return Some(true);
         }
         self.said
@@ -477,8 +494,7 @@ impl Link {
         models: &Arc<Models>,
         look: &Look,
         hold: &Hold,
-        keep: &mut Vec<TokenId>,
-        named: &mut Vec<String>,
+        keep: &mut Vec<(TokenId, Opens)>,
         back: &mut Vec<ConversationId>,
     ) -> Result<runner::Models, End> {
         let (person, computer, conversation) =
@@ -493,9 +509,11 @@ impl Link {
             given: runner::Models {
                 token: None,
                 providers: Vec::new(),
-                model: None,
+                chains: runner::Chains::default(),
             },
             token: None,
+            opens: Opens::default(),
+            first: None,
             told: before.as_ref().and_then(|job| job.told.clone()),
         };
         // Nothing to do, no token; and what it had, unrenewed, while the computer has not said.
@@ -510,53 +528,74 @@ impl Link {
             self.jobs.insert(conversation, job);
             return Ok(given);
         };
-        let mut plan = models.plan(
-            &self.db,
-            person,
-            &look.accounts,
-            looked.model.as_deref(),
-            &self.listed,
-        );
+        let of = |agent| {
+            look.choices
+                .iter()
+                .find(|(whose, _)| *whose == agent)
+                .map(|(_, choice)| choice)
+        };
+        let default = ModelChoice::default();
+        let choice = of(Some(looked.agent))
+            .or_else(|| of(None))
+            .unwrap_or(&default);
+        let wanted = Wanted {
+            choice,
+            paid_goes_on: look.paid_goes_on || looked.paid,
+            chat: looked.chat,
+            before: before.as_ref().and_then(|job| job.first.as_ref()),
+        };
+        let mut plan = models.plan(&self.db, person, &look.accounts, &wanted);
         // A team's words spend nobody's own plan until they have said yes.
         if let Some(space) = looked.asks
             && !plan.providers.is_empty()
         {
-            plan.providers.clear();
-            plan.model = None;
-            plan.pending = false;
-            plan.unlisted = false;
-            plan.notice = Some(Notice::AskPlan { space });
+            plan = Plan {
+                notice: Some(Notice::AskPlan { space }),
+                ..Plan::default()
+            };
         }
         // Still good, or gone for whatever reason.
         let alive = before.as_ref().and_then(|job| {
             let (id, until) = job.token.filter(|(id, _)| look.tokens.contains(id))?;
             Some((job.given.token.clone()?, id, until))
         });
+        // The plan restarts, or another model can answer: by a choice of the person, or a new account.
+        // The account it waits on is free again at its stated hour alone: only at the job's own, which is no sooner.
+        if let Some(due) = looked.waits
+            && !plan.pending
+            && (due || plan.free.iter().any(|id| Some(*id) != looked.limit_of))
+        {
+            turn!(self, self.db.resume(person, conversation))?;
+        }
         if plan.pending || plan.unlisted {
             // What it had holds until the list comes: no new token, and none taken away.
-            if let (Some((token, id, until)), Some(before)) = (alive, before) {
-                job.given = before.given;
+            if let (Some((token, id, until)), Some(mut before)) = (alive, before) {
+                // Except what money is no longer to be spent on.
+                let spared = &plan.spared;
+                before.opens.accounts.retain(|a| !spared.contains(a));
+                keep.push((id, before.opens.clone()));
+                job = Job {
+                    told: job.told,
+                    ..before
+                };
                 job.given.token = Some(token);
                 job.token = Some((id, until));
-                keep.push(id);
-                if named.is_empty() {
-                    named.clone_from(&job.given.providers);
-                }
             }
         } else {
+            let opens = Opens {
+                accounts: plan.accounts.clone(),
+                own: plan.own.clone(),
+            };
             let now = Instant::now();
             let lasts = models.job_lasts;
             if !plan.providers.is_empty() {
                 let given = match alive {
                     Some((token, id, until)) => {
-                        // Half its time gone, or other providers to name.
+                        // Half its time gone, or other accounts to name.
                         let stale = until < now + lasts / 2
-                            || before
-                                .as_ref()
-                                .is_some_and(|job| job.given.providers != plan.providers);
+                            || before.as_ref().is_some_and(|job| job.opens != opens);
                         if stale {
-                            keep.push(id);
-                            named.clone_from(&plan.providers);
+                            keep.push((id, opens.clone()));
                         }
                         Some((token, (id, if stale { now + lasts } else { until })))
                     }
@@ -567,7 +606,7 @@ impl Link {
                             computer,
                             conversation,
                             hold.lease,
-                            &plan.providers,
+                            &opens,
                             lasts
                         )
                     )?
@@ -581,7 +620,7 @@ impl Link {
                     // The right went since this look read it: words wait, and the next look says why.
                     None => {
                         plan.providers.clear();
-                        plan.model = None;
+                        plan.chains = runner::Chains::default();
                     }
                 }
             }
@@ -589,7 +628,9 @@ impl Link {
                 back.push(conversation);
             }
             job.given.providers = plan.providers;
-            job.given.model = plan.model;
+            job.given.chains = plan.chains;
+            job.opens = opens;
+            job.first = plan.first;
         }
         if let Some(notice) = plan.notice {
             let telling = Some((looked.turned, notice));
@@ -606,6 +647,27 @@ impl Link {
         let given = job.given.clone();
         self.jobs.insert(conversation, job);
         Ok(given)
+    }
+
+    /// A report as the conversation keeps it: a computer says which model passed to which as omp names them.
+    async fn worded(&mut self, report: Report) -> Result<Report, End> {
+        let (
+            Report::Add {
+                what:
+                    What::Notice {
+                        notice: Notice::FellBack { from, to, why, .. },
+                    },
+            },
+            Some(models),
+        ) = (&report, &self.models)
+        else {
+            return Ok(report);
+        };
+        let accounts = turn!(self, self.db.provider_accounts(self.runner.account))?;
+        let notice = models.fell_back(&accounts, from, to, *why);
+        Ok(Report::Add {
+            what: What::Notice { notice },
+        })
     }
 
     /// Tells the computer the folders its person took back that it still shares.
@@ -676,11 +738,34 @@ impl Link {
                 seq,
                 report,
             } => {
+                let report = self.worded(report).await?;
                 let taken = turn!(
                     self,
                     self.db
                         .report(self.runner, conversation, lease, seq, &report)
                 )?;
+                if let (
+                    Taken::Yes,
+                    Report::Add {
+                        what:
+                            What::Turn {
+                                ending: Ending::Done,
+                                model: Some(model),
+                                ..
+                            },
+                    },
+                    Some(models),
+                ) = (&taken, &report, &self.models)
+                {
+                    // The first choice answering again is said once.
+                    let accounts = turn!(self, self.db.provider_accounts(self.runner.account))?;
+                    if let Some(said) = models.said(&accounts, model) {
+                        turn!(
+                            self,
+                            self.db.back_once(self.runner.account, conversation, &said)
+                        )?;
+                    }
+                }
                 if let Taken::Skipped(why) = &taken {
                     tracing::warn!(
                         "a report of a computer about {} was passed over: {why}",

@@ -7,7 +7,6 @@ import type { ComputerId } from "./generated/ComputerId";
 import type { DeviceSession } from "./generated/DeviceSession";
 import type { JoinAsking } from "./generated/JoinAsking";
 import type { Owner } from "./generated/Owner";
-import type { PermissionSettings } from "./generated/PermissionSettings";
 import type { Permissions } from "./generated/Permissions";
 import type { SessionId } from "./generated/SessionId";
 import type { Standing } from "./generated/Standing";
@@ -24,7 +23,6 @@ export type { DeviceSession } from "./generated/DeviceSession";
 export type { Failure } from "./generated/Failure";
 export type { JoinAsking } from "./generated/JoinAsking";
 export type { Owner } from "./generated/Owner";
-export type { PermissionSettings } from "./generated/PermissionSettings";
 export type { Permissions } from "./generated/Permissions";
 export type { SessionId } from "./generated/SessionId";
 export type { Standing } from "./generated/Standing";
@@ -55,8 +53,8 @@ export const account = () => invoke<Account>("account");
 export const stopWayBack = () => invoke<void>("stop_way_back");
 /** This device first, then the others. */
 export const devices = () => invoke<DeviceSession[]>("devices");
-/** What new conversations take, and the models that can decide in auto. */
-export const permissions = () => invoke<PermissionSettings>("permissions");
+/** What new conversations take. */
+export const permissions = () => invoke<Permissions>("permissions");
 export const setPermissions = (defaults: Permissions) => invoke<void>("set_permissions", { defaults });
 /** What was asked about devices and computers and is not done yet, now and after every change. */
 export const watchStanding = (on: (standing: Standing) => void, failed: Failed): Stop =>

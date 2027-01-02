@@ -209,7 +209,7 @@ fn fault(notice: &Notice) -> bool {
         notice,
         Notice::NoAccount
             | Notice::AskPlan { .. }
-            | Notice::Account { other: false, .. }
+            | Notice::Account { .. }
             | Notice::GaveUp { .. }
             | Notice::NotResumed { .. }
             | Notice::NotDelivered { .. }

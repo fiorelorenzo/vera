@@ -15,16 +15,18 @@ use tokio_tungstenite::{
     connect_async,
     tungstenite::{Message, client::IntoClientRequest, http::header::AUTHORIZATION},
 };
-use vera_database::Thing;
 use vera_protocol::{
-    Character, Colour, ComputerId, ConversationId, DeviceKind, Fault, Figure, Look, MessageId,
-    Notice, Reach, Role, SpaceId, SpaceKind, VERSION, What,
-    runner::{FromRunner, Models, ToRunner},
+    Character, Colour, ComputerId, ConversationId, DeviceKind, Ending, Fault, Figure, Look,
+    MessageId, Notice, Reach, Role, SpaceId, SpaceKind, VERSION, What,
+    runner::{FromRunner, Hold, Models, Report, ToRunner},
 };
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
 type Given = Arc<Mutex<HashMap<ConversationId, Models>>>;
+
+/// The lease of each conversation the computer holds, and the number of its last report.
+type Held = Arc<Mutex<HashMap<ConversationId, (i64, i64)>>>;
 
 pub(crate) struct Computer {
     /// What it says of its conversations.
@@ -32,6 +34,7 @@ pub(crate) struct Computer {
     id: ComputerId,
     /// What each conversation was last given.
     given: Given,
+    held: Held,
     line: JoinHandle<()>,
 }
 
@@ -58,6 +61,8 @@ impl Computer {
         socket.send(Message::text(hello)).await.unwrap();
         let given = Given::default();
         let heard = given.clone();
+        let held = Held::default();
+        let holds_now = held.clone();
         let (says, mut said) = mpsc::unbounded_channel::<FromRunner>();
         let line = tokio::spawn(async move {
             let mut pings = time::interval(Duration::from_secs(2));
@@ -77,17 +82,15 @@ impl Computer {
                 let Message::Text(text) = frame.unwrap().unwrap() else {
                     continue;
                 };
+                let take = |h: Hold| {
+                    let mut holds = holds_now.lock().unwrap();
+                    holds.entry(h.conversation).or_insert((h.lease, h.reported));
+                    h.models.map(|m| (h.conversation, m))
+                };
                 let now: Vec<(ConversationId, Models)> = match serde_json::from_str(&text).unwrap()
                 {
-                    ToRunner::Welcome { holds, .. } => holds
-                        .into_iter()
-                        .filter_map(|h| Some((h.conversation, h.models?)))
-                        .collect(),
-                    ToRunner::Give { hold } => hold
-                        .models
-                        .map(|m| (hold.conversation, m))
-                        .into_iter()
-                        .collect(),
+                    ToRunner::Welcome { holds, .. } => holds.into_iter().filter_map(take).collect(),
+                    ToRunner::Give { hold } => take(hold).into_iter().collect(),
                     ToRunner::Models {
                         conversation,
                         models,
@@ -102,6 +105,7 @@ impl Computer {
             says,
             id,
             given,
+            held,
             line,
         }
     }
@@ -115,18 +119,52 @@ impl Computer {
         self.says.send(said).unwrap();
     }
 
+    /// Says that the turn under way failed.
+    pub(crate) fn failed(&self, conversation: ConversationId) {
+        let (lease, seq) = {
+            let mut held = self.held.lock().unwrap();
+            let (lease, last) = held.get_mut(&conversation).expect("not held");
+            *last += 1;
+            (*lease, *last)
+        };
+        let what = What::Turn {
+            ending: Ending::Failed,
+            error: None,
+            model: None,
+            usage: Default::default(),
+            paid: None,
+        };
+        let said = FromRunner::Report {
+            conversation,
+            lease,
+            seq,
+            report: Report::Add { what },
+        };
+        self.says.send(said).unwrap();
+    }
+
+    /// What the conversation was last given to run on.
+    pub(crate) fn models(&self, conversation: ConversationId) -> Models {
+        let given = self.given.lock().unwrap();
+        given.get(&conversation).expect("nothing was given").clone()
+    }
+
     pub(crate) fn token(&self, conversation: ConversationId) -> Option<String> {
         self.given.lock().unwrap().get(&conversation)?.token.clone()
     }
 
     /// Lets the server take a few looks.
-    async fn listen(&self, during: Duration) {
+    pub(crate) async fn listen(&self, during: Duration) {
         time::sleep(during).await;
         assert!(!self.line.is_finished(), "the line was closed");
     }
 
     /// Waits for a token of the conversation other than `before`.
-    async fn new_token(&self, conversation: ConversationId, before: Option<&str>) -> String {
+    pub(crate) async fn new_token(
+        &self,
+        conversation: ConversationId,
+        before: Option<&str>,
+    ) -> String {
         let end = Instant::now() + PATIENCE;
         loop {
             if let Some(token) = self.token(conversation)
@@ -140,7 +178,7 @@ impl Computer {
     }
 }
 
-async fn sql(world: &World, query: String) {
+pub(crate) async fn sql(world: &World, query: String) {
     sqlx::raw_sql(sqlx::AssertSqlSafe(query))
         .execute(&mut world.t.place.connect().await.unwrap())
         .await
@@ -148,9 +186,7 @@ async fn sql(world: &World, query: String) {
 }
 
 async fn good(world: &World, token: &str) -> bool {
-    let provider = Thing::Provider("anthropic".into());
-    let grant = world.t.db.token_grant(token, &provider).await.unwrap();
-    grant.is_some()
+    world.t.db.model_reach(token).await.unwrap().is_some()
 }
 
 async fn agent(world: &World, person: &Person, space: Option<SpaceId>) -> vera_protocol::AgentId {
@@ -192,7 +228,7 @@ pub(crate) async fn asked(
     conversation
 }
 
-async fn own(world: &World, person: &Person) -> SpaceId {
+pub(crate) async fn own(world: &World, person: &Person) -> SpaceId {
     let spaces = world.t.db.spaces(person.account).await.unwrap();
     spaces
         .iter()
@@ -308,7 +344,10 @@ async fn whatever_takes_a_token_the_computer_gets_another_or_the_conversation_sa
     let ended = Notice::Account {
         provider: "anthropic".into(),
         fault: Fault::Ended,
-        other: false,
+        paid_off: false,
+        name: "Anthropic (Claude Pro/Max)".into(),
+        account: None,
+        by_use: false,
     };
     told(&world, &sara, &computer, conversation, ended).await;
     // What the computer is told follows what the conversation says.
@@ -448,13 +487,18 @@ async fn a_list_that_fails_after_a_reconnection_gives_no_token_and_takes_none_aw
     let token = computer.new_token(conversation, None).await;
     drop(computer);
 
-    // The account service is gone, so a new connection cannot learn which models there are.
+    // The account service is gone, so a server started anew cannot learn which models there are.
     world.service.stop();
+    world.server = world.service.server(&world.t);
     let computer = Computer::connect(&world, id, &secret).await;
+    // A server started anew has not heard what the provider is called.
     let unlisted = Notice::Account {
         provider: "anthropic".into(),
         fault: Fault::Unreachable,
-        other: false,
+        paid_off: false,
+        name: "anthropic".into(),
+        account: None,
+        by_use: false,
     };
     told(&world, &sara, &computer, conversation, unlisted).await;
     computer.listen(Duration::from_millis(1500)).await;

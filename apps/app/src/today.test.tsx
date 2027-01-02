@@ -28,6 +28,8 @@ vi.mock("@vera/client", () => ({
 	dismiss: async () => {},
 	openStep: async () => null,
 	stopRunning: async () => {},
+	goOnPaid: async () => {},
+	stopWaiting: async () => {},
 	upkeep: async () => ({ copy_failed: false, disk_low: false }),
 	signOutDevice: async (device: string, name: string) => core.sent?.({ device, name }),
 }));

@@ -218,9 +218,6 @@ enum Does {
         mark: Option<String>,
         #[arg(long)]
         mode: Option<ModeArg>,
-        /// The model that decides in auto, `provider/model`, or `default`.
-        #[arg(long)]
-        model: Option<String>,
     },
 }
 
@@ -331,9 +328,7 @@ async fn run(does: Does, out: &Out) -> Result<u8, Stop> {
             );
             Ok(DONE)
         }
-        Does::Settings { mark, mode, model } => {
-            settings(&home, out, mark, mode.map(Mode::from), model).await
-        }
+        Does::Settings { mark, mode } => settings(&home, out, mark, mode.map(Mode::from)).await,
     }
 }
 
@@ -1313,7 +1308,6 @@ async fn settings(
     out: &Out,
     mark: Option<String>,
     mode: Option<Mode>,
-    model: Option<String>,
 ) -> Result<u8, Stop> {
     if let Some(mark) = mark {
         let mut settings = home.settings()?;
@@ -1327,17 +1321,9 @@ async fn settings(
         return Err(not_in(access));
     }
     let mut permissions = gate.permissions().await?;
-    if mode.is_some() || model.is_some() {
-        let was = &permissions.defaults;
-        let defaults = Permissions {
-            mode: mode.unwrap_or(was.mode),
-            model: match model {
-                Some(model) => Some(model).filter(|model| model != "default"),
-                None => was.model.clone(),
-            },
-        };
-        gate.set_permissions(&defaults).await?;
-        permissions.defaults = defaults;
+    if let Some(mode) = mode {
+        permissions = Permissions { mode };
+        gate.set_permissions(&permissions).await?;
     }
     let kept = home.settings()?;
     let account = gate.account().await?;
@@ -1346,19 +1332,15 @@ async fn settings(
         "account": account.email,
         "name": kept.name,
         "mark": kept.mark,
-        "mode": permissions.defaults.mode,
-        "model": permissions.defaults.model,
-        "models": permissions.models,
+        "mode": permissions.mode,
     });
     let text = format!(
-        "server: {}\naccount: {}\nname: {}\nmark: {}\nmode: {:?}\nmodel: {}\nmodels: {}",
+        "server: {}\naccount: {}\nname: {}\nmark: {}\nmode: {:?}",
         kept.server.unwrap_or_default(),
         account.email,
         kept.name,
         kept.mark,
-        permissions.defaults.mode,
-        permissions.defaults.model.as_deref().unwrap_or("default"),
-        permissions.models.join(", "),
+        permissions.mode,
     );
     out.say(&json, text);
     Ok(DONE)

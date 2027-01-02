@@ -59,13 +59,13 @@ pub enum Note {
         computer: ComputerId,
         conversation: ConversationId,
     },
+    /// Which models do each kind of work changed for this person.
+    Models { account: AccountId },
     /// The folder chosen for a conversation the computer has changed.
     Folder {
         computer: ComputerId,
         conversation: ConversationId,
     },
-    /// The model this person wants to decide in auto changed.
-    Judge { account: AccountId },
     /// A person asked something of the computer that has the conversation. A nil id: none has it.
     Command {
         computer: ComputerId,
@@ -140,7 +140,7 @@ impl Note {
                 computer: ComputerId(id()?),
                 conversation: ConversationId(id()?),
             },
-            "judge" => Self::Judge {
+            "models" => Self::Models {
                 account: AccountId(id()?),
             },
             "command" => Self::Command {

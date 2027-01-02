@@ -1,4 +1,4 @@
-import type { Decision, Detail, HelperNow, Reply, RequestId, Running, SpaceId } from "@vera/client";
+import type { Decision, Detail, HelperNow, Notice, Reply, RequestId, Running, SpaceId } from "@vera/client";
 import type { Look } from "@vera/ui";
 import { createContext, useContext } from "react";
 
@@ -10,6 +10,10 @@ export type Actions = {
 	/** `null` without a line to the server. */
 	openStep(step: string): Promise<Detail | null>;
 	stopRunning(running: string): Promise<void>;
+	/** A job that waits for its plan goes on with what is paid by use: this one, or from now on every one. */
+	goOnPaid(always: boolean): Promise<void>;
+	/** Takes back the waiting: the job does not start again by itself. */
+	stopWaiting(): Promise<void>;
 };
 
 /** What changes while the work goes on. Only what draws it listens, so that a long conversation is not drawn again. */
@@ -29,6 +33,10 @@ export type Live = {
 	yours: boolean;
 	/** Goes where the person's model accounts are; with a team, to their yes for it. */
 	openModels(team?: SpaceId): void;
+	/** The line of an account the work still stands at: only its card offers what to do. */
+	stopped: Notice | undefined;
+	/** When the plan it waits for restarts. */
+	resumesAt: number | null;
 	helpers: readonly HelperNow[];
 	/** The first line of what each helper was asked, by its name. */
 	tasks: ReadonlyMap<string, string>;

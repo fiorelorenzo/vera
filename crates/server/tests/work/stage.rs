@@ -414,10 +414,7 @@ impl Line {
 /// tried with the engine.
 pub async fn with_agent(t: &Fresh, name: &str) -> (AccountId, String, AgentId) {
     let (account, token) = kit::person(t, name).await;
-    let ask = Permissions {
-        mode: Mode::Ask,
-        model: None,
-    };
+    let ask = Permissions { mode: Mode::Ask };
     t.db.set_permission_defaults(account, &ask).await.unwrap();
     let look = Look {
         colour: Colour::Coral,

@@ -132,11 +132,20 @@ export class StandIn {
 		refusedBearers: [] as string[],
 		/** The plan's limit is reached: model calls get 429. */
 		limited: false,
+		/**
+		 * Model calls of an account, by its name, fail with this status: with `mid`, only those that carry what a tool
+		 * answered, which is in the middle of a turn whatever else asks the account meanwhile, as for a title.
+		 */
+		failing: {} as Record<string, { status: 401 | 404 | 429 | 503; mid?: boolean; retryAfter?: number }>,
+		/** How long the list of an account's models, by its name, takes to come. */
+		slowLists: {} as Record<string, number>,
 		/** Model answers send far more than a reader that stopped reading holds, and then stay open. */
 		flood: false,
 	};
 	/** Model calls received, and renewals granted. */
 	calls: Call[] = [];
+	/** Model calls that arrived, counted before the model thinks. */
+	asked = 0;
 	renewals: string[] = [];
 	/** Renewals whose caller hung up before the answer: the old token spent, the new one received by nobody. */
 	renewalsLost = 0;
@@ -453,6 +462,7 @@ export class StandIn {
 				const message = this.settings.quoteBearer ? `wrong key: ${bearer}` : "wrong key";
 				return json({ error: { message } }, 401);
 			}
+			this.asked++;
 			if (this.settings.thinkMs) await Bun.sleep(this.settings.thinkMs);
 			if (body.stream)
 				return this.#model(host, path, model, bearer, request.signal, raw, request.headers.get("x-probe") ?? "");
@@ -463,6 +473,7 @@ export class StandIn {
 				const message = this.settings.quoteBearer ? `wrong key: ${bearer}` : "wrong key";
 				return json({ error: { message } }, 401);
 			}
+			await Bun.sleep(this.settings.slowLists[accountOf(bearer)] ?? 0);
 			return json({ object: "list", data: checkedModels.map((id) => ({ id, object: "model" })) });
 		}
 		// Who a token belongs to, and everything a sign-in asks on the side.
@@ -479,8 +490,8 @@ export class StandIn {
 		if (body.browse) return { back: await this.browse(body.browse.url, body.browse.account) };
 		if (body.approve) this.approve(body.approve.shown, body.approve.account);
 		if (body.settings) Object.assign(this.settings, body.settings);
-		const { calls, renewals, renewalsLost, abandoned, issued, facts } = this;
-		return { calls, renewals, renewalsLost, abandoned, issued: [...issued], facts };
+		const { calls, asked, renewals, renewalsLost, abandoned, issued, facts } = this;
+		return { calls, asked, renewals, renewalsLost, abandoned, issued: [...issued], facts };
 	}
 
 	#run(id: string) {
@@ -542,11 +553,60 @@ export class StandIn {
 				{ error: { type: "invalid_request_error", message: `rejected ${bearer}` } },
 				{ status: 400 },
 			);
+		const failing = this.settings.failing[account];
+		if (failing && (!failing.mid || body.includes('"tool_result"'))) {
+			const type = { 401: "authentication_error", 404: "not_found_error", 429: "rate_limit_error", 503: "api_error" };
+			const message = {
+				401: "token revoked",
+				404: "model: not found",
+				429: "usage limit reached",
+				503: "overloaded",
+			};
+			return Response.json(
+				{ error: { type: type[failing.status], message: message[failing.status] } },
+				{
+					status: failing.status,
+					// A negative wait is a provider that states none.
+					...(failing.status === 429 &&
+						(failing.retryAfter ?? 0) >= 0 && { headers: { "retry-after": `${failing.retryAfter ?? 120}` } }),
+				},
+			);
+		}
 		const words = `hello from ${account}`;
 		const sse = (event: string | undefined, data: unknown) =>
 			`${event ? `event: ${event}\n` : ""}data: ${JSON.stringify(data)}\n\n`;
 		let chunks: string[];
 		let drip: string;
+		// Words that ask to read a file make Claude read it first, with the tool as the request names it.
+		const asked = api === "messages" ? /@@read ([^\s"\\]+)/.exec(body)?.[1] : undefined;
+		// Only what omp itself sent reaches here, and only a request that names the words is parsed.
+		const sent: { tools?: { name: string }[] } = asked && !body.includes('"tool_result"') ? JSON.parse(body) : {};
+		const read = sent.tools?.find((t) => /read$/i.test(t.name))?.name;
+		if (read) {
+			const usage = { input_tokens: 1, output_tokens: 1 };
+			return new Response(
+				[
+					sse("message_start", {
+						type: "message_start",
+						message: { id: "msg", type: "message", role: "assistant", model: "standin", content: [], usage },
+					}),
+					sse("content_block_start", {
+						type: "content_block_start",
+						index: 0,
+						content_block: { type: "tool_use", id: `toolu_${this.calls.length}`, name: read, input: {} },
+					}),
+					sse("content_block_delta", {
+						type: "content_block_delta",
+						index: 0,
+						delta: { type: "input_json_delta", partial_json: JSON.stringify({ path: asked }) },
+					}),
+					sse("content_block_stop", { type: "content_block_stop", index: 0 }),
+					sse("message_delta", { type: "message_delta", delta: { stop_reason: "tool_use" }, usage }),
+					sse("message_stop", { type: "message_stop" }),
+				].join(""),
+				{ headers: { "content-type": "text/event-stream" } },
+			);
+		}
 		if (path.endsWith("/codex/responses")) {
 			// ChatGPT's own form, which omp speaks for a ChatGPT sign-in.
 			const item = {

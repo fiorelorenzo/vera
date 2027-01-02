@@ -497,6 +497,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 					<main className={look.stage}>
 						{heads}
 						<Settings
+							agents={team.agents}
 							page={settings.page}
 							team={settings.team}
 							onPage={openPage}

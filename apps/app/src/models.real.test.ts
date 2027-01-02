@@ -128,7 +128,12 @@ async function walker(app: string, lang: Lang, width: number) {
 		const button = await page.waitForFunction(
 			(words) =>
 				[...document.querySelectorAll<HTMLButtonElement>("main button, dialog[open] button")].find(
-					(b) => b.textContent?.includes(words) && b.offsetParent !== null && !b.disabled,
+					// The chains of the choice name models of the same providers: they are not what is meant.
+					(b) =>
+						b.textContent?.includes(words) &&
+						b.offsetParent !== null &&
+						!b.disabled &&
+						!b.closest("[aria-labelledby=choices]"),
 				),
 			{},
 			words,
@@ -178,10 +183,13 @@ async function walker(app: string, lang: Lang, width: number) {
 		await field?.type(words);
 		await press(page, say.confirm);
 	};
+	/** Closes the card of a sign-in that ended: the settings have a cross of their own, above it. */
+	const closed = async () =>
+		(await page.waitForSelector(`main button[aria-describedby][aria-label="${say.close}"]`))?.click();
 	const connected = async (state: string) => {
 		await status("connected");
 		await accessible(state);
-		await pressed(say.close);
+		await closed();
 		await page.waitForFunction(() => !document.querySelector("[data-status]"));
 	};
 	/** The browser comes back to this device. */
@@ -212,6 +220,7 @@ async function walker(app: string, lang: Lang, width: number) {
 		approve,
 		typed,
 		connected,
+		closed,
 		comesBack,
 		provider,
 		restart,
@@ -313,7 +322,7 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await w.status("failed");
 		await has(page, say.refused);
 		await w.accessible("refused");
-		await w.pressed(say.close);
+		await w.closed();
 
 		// Steps one by one: a question that takes no answer, then a code.
 		await w.holding("Copilot");
@@ -342,7 +351,7 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await w.provider("Kimi Code (China)");
 		await w.status("failed");
 		await w.accessible("code-expired");
-		await w.pressed(say.close);
+		await w.closed();
 		await standIn({ settings: { deviceSeconds: 600 } });
 
 		// Closed while the browser is in front, the app is still there for it when it comes back.

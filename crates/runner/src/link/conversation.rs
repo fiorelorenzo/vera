@@ -23,9 +23,14 @@ use vera_protocol::{
     AccountId, ActionId, Ask, Author, Choice, ConversationId, Decision, Doing, Ending, HelperNow,
     HelperState, LONGEST_MESSAGE, Later, MessageId, Notice, Paid, Piece, Progress, Query, Reply,
     RequestId, Running, Usage, What, Why,
-    runner::{FromRunner, Hold, LONGEST_PART, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
+    runner::{
+        Chains, FromRunner, Hold, LONGEST_PART, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report,
+    },
 };
 
+/// What the agent reads when its work goes on after no model could answer.
+const GO_ON: &str = "Your work stopped because no model could answer. One can now: go on with the work where it stopped. \
+    What was done is done, do not do it again.";
 /// Pieces of an answer are gathered for this long, so that a fast model does not flood the phones.
 const PIECES_EVERY: Duration = Duration::from_millis(150);
 /// Reports on their way and not confirmed.
@@ -46,7 +51,7 @@ const LONGEST_PATH: usize = 1024;
 pub(super) struct Accounts {
     /// The models of a job, see [`crate::model_listing`]. Nothing when no account can answer: words wait.
     pub listing: Option<String>,
-    pub model: Option<String>,
+    pub chains: Chains,
 }
 
 /// What reaches a conversation.
@@ -517,7 +522,8 @@ impl Conversation {
         }
         if let Some(accounts) = &self.accounts {
             job.models.clone_from(&accounts.listing);
-            job.model.clone_from(&accounts.model);
+            job.model = accounts.chains.own.first().cloned();
+            job.chains.clone_from(&accounts.chains);
         }
         // Others write in it: nothing is changed before its person says yes.
         if self.shared {
@@ -655,7 +661,12 @@ impl Conversation {
         }
         if !self.book.done.contains(&order) {
             // Not done, so that the server asks again after a cut or a restart.
-            if self.waits_for_account() && matches!(what, Order::Say { .. } | Order::Queue { .. }) {
+            if self.waits_for_account()
+                && matches!(
+                    what,
+                    Order::Say { .. } | Order::Queue { .. } | Order::Resume
+                )
+            {
                 if !self.waiting.iter().any(|(of, _)| *of == order) {
                     self.waiting.push((order, what));
                 }
@@ -692,6 +703,20 @@ impl Conversation {
                 }
                 Order::Dismiss { request } => {
                     self.verdict(request, true, Verdict::Dismiss).await;
+                }
+                Order::Resume => {
+                    let job = self.job();
+                    if let Some(folder) = self.unshared() {
+                        self.notice(Notice::NotShared { folder });
+                    // By the order's own id: given again after a crash, it is not said twice.
+                    } else if let Err(error) = self
+                        .engine
+                        .deliver(self.person, self.id, &job, order.0, GO_ON, false)
+                        .await
+                    {
+                        self.failed(&error);
+                    }
+                    self.look = Some(Instant::now() + LOOK_AGAIN);
                 }
                 Order::StopRunning { running } => {
                     if let Err(error) = self.engine.cancel(self.person, self.id, &running).await {
@@ -1748,7 +1773,12 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::NotDelivered { why, .. }
         | Notice::Failed { why }
         | Notice::Retrying { why } => clip(why),
-        Notice::FellBack { to } => clip(to),
+        Notice::PaidNow { to } => clip(to),
+        Notice::FellBack { from, to, .. } => {
+            clip(from);
+            clip(to);
+        }
+        Notice::Back { to } => clip(to),
         Notice::NotShared { folder } => *folder = shortened(&visible(folder), LONGEST_PATH).0,
         Notice::Said { text, .. } => clip(text),
         Notice::ToolsMissing { tools } => tools.iter_mut().for_each(clip),
@@ -1784,6 +1814,7 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::AskPlan { .. }
         | Notice::DiskFull
         | Notice::MoreRunsLater { .. }
+        | Notice::StillLimited { .. }
         | Notice::Unknown => {}
     }
     notice
@@ -1970,6 +2001,7 @@ mod tests {
             settings: None,
             models: None,
             model: None,
+            chains: Default::default(),
             tools: Vec::new(),
             reach: Vec::new(),
             branch: None,
@@ -2238,7 +2270,13 @@ mod tests {
                 } } })
                 .to_string()
             }),
-            model: there.then(|| "scripted/scripted".into()),
+            chains: Chains {
+                own: there
+                    .then(|| "scripted/scripted".into())
+                    .into_iter()
+                    .collect(),
+                ..Chains::default()
+            },
         }
     }
 
@@ -2842,6 +2880,7 @@ mod tests {
             settings: None,
             models: None,
             model: None,
+            chains: Default::default(),
             tools: Vec::new(),
             reach: Vec::new(),
             branch: None,
@@ -2941,6 +2980,7 @@ mod tests {
             settings: None,
             models: None,
             model: None,
+            chains: Default::default(),
             tools: Vec::new(),
             reach: Vec::new(),
             branch: None,

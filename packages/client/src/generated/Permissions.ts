@@ -2,7 +2,6 @@
 import type { Mode } from "./Mode";
 
 /**
- * The mode of a conversation and the model that decides in auto, `provider/model`: when absent, a small fast one of
- * the person's accounts. As a person's defaults, what new conversations take.
+ * The mode of a conversation. As a person's defaults, what new conversations take.
  */
-export type Permissions = { mode: Mode, model: string | null, };
+export type Permissions = { mode: Mode, };

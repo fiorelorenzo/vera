@@ -20,7 +20,7 @@ use uuid::Uuid;
 use vera_protocol::{
     APP_SCHEME, Account, AccountId, AgentId, Approve, Approved, ComputerId, DeviceKind,
     DeviceSession, Exchange, JoinAsking, JoinCode, Look, Made, NewAgent, NewLook, NewSession, Page,
-    PermissionSettings, Permissions, Unshare,
+    Permissions, Unshare,
 };
 #[cfg(unix)]
 use vera_protocol::{EnterAsOwner, Owner as Person};
@@ -790,8 +790,8 @@ impl Gate {
         Ok(devices)
     }
 
-    /// What new conversations take, and the models that can decide in auto.
-    pub async fn permissions(&self) -> Result<PermissionSettings, Failure> {
+    /// What new conversations take.
+    pub async fn permissions(&self) -> Result<Permissions, Failure> {
         self.ask(Method::GET, "/api/permissions", None::<&()>).await
     }
 

@@ -268,6 +268,9 @@
 }
 
 /* A provider's own drawing, in the colour of the text so that it reads in both themes. */
+.mark[data-letters]::before {
+	content: attr(data-letters);
+}
 .mark img {
 	width: 60%;
 	aspect-ratio: 1;
