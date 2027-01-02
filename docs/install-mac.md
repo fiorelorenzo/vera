@@ -21,13 +21,15 @@ It builds everything, installs it and opens the app. Add `--sign auto` to sign i
 
 ## The first sign-in
 
-The installer opens the invitation of your own account in the browser. Make your passkey there, then press Sign in in the app. The app connects this computer with one yes, no code. Then connect your Claude or ChatGPT plan in Models and accounts, and make your first agent.
+The app asks your name, filled in as your Mac knows it: press the button and you are in. There is no account to make, no browser and no code, and the same press connects this computer. Then connect your Claude or ChatGPT plan in Models and accounts, and make your first agent. Signed out, or after reinstalling over your data, one button with your name lets you back in.
 
-A simpler way in, inside the app and also without an account, is decided and not built yet.
+Without an account Vera lives on this Mac only: no phone, no team, and no copy if the Mac breaks. Making an account, inside the app with Google or a code by mail, is decided and not built yet.
+
+The app is let in through a socket in a folder of the data that only you open (`owner/sock`). No web page, no other user of the Mac, nothing on the network and no job behind the wall reaches it, and a server that others reach never has one.
 
 ## Commands
 
-The installer also finds Node, `pnpm`, `cargo` and the command line tools in the usual places when the shell has no profile, as over SSH. With `--yes --email you@example.com` it asks nothing, so somebody else, an agent too, can run it for you over SSH while you are signed in at the screen: the invitation opens there and is never printed. Run again, it finishes an install that stopped half way, or opens a new invitation while no account was made.
+The installer also finds Node, `pnpm`, `cargo` and the command line tools in the usual places when the shell has no profile, as over SSH. With `--yes` it asks nothing, so somebody else, an agent too, can run it for you over SSH while you are signed in at the screen; `--email you@example.com` keeps your address on your person, for the account you may make later. Run again, it finishes an install that stopped half way.
 
 |Command|What it does|
 |---|---|
