@@ -86,6 +86,7 @@ export function Changes({
 
 	// What was asked of the commits is on its way until the conversation says what came of it.
 	const [asked, setAsked] = useState<{ what: "merge" | "publish"; at: number }>();
+	const [unasked, setUnasked] = useState(false);
 	const last = work.at(-1)?.n ?? 0;
 	useEffect(() => {
 		if (!asked) return;
@@ -100,12 +101,16 @@ export function Changes({
 	}, [work, asked]);
 	const ask = (what: "merge" | "publish", doing: Promise<unknown>) => {
 		setAsked({ what, at: last });
-		doing.catch(() => setAsked(undefined));
+		setUnasked(false);
+		doing.catch(() => {
+			setAsked(undefined);
+			setUnasked(true);
+		});
 	};
 
 	return (
 		<Review
-			loaded={loaded?.at != null || loaded ? { review: loaded.review, at: loaded.at } : undefined}
+			loaded={loaded}
 			failed={failed && !loaded}
 			onRetry={() => setTries(tries + 1)}
 			agent={agent}
@@ -125,6 +130,7 @@ export function Changes({
 			onMerge={() => ask("merge", merge(conversation))}
 			publishing={asked?.what === "publish"}
 			onPublish={() => ask("publish", retry(conversation, say.publish))}
+			unasked={unasked}
 			onOpenLink={onOpenLink}
 			onClose={onClose}
 		/>

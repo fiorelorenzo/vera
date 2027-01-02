@@ -180,6 +180,8 @@ export type ReviewProps = {
 	onMerge(): void;
 	publishing: boolean;
 	onPublish(): void;
+	/** What was pressed of the two could not be asked. */
+	unasked?: boolean;
 	onOpenLink(address: string): void;
 	onClose(): void;
 };
@@ -340,6 +342,7 @@ export function Review(props: ReviewProps) {
 								)}
 							</div>
 						)}
+						{props.unasked && <p role="alert">{say.notSentFailed}</p>}
 					</section>
 				)}
 			</div>

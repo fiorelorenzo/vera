@@ -29,6 +29,8 @@ A conversation has one of three modes. Your default is chosen in settings.
 | **Ask** | Every command is asked. In a conversation where others write, every change to a file too |
 | **Yolo** | Only messages, payments and publications are asked |
 
+**Publishing** is always asked, in every mode: a pull request the agent proposes is shown with its title and text, and only those go out. The runner then pushes the branch with your own git, with its hooks off, and opens the pull request with `gh` where it is installed, or gives you the page that opens it. Your git may use a credential it keeps, and the system may ask you for it. Bringing the commits of a copy into your project is your press alone: it merges into the branch you have checked out, and gives up, leaving the project as it was, on a conflict or on changes of yours it would write over.
+
 Auto and Yolo lower the risk and guarantee nothing: a send hidden deep in a project's own scripts can pass. Use Yolo on your own projects, not on code from strangers. The rules and what was measured are in [the permissions notes](../crates/runner/src/permission/README.md).
 
 An agent that reads a page with hidden orders could send out whatever the job can read, because the internet is open. The wall itself does not let it read your model keys or your other folders. A service on this computer or your network could: Auto and Ask ask before reaching one, Yolo does not. Vera's own server and services on the computer are closed to jobs in every mode, on macOS and Linux. That does not hold for a server reached through another program that forwards to it, or a service the install did not declare.
@@ -52,6 +54,8 @@ An agent that reads a page with hidden orders could send out whatever the job ca
 ## Where your data is
 
 Conversations, agents and accounts are on the server, in Postgres, with the database's own row-level rules as a second wall. Whoever runs the server can read conversations: they are not end-to-end encrypted. The app keeps an encrypted copy on the device. Model providers receive what an agent sends them, under their own terms.
+
+**The files a job changes** stay on the computer that ran it. When its turn ends the server is told their names, how many lines each gained and lost, the agent's description of the change, and the branch of its copy: that is kept with the conversation. The content of a file crosses the server only when someone opens it, is shown only to the person whose conversation it is, and is deleted from the server about a minute later, whether anyone read it or not. With the computer off only the list is there, and the app says so. The runner keeps a copy of each file of a folder that is not a git project as it was before the job first wrote it, so that the change can be shown, in Vera's own data folder.
 
 On the [one-Mac install](install-mac.md) the server is your Mac, and a copy of Vera's data folder holds the keys together with what they lock.
 
