@@ -12,6 +12,7 @@ import { Ways } from "./Ways";
 const all = words({
 	it: {
 		title: "Impostazioni",
+		app: "Vera",
 		pages: "Pagine delle impostazioni",
 		toApp: "Torna a Vera",
 		toList: "Torna alle impostazioni",
@@ -42,6 +43,7 @@ const all = words({
 	},
 	en: {
 		title: "Settings",
+		app: "Vera",
 		pages: "Settings pages",
 		toApp: "Back to Vera",
 		toList: "Back to Settings",
@@ -183,7 +185,7 @@ export function Settings({
 			<nav className={look.pages} aria-label={say.pages} data-settings-pages>
 				<button type="button" className={look.back} aria-label={say.toApp} data-way-back onClick={onLeave}>
 					<Icon name="back" />
-					Vera
+					{say.app}
 				</button>
 				<p className={look.title} aria-hidden="true">
 					{say.title}
@@ -247,13 +249,13 @@ export function Settings({
 					onClick={() => (deep ? history.back() : onLeave())}
 				>
 					<Icon name="back" />
-					{deep ? say.title : "Vera"}
+					{deep ? say.title : say.app}
 				</button>
 				<h2 id="settings-page" ref={heading} tabIndex={-1}>
 					{say[shown]}
 				</h2>
 				{shown === "models" ? (
-					<Models spaces={list.spaces} agents={agents} team={team} />
+					<Models spaces={list.spaces} agents={agents} team={team} sought={sought?.thing} />
 				) : shown === "devices" ? (
 					<Devices list={list} drafts={drafts} standing={standing} computer={computer} me={me} />
 				) : shown === "ways" ? (

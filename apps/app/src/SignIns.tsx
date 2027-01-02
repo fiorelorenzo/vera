@@ -34,6 +34,7 @@ const all = words({
 		asks: "Il fornitore chiede:",
 		says: "Il fornitore dice:",
 		cancel: "Annulla il collegamento",
+		stop: "Annulla",
 		connected: "Collegato.",
 		cancelled: "Collegamento annullato.",
 		expired: "Il tempo è scaduto: un collegamento dura 10 minuti.",
@@ -80,6 +81,7 @@ const all = words({
 		asks: "The provider asks:",
 		says: "The provider says:",
 		cancel: "Cancel the connection",
+		stop: "Cancel",
 		connected: "Connected.",
 		cancelled: "Connection cancelled.",
 		expired: "Time ran out: a connection lasts 10 minutes.",
@@ -139,6 +141,7 @@ function why(error: string, say: (typeof all)["it"]) {
 export function SignIn({
 	signing,
 	name,
+	inside,
 	started,
 	onInstead,
 	onRestart,
@@ -146,6 +149,8 @@ export function SignIn({
 	signing: SigningIn;
 	/** What the provider is called on the page. */
 	name: string;
+	/** It is drawn in the row of the account it renews, which already says the name. */
+	inside?: boolean | undefined;
 	/** The person just started it: it takes the focus, and its page opens in the browser by itself. */
 	started: boolean;
 	/** Takes the way that stands in for this one, where this one cannot work here. */
@@ -235,28 +240,11 @@ export function SignIn({
 		);
 
 	return (
-		<section className={look.signIn} aria-labelledby={title} data-status={status}>
-			<header>
+		<section className={look.signIn} aria-labelledby={title} data-status={status} data-inside={inside ? "" : undefined}>
+			<header className={inside ? "unseen" : ""}>
 				<h4 id={title} ref={heading} tabIndex={-1}>
 					{name}
 				</h4>
-				{(status === "failed" || status === "expired") && (
-					<IconButton
-						icon="renew"
-						label={say.retry}
-						aria-describedby={title}
-						onClick={() => {
-							void forgetModelSignIn(id);
-							onRestart(signIn.way, signIn.replaces);
-						}}
-					/>
-				)}
-				<IconButton
-					icon="close"
-					label={ended ? say.close : say.cancel}
-					aria-describedby={title}
-					onClick={() => void attempt(ended ? forgetModelSignIn(id) : cancelModelSignIn(id))}
-				/>
 			</header>
 			{signIn.replaces && <p className={look.quiet}>{say.again}</p>}
 			{offline && status === "working" && <Notice tone="warning">{say.offline}</Notice>}
@@ -330,6 +318,28 @@ export function SignIn({
 				</>
 			)}
 			{failed && <Notice tone="warning">{failed}</Notice>}
+			{/* The way out of it, in words, at its foot. */}
+			<div className={look.actions}>
+				{(status === "failed" || status === "expired") && (
+					<Button
+						aria-describedby={title}
+						onClick={() => {
+							void forgetModelSignIn(id);
+							onRestart(signIn.way, signIn.replaces);
+						}}
+					>
+						{say.retry}
+					</Button>
+				)}
+				<Button
+					kind="quiet"
+					aria-label={ended ? undefined : say.cancel}
+					aria-describedby={title}
+					onClick={() => void attempt(ended ? forgetModelSignIn(id) : cancelModelSignIn(id))}
+				>
+					{ended ? say.close : say.stop}
+				</Button>
+			</div>
 		</section>
 	);
 }

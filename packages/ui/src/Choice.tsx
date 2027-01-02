@@ -53,6 +53,7 @@ export function ChoiceCards<const T extends string>({ label, options, value, onC
 					<label key={option.value} className={look.card} lang={option.lang} data-setting={option.setting}>
 						<input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} />
 						<span>
+							{option.icon}
 							{option.label}
 							{option.detail && <small>{option.detail}</small>}
 						</span>

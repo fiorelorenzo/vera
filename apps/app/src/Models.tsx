@@ -26,10 +26,11 @@ import { called, FIRST } from "@vera/conversation";
 import {
 	announce,
 	Button,
-	Dialog,
+	Confirm,
 	Field,
+	Fold,
 	Icon,
-	IconButton,
+	Inline,
 	List,
 	Notice,
 	Progress,
@@ -43,20 +44,27 @@ import {
 	Waiting,
 	words,
 } from "@vera/ui";
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Choices } from "./Choices";
 import { failureOf, failures } from "./failures";
 import { Mark } from "./Mark";
 import look from "./Models.module.css";
+import type { Thing } from "./Settings";
 import { SettingNote, SignIn } from "./SignIns";
 
 const all = words({
 	it: {
 		connecting: "Collegamenti in corso",
 		accounts: "I tuoi account",
+		first: "Collega il tuo primo account",
+		firstSays: "Gli agenti lavorano con il tuo abbonamento o con una chiave API.",
+		haveKey: "Ho una chiave API",
+		findOther: "Cerca un altro fornitore",
+		yourPlan: "Abbonamento",
+		others: plural({ one: "Un altro", other: "Altri {n}" }),
+		find: "Cerca un fornitore",
 		loading: "Carico i tuoi account…",
 		retry: "Riprova",
-		none: "Nessun account collegato. Prima collegane uno qui sotto: poi scegli i modelli di ogni lavoro.",
 		works: "Funziona",
 		expired: "Accesso scaduto",
 		limited: "Limite raggiunto",
@@ -99,12 +107,11 @@ const all = words({
 		} as Record<string, string>,
 		rename: "Rinomina",
 		remove: "Scollega",
-		renameTitle: "Dai un nome all'account",
 		nameLabel: "Nome dell'account",
-		nameHelp: "Serve a distinguere due account dello stesso fornitore. Lascialo vuoto per toglierlo.",
+		nameHelp: "Per distinguere due account dello stesso fornitore. Vuoto lo toglie.",
 		save: "Salva",
 		cancel: "Annulla",
-		removeTitle: "Scollegare l'account?",
+		removeTitle: "Scollegare {name}?",
 		removeNow: "Vera cancella l'accesso, e le risposte in corso che lo usano si fermano subito.",
 		removeOther: "Poi i tuoi agenti usano il tuo altro account di",
 		removeLast: "I lavori che lo usano si fermano finché non colleghi di nuovo",
@@ -112,7 +119,7 @@ const all = words({
 		removeProvider: "L'abbonamento o la chiave restano dal fornitore: se non ti servono, chiudili lì.",
 		removed: "Account scollegato.",
 		renamed: "Nome salvato.",
-		connect: "Collega un account",
+		connect: "Collega un altro",
 		other: "Altro fornitore",
 		apiKey: "Chiave API",
 		search: "Cerca un fornitore",
@@ -129,7 +136,7 @@ const all = words({
 		riskTitle: "Rischio per il tuo account",
 		riskSays: "Il fornitore avverte:",
 		accept: "Accetto",
-		teams: "Il tuo piano nei team",
+		teams: "Il tuo abbonamento nei team",
 		teamsHow:
 			"Nelle conversazioni di un team, il tuo agente può usare i tuoi account solo se dici di sì. Rispondono così solo le tue parole, con il tuo abbonamento o la tua chiave.",
 		use: "Usa i miei account in",
@@ -139,9 +146,15 @@ const all = words({
 	en: {
 		connecting: "Connections in progress",
 		accounts: "Your accounts",
+		first: "Connect your first account",
+		firstSays: "Agents work with your subscription or an API key.",
+		haveKey: "I have an API key",
+		findOther: "Find another provider",
+		yourPlan: "Subscription",
+		others: plural({ one: "One more", other: "{n} more" }),
+		find: "Find a provider",
 		loading: "Loading your accounts…",
 		retry: "Retry",
-		none: "No account connected. First connect one below: then you choose the models for each kind of work.",
 		works: "Working",
 		expired: "Sign-in expired",
 		limited: "Limit reached",
@@ -161,12 +174,11 @@ const all = words({
 		named: {} as Record<string, string>,
 		rename: "Rename",
 		remove: "Disconnect",
-		renameTitle: "Name this account",
 		nameLabel: "Account name",
 		nameHelp: "It tells two accounts of one provider apart. Leave it empty to take the name away.",
 		save: "Save",
 		cancel: "Cancel",
-		removeTitle: "Disconnect the account?",
+		removeTitle: "Disconnect {name}?",
 		removeNow: "Vera deletes the sign-in, and the answers under way that use it stop at once.",
 		removeOther: "Your agents then use your other account of",
 		removeLast: "Work that uses it stops until you connect again",
@@ -174,7 +186,7 @@ const all = words({
 		removeProvider: "The subscription or key stays with the provider: if you do not need it, end it there.",
 		removed: "Account disconnected.",
 		renamed: "Name saved.",
-		connect: "Connect an account",
+		connect: "Connect another",
 		other: "Another provider",
 		apiKey: "API key",
 		search: "Find a provider",
@@ -191,7 +203,7 @@ const all = words({
 		riskTitle: "Risk to your account",
 		riskSays: "The provider warns:",
 		accept: "Accept",
-		teams: "Your plan in teams",
+		teams: "Your subscription in teams",
 		teamsHow:
 			"In a team's conversations your agent can use your accounts only if you say yes. Only your words are answered that way, on your subscription or key.",
 		use: "Use my accounts in",
@@ -258,10 +270,13 @@ export function Models({
 	spaces,
 	agents,
 	team,
+	sought,
 }: {
 	spaces: readonly Space[];
 	agents: readonly Agent[];
 	team?: SpaceId | undefined;
+	/** What was searched for: a fold that holds it is opened. */
+	sought?: Thing | undefined;
 }) {
 	const say = useWords(all);
 	const said = useWords(failures);
@@ -279,8 +294,6 @@ export function Models({
 	const [chooser, setChooser] = useState<"all" | "key">();
 	const [before, setBefore] = useState<Before>();
 	const [risk, setRisk] = useState<Start & { warning: string }>();
-	const [removing, setRemoving] = useState<ModelAccount>();
-	const [naming, setNaming] = useState<ModelAccount>();
 
 	// What was asked before a later reading, or before a yes given here, no longer says how things are.
 	const latest = useRef(0);
@@ -367,7 +380,6 @@ export function Models({
 		setBefore(undefined);
 	};
 	const remove = async (account: ModelAccount) => {
-		setRemoving(undefined);
 		setProblem(undefined);
 		try {
 			await removeModelAccount(account.id);
@@ -378,7 +390,6 @@ export function Models({
 		}
 	};
 	const rename = async (account: ModelAccount, label: string) => {
-		setNaming(undefined);
 		setProblem(undefined);
 		try {
 			await nameModelAccount(account.id, label.trim() || null);
@@ -404,227 +415,282 @@ export function Models({
 		() => [...(accounts ?? [])].sort((a, b) => Number(b.state === "expired") - Number(a.state === "expired")),
 		[accounts],
 	);
-	const others =
-		removing && accounts?.some((a) => a.id !== removing.id && a.provider === removing.provider && a.state === "ok");
 	/** The teams where an account of the person may serve. */
 	const shared = teams.filter((team) => plans?.includes(team.id)).map((team) => team.name);
+	const named = (id: string) => called(id, providers?.find((p) => p.provider === id)?.name ?? id);
+
+	/** A sign-in under way, drawn where it is: in the row of the account it renews, or as a row of its own. */
+	const signingIn = (signing: SigningIn, inside: boolean) => (
+		<SignIn
+			key={signing.sign_in.id}
+			signing={signing}
+			name={named(signing.sign_in.provider)}
+			inside={inside}
+			started={signing.sign_in.id === started}
+			onInstead={instead(signing)}
+			onRestart={(way, replaces) => void start({ way, replaces })}
+		/>
+	);
+	/** What has to be said or answered before a sign-in of `replaces` starts, and what it failed at. */
+	const asking = (replaces: string | null) => (
+		<>
+			{before && before.replaces === replaces && (
+				<Inline label={say.beforeTitle} onLeave={refuse} className={look.ask ?? ""}>
+					{before.instead && <p>{say.insteadCode}</p>}
+					{before.way.setting && <SettingNote setting={before.way.setting} />}
+					<div className={look.choice}>
+						<Button kind="quiet" onClick={refuse}>
+							{say.cancel}
+						</Button>
+						<Button
+							kind="main"
+							data-autofocus
+							busy={!!starting}
+							onClick={() => void start({ way: before.way.id, replaces })}
+						>
+							{say.go}
+						</Button>
+					</div>
+				</Inline>
+			)}
+			{risk && risk.replaces === replaces && (
+				<Inline label={say.riskTitle} onLeave={() => setRisk(undefined)} className={look.ask ?? ""}>
+					<p className={look.name}>{say.riskTitle}</p>
+					<p>
+						{say.riskSays} <span lang="en">{risk.warning}</span>
+					</p>
+					<div className={look.choice}>
+						<Button kind="quiet" data-autofocus onClick={() => setRisk(undefined)}>
+							{say.cancel}
+						</Button>
+						<Button kind="main" busy={!!starting} onClick={() => void start(risk, true)}>
+							{say.accept}
+						</Button>
+					</div>
+				</Inline>
+			)}
+		</>
+	);
+
+	const fresh = signIns.filter((s) => !accounts?.some((a) => a.id === s.sign_in.replaces));
+	const taken = new Set([...(accounts ?? []), ...fresh.map((s) => s.sign_in)].map((one) => one.provider));
+	const empty = sorted.length === 0;
+	const offered = FIRST.flatMap((first) => {
+		const provider = providers?.find((p) => p.provider === first.provider);
+		// With nothing connected each has its row, and the one under way takes its place.
+		if (!provider || (!empty && taken.has(first.provider))) return [];
+		return [{ ...first, plan: provider.plan, way: provider.ways.find((w) => !w.off) }];
+	});
+	const chooserOf = (which: "all" | "key") => () => setChooser(chooser === which ? undefined : which);
+	const inChooser = providers && chooser && (
+		<Inline label={say.find} onLeave={() => setChooser(undefined)}>
+			<Chooser key={chooser} providers={providers} keys={chooser === "key"} onPick={(way) => choose(way, null)} />
+		</Inline>
+	);
+	const status = (
+		<>
+			{problem?.where === "connect" && <Notice tone="warning">{said[problem.why]}</Notice>}
+			{starting === "connect" && <Waiting>{say.starting}</Waiting>}
+			{asking(null)}
+		</>
+	);
+
+	const teamsBlock =
+		plans && teams.length > 0 ? (
+			<section aria-labelledby="teams" data-setting="teams">
+				<h3 id="teams">{say.teams}</h3>
+				<p className={look.quiet}>{say.teamsHow}</p>
+				{problem?.where === "teams" && <Notice tone="warning">{said[problem.why]}</Notice>}
+				<div className={look.teams}>
+					{teams.map(({ id, name }) => (
+						<div key={id} data-team={id} data-asked={id === team ? "" : undefined}>
+							<Switch
+								label={`${say.use} ${name}`}
+								detail={say.useDetail}
+								checked={plans.includes(id)}
+								onChange={(yes) => {
+									setProblem(undefined);
+									// Shown at once, and put back if the server says no.
+									latest.current++;
+									setPlans(yes ? [...plans, id] : plans.filter((one) => one !== id));
+									setTeamPlan(id, yes).then(load, (error) => {
+										failing("teams", error);
+										load();
+									});
+								}}
+							/>
+						</div>
+					))}
+				</div>
+			</section>
+		) : undefined;
 
 	return (
 		<div className={look.models}>
-			{signIns.length > 0 && (
-				<section aria-labelledby="connecting">
-					<h3 id="connecting">{say.connecting}</h3>
-					{signIns.map((signing) => (
-						<SignIn
-							key={signing.sign_in.id}
-							signing={signing}
-							name={called(
-								signing.sign_in.provider,
-								providers?.find((p) => p.provider === signing.sign_in.provider)?.name ?? signing.sign_in.provider,
-							)}
-							started={signing.sign_in.id === started}
-							onInstead={instead(signing)}
-							onRestart={(way, replaces) => void start({ way, replaces })}
-						/>
-					))}
-				</section>
-			)}
 			{failed && (
 				<Notice tone="warning" action={{ label: say.retry, onAct: load }}>
 					{said[failed]}
 				</Notice>
 			)}
 			{reading && <Skeleton of="rows" label={say.loading} long={{ action: { label: say.retry, onAct: load } }} />}
+			{/* Before the list is read, what is under way is still shown. */}
+			{(reading || !accounts) && signIns.map((s) => signingIn(s, false))}
 			{!reading && accounts && (
 				<>
+					{empty ? (
+						<section aria-labelledby="accounts" data-setting="connect">
+							<h3 id="accounts">{say.first}</h3>
+							<p className={look.quiet}>{say.firstSays}</p>
+							{problem?.where === "accounts" && <Notice tone="warning">{said[problem.why]}</Notice>}
+							<div className={look.first}>
+								{offered.map((first) => {
+									const under = fresh.find((s) => s.sign_in.provider === first.provider);
+									return under ? (
+										signingIn(under, false)
+									) : (
+										<button
+											key={first.provider}
+											type="button"
+											disabled={!first.way}
+											onClick={() => first.way && choose(first.way, null)}
+										>
+											<Mark provider={first.provider} name={first.name} />
+											<span>
+												{first.name}
+												{!first.way && <small> {say.offShort}</small>}
+											</span>
+										</button>
+									);
+								})}
+								{fresh
+									.filter((s) => !offered.some((first) => first.provider === s.sign_in.provider))
+									.map((s) => signingIn(s, false))}
+							</div>
+							{status}
+							{providers && (
+								<div className={look.links}>
+									<Button kind="quiet" aria-expanded={chooser === "key"} onClick={chooserOf("key")}>
+										{say.haveKey}
+									</Button>
+									<Button kind="quiet" aria-expanded={chooser === "all"} onClick={chooserOf("all")}>
+										{say.findOther}
+									</Button>
+								</div>
+							)}
+							{inChooser}
+						</section>
+					) : (
+						<>
+							<section aria-labelledby="accounts">
+								<h3 id="accounts">{say.accounts}</h3>
+								{problem?.where === "accounts" && <Notice tone="warning">{said[problem.why]}</Notice>}
+								{starting === "accounts" && <Waiting>{say.starting}</Waiting>}
+								{sorted.map((account) => {
+									const under = signIns.filter((s) => s.sign_in.replaces === account.id);
+									return (
+										<Account
+											key={account.id}
+											account={account}
+											others={accounts.some(
+												(a) => a.id !== account.id && a.provider === account.provider && a.state === "ok",
+											)}
+											shared={shared}
+											onSignAgain={under.length ? undefined : () => signAgain(account)}
+											onName={(label) => void rename(account, label)}
+											onRemove={() => void remove(account)}
+											onEnded={load}
+										>
+											{under.map((s) => signingIn(s, true))}
+											{asking(account.id)}
+										</Account>
+									);
+								})}
+								{fresh.map((s) => signingIn(s, false))}
+							</section>
+							{providers && (
+								<section aria-labelledby="connect" data-setting="connect">
+									<h3 id="connect">{say.connect}</h3>
+									<div className={look.tiles}>
+										{offered.map((first) => (
+											<button
+												key={first.provider}
+												type="button"
+												disabled={!first.way}
+												onClick={() => first.way && choose(first.way, null)}
+											>
+												<Mark provider={first.provider} name={first.name} />
+												<span>
+													{first.name}
+													<small> {!first.way ? say.offShort : first.plan ? say.plan : say.byUse}</small>
+												</span>
+											</button>
+										))}
+										<button type="button" aria-expanded={chooser === "key"} onClick={chooserOf("key")}>
+											<Icon name="key" />
+											<span>
+												{say.apiKey}
+												<small> {say.byUse}</small>
+											</span>
+										</button>
+										<button type="button" aria-expanded={chooser === "all"} onClick={chooserOf("all")}>
+											<Icon name="search" />
+											<span>
+												{say.others(providers.filter((p) => !offered.some((o) => o.provider === p.provider)).length)}
+												<small> {say.find}</small>
+											</span>
+										</button>
+									</div>
+									{status}
+									{inChooser}
+								</section>
+							)}
+						</>
+					)}
 					<Choices
 						agents={agents}
 						connected={accounts.length > 0}
 						changed={accounts.map((a) => `${a.id} ${a.state}`).join()}
+						sought={sought ?? (team ? "teams" : undefined)}
+						teams={teamsBlock}
 					/>
-					<section aria-labelledby="accounts">
-						<h3 id="accounts">{say.accounts}</h3>
-						{problem?.where === "accounts" && <Notice tone="warning">{said[problem.why]}</Notice>}
-						{starting === "accounts" && <Waiting>{say.starting}</Waiting>}
-						{sorted.length === 0 ? (
-							<p className={look.quiet}>{say.none}</p>
-						) : (
-							<div className={look.accounts}>
-								{sorted.map((account) => (
-									<Account
-										key={account.id}
-										account={account}
-										onSignAgain={() => signAgain(account)}
-										onName={() => setNaming(account)}
-										onRemove={() => setRemoving(account)}
-										onEnded={load}
-									/>
-								))}
-							</div>
-						)}
-					</section>
-					{providers && (
-						<section aria-labelledby="connect">
-							<h3 id="connect">{say.connect}</h3>
-							{problem?.where === "connect" && <Notice tone="warning">{said[problem.why]}</Notice>}
-							{starting === "connect" && <Waiting>{say.starting}</Waiting>}
-							<div className={look.tiles}>
-								{FIRST.map((first) => {
-									const provider = providers.find((p) => p.provider === first.provider);
-									const way = provider?.ways.find((w) => !w.off);
-									return (
-										provider && (
-											<button
-												key={first.provider}
-												type="button"
-												disabled={!way}
-												onClick={() => way && choose(way, null)}
-											>
-												<Mark provider={first.provider} name={first.name} />
-												{first.name}
-												{!way && <small>{say.offShort}</small>}
-											</button>
-										)
-									);
-								})}
-								<button
-									type="button"
-									aria-expanded={chooser === "all"}
-									onClick={() => setChooser(chooser === "all" ? undefined : "all")}
-								>
-									<Icon name="plus" />
-									{say.other}
-								</button>
-								<button
-									type="button"
-									aria-expanded={chooser === "key"}
-									onClick={() => setChooser(chooser === "key" ? undefined : "key")}
-								>
-									<Icon name="key" />
-									{say.apiKey}
-								</button>
-							</div>
-							{chooser && (
-								<Chooser
-									key={chooser}
-									providers={providers}
-									keys={chooser === "key"}
-									onPick={(way) => choose(way, null)}
-								/>
-							)}
-						</section>
-					)}
-					{plans && teams.length > 0 && (
-						<section aria-labelledby="teams">
-							<h3 id="teams">{say.teams}</h3>
-							<p className={look.quiet}>{say.teamsHow}</p>
-							{problem?.where === "teams" && <Notice tone="warning">{said[problem.why]}</Notice>}
-							<div className={look.teams}>
-								{teams.map(({ id, name }) => (
-									<div key={id} data-team={id} data-asked={id === team ? "" : undefined}>
-										<Switch
-											label={`${say.use} ${name}`}
-											detail={say.useDetail}
-											checked={plans.includes(id)}
-											onChange={(yes) => {
-												setProblem(undefined);
-												// Shown at once, and put back if the server says no.
-												latest.current++;
-												setPlans(yes ? [...plans, id] : plans.filter((one) => one !== id));
-												setTeamPlan(id, yes).then(load, (error) => {
-													failing("teams", error);
-													load();
-												});
-											}}
-										/>
-									</div>
-								))}
-							</div>
-						</section>
-					)}
 				</>
 			)}
-
-			<Dialog open={!!before} onClose={refuse} title={say.beforeTitle}>
-				{before?.way.setting && (
-					<>
-						{before.instead && <p>{say.insteadCode}</p>}
-						<SettingNote setting={before.way.setting} />
-					</>
-				)}
-				<div className={look.choice}>
-					<Button kind="quiet" onClick={refuse}>
-						{say.cancel}
-					</Button>
-					<Button
-						kind="main"
-						data-autofocus
-						busy={!!starting}
-						onClick={() => before && void start({ way: before.way.id, replaces: before.replaces })}
-					>
-						{say.go}
-					</Button>
-				</div>
-			</Dialog>
-			<Dialog open={!!risk} onClose={() => setRisk(undefined)} title={say.riskTitle}>
-				<p>
-					{say.riskSays} <span lang="en">{risk?.warning}</span>
-				</p>
-				<div className={look.choice}>
-					<Button kind="quiet" data-autofocus onClick={() => setRisk(undefined)}>
-						{say.cancel}
-					</Button>
-					<Button kind="main" busy={!!starting} onClick={() => risk && void start(risk, true)}>
-						{say.accept}
-					</Button>
-				</div>
-			</Dialog>
-			<Dialog open={!!removing} onClose={() => setRemoving(undefined)} title={say.removeTitle}>
-				{removing && (
-					<>
-						<p className={look.name}>{removing.label ?? called(removing.provider, removing.name)}</p>
-						<p>{say.removeNow}</p>
-						<p>{`${others ? say.removeOther : say.removeLast} ${called(removing.provider, removing.name)}.`}</p>
-						{shared.length > 0 && <p>{`${say.removeTeams} ${shared.join(", ")}.`}</p>}
-						<p className={look.quiet}>{say.removeProvider}</p>
-					</>
-				)}
-				<div className={look.choice}>
-					<Button kind="quiet" data-autofocus onClick={() => setRemoving(undefined)}>
-						{say.cancel}
-					</Button>
-					<Button kind="main" onClick={() => removing && void remove(removing)}>
-						{say.remove}
-					</Button>
-				</div>
-			</Dialog>
-			<Dialog open={!!naming} onClose={() => setNaming(undefined)} title={say.renameTitle}>
-				{naming && <Name key={naming.id} account={naming} onSave={rename} onCancel={() => setNaming(undefined)} />}
-			</Dialog>
 		</div>
 	);
 }
 
-/** One account, with what is left of its use where the provider says it. */
+/** One account: what is left of its use where the provider says it, and under it what can be done with it. */
 function Account({
 	account,
+	others,
+	shared,
 	onSignAgain,
 	onName,
 	onRemove,
 	onEnded,
+	children,
 }: {
 	account: ModelAccount;
-	onSignAgain(): void;
-	onName(): void;
+	/** Another account of the same provider works. */
+	others: boolean;
+	/** The teams where an account of the person may serve. */
+	shared: readonly string[];
+	/** Nothing while it is being signed in again. */
+	onSignAgain: (() => void) | undefined;
+	onName(label: string): void;
 	onRemove(): void;
 	/** The server found that its sign-in has ended. */
 	onEnded(): void;
+	/** What is going on with it. */
+	children: ReactNode;
 }) {
 	const say = useWords(all);
 	const format = useFormats();
 	const name = called(account.provider, account.name);
-	const heading = `account-${account.id}`;
+	const shown = account.label ?? name;
 	const readable = account.state === "ok" || account.state === "limited";
+	const [open, setOpen] = useState(false);
+	const [doing, setDoing] = useState<"name" | "remove">();
 	const [usage, setUsage] = useState<ModelUsage | "unread">();
 	const read = useCallback(() => {
 		setUsage(undefined);
@@ -637,53 +703,96 @@ function Account({
 		if (readable) read();
 	}, [readable, read]);
 	const resetting = useResetting();
-	const plan =
-		(usage !== "unread" && usage?.plan) ||
-		(account.plan ? say.plan : account.connection === "key" ? say.key : say.byUse);
-	const detail = [account.label ? name : undefined, plan, account.who, say.since(format.date(account.connected_at))]
-		.filter(Boolean)
-		.join(", ");
+	const known = usage !== "unread" && usage?.plan;
+	const plan = account.plan
+		? [say.yourPlan, known].filter(Boolean).join(" ")
+		: known || (account.connection === "key" ? say.key : say.byUse);
+	const detail = [account.label ? name : undefined, plan, account.who].filter(Boolean).join(", ");
+	const chip = { expired: say.expired, limited: say.limited, off: say.off, ok: undefined }[account.state];
 
 	return (
-		<article className={look.account} aria-labelledby={heading} data-state={account.state}>
-			<header>
-				<Mark provider={account.provider} name={name} />
-				<span>
-					<h4 id={heading}>{account.label ?? name}</h4>
-					<small>{detail}</small>
-				</span>
-				<div>
-					{account.state === "expired" && (
-						<IconButton icon="renew" label={say.signAgain} aria-describedby={heading} onClick={onSignAgain} />
-					)}
-					<IconButton icon="edit" label={say.rename} aria-describedby={heading} onClick={onName} />
-					<IconButton icon="unlink" label={say.remove} aria-describedby={heading} onClick={onRemove} />
-				</div>
-			</header>
-			{account.state === "expired" ? (
-				<p className={look.expired}>{say.expired}</p>
-			) : account.state === "off" ? (
-				<p className={look.quiet}>{say.off}</p>
-			) : account.state === "limited" ? (
-				<p className={look.limited}>
-					{say.limited}
-					{account.limited_until !== null && `, ${resetting(account.limited_until)}`}
-				</p>
-			) : (
-				// Nothing to see where it works, as in the prototype; said to who does not see.
-				<p className="unseen">{say.works}</p>
-			)}
-			{readable &&
-				(usage === undefined ? (
-					<Waiting>{say.checking}</Waiting>
-				) : usage === "unread" ? (
-					<div className={look.unread}>
-						<p className={look.quiet}>{say.unread}</p>
-						<IconButton icon="renew" label={say.retry} aria-describedby={heading} onClick={read} />
-					</div>
+		<article aria-label={shown} data-account={account.id} data-state={account.state}>
+			<Fold
+				lead={<Mark provider={account.provider} name={name} />}
+				title={shown}
+				detail={detail}
+				end={
+					chip ? (
+						<span className={look.chip} data-state={account.state}>
+							{chip}
+						</span>
+					) : (
+						// Nothing to see where it works; said to who does not see.
+						<span className="unseen">{say.works}</span>
+					)
+				}
+				open={open}
+				onToggle={() => {
+					setOpen(!open);
+					setDoing(undefined);
+				}}
+				always={
+					<>
+						{account.state === "limited" && account.limited_until !== null && (
+							<p className={look.limited}>{`${say.limited}, ${resetting(account.limited_until)}`}</p>
+						)}
+						{readable &&
+							(usage === undefined ? (
+								<Waiting>{say.checking}</Waiting>
+							) : usage === "unread" ? (
+								<div className={look.unread}>
+									<p className={look.quiet}>{say.unread}</p>
+									<Button kind="quiet" onClick={read}>
+										{say.retry}
+									</Button>
+								</div>
+							) : (
+								usage.limits.map((limit) => <Limit key={`${limit.label} ${limit.window}`} limit={limit} />)
+							))}
+						{account.state === "expired" && onSignAgain && (
+							<Button kind="main" onClick={onSignAgain}>
+								{say.signAgain}
+							</Button>
+						)}
+						{children}
+					</>
+				}
+			>
+				<p className={look.quiet}>{say.since(format.date(account.connected_at))}</p>
+				{doing === "name" ? (
+					<Name
+						account={account}
+						onSave={(label) => {
+							setDoing(undefined);
+							onName(label);
+						}}
+						onCancel={() => setDoing(undefined)}
+					/>
+				) : doing === "remove" ? (
+					<Confirm
+						question={say.removeTitle.replace("{name}", shown)}
+						yes={say.remove}
+						no={say.cancel}
+						onYes={() => {
+							setDoing(undefined);
+							onRemove();
+						}}
+						onNo={() => setDoing(undefined)}
+					>
+						<p>{say.removeNow}</p>
+						<p>{`${others ? say.removeOther : say.removeLast} ${name}.`}</p>
+						{shared.length > 0 && <p>{`${say.removeTeams} ${shared.join(", ")}.`}</p>}
+						<p className={look.quiet}>{say.removeProvider}</p>
+					</Confirm>
 				) : (
-					usage.limits.map((limit) => <Limit key={`${limit.label} ${limit.window}`} limit={limit} />)
-				))}
+					<div className={look.actions}>
+						<Button onClick={() => setDoing("name")}>{say.rename}</Button>
+						<Button kind="quiet" onClick={() => setDoing("remove")}>
+							{say.remove}
+						</Button>
+					</div>
+				)}
+			</Fold>
 		</article>
 	);
 }
@@ -789,33 +898,28 @@ function Chooser({
 	);
 }
 
-function Name({
-	account,
-	onSave,
-	onCancel,
-}: {
-	account: ModelAccount;
-	onSave(account: ModelAccount, label: string): void;
-	onCancel(): void;
-}) {
+/** The account's name, written in its row. */
+function Name({ account, onSave, onCancel }: { account: ModelAccount; onSave(label: string): void; onCancel(): void }) {
 	const say = useWords(all);
 	const [label, setLabel] = useState(account.label ?? "");
 	const save = (event: FormEvent) => {
 		event.preventDefault();
-		onSave(account, label);
+		onSave(label);
 	};
 	return (
-		<form className={look.form} onSubmit={save}>
-			<p>{say.nameHelp}</p>
-			<Field label={say.nameLabel} value={label} onChange={setLabel} maxLength={LONGEST_NAME} data-autofocus />
-			<div className={look.choice}>
-				<Button kind="quiet" onClick={onCancel}>
-					{say.cancel}
-				</Button>
-				<Button type="submit" kind="main">
-					{say.save}
-				</Button>
-			</div>
-		</form>
+		<Inline label={say.rename} onLeave={onCancel}>
+			<form className={look.form} onSubmit={save}>
+				<p className={look.quiet}>{say.nameHelp}</p>
+				<Field label={say.nameLabel} value={label} onChange={setLabel} maxLength={LONGEST_NAME} data-autofocus />
+				<div className={look.choice}>
+					<Button kind="quiet" onClick={onCancel}>
+						{say.cancel}
+					</Button>
+					<Button type="submit" kind="main">
+						{say.save}
+					</Button>
+				</div>
+			</form>
+		</Inline>
 	);
 }
