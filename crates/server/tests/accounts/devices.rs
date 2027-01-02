@@ -254,6 +254,58 @@ async fn a_new_phone_reads_at_once_and_opens_the_rest_after_the_yes_of_the_old_o
 }
 
 #[tokio::test]
+async fn the_question_says_the_system_and_whether_it_is_the_same_network_and_keeps_neither_after() {
+    let mut world = World::with(&[("VERA_BEHIND_PROXY", "true")]).await;
+    let desk = world.newcomer("Luca").await;
+    let verifier = secret();
+    let proof = json!({ "numbers": world.numbers("luca@example.com", &verifier).await });
+    let body = json!({
+        "proof": proof, "verifier": verifier, "device": "Telefono", "kind": "phone",
+        "system": "iphone", "language": "en",
+    });
+    let home = [("x-forwarded-for", "203.0.113.5")];
+    let (status, _, said) = world.request("POST", "/api/entry", &home, Some(body)).await;
+    assert_eq!(status, 200, "{said}");
+    let authorization = format!("Bearer {}", desk.token);
+    let seen_from = async |from: &str| {
+        let headers = [
+            ("authorization", authorization.as_str()),
+            ("x-forwarded-for", from),
+        ];
+        let (status, _, said) = world.request("GET", "/api/account", &headers, None).await;
+        assert_eq!(status, 200, "{said}");
+        let account: Value = serde_json::from_str(&said).unwrap();
+        let new = &account["waiting"][0];
+        (new["system"].clone(), new["same_network"].clone())
+    };
+    let iphone = json!("iphone");
+    assert_eq!(
+        seen_from("203.0.113.5").await,
+        (iphone.clone(), json!(true))
+    );
+    assert_eq!(
+        seen_from("198.51.100.7").await,
+        (iphone.clone(), json!(false))
+    );
+    // From a local network, or from the other family of addresses, nothing can be told.
+    for unknown in ["192.168.1.4", "2001:db8::1"] {
+        assert_eq!(seen_from(unknown).await, (iphone.clone(), Value::Null));
+    }
+    // After the yes nothing of it is kept.
+    let mut db = world.t.place.connect().await.unwrap();
+    let kept = "select count(*) from session where system is not null or entered_from is not null";
+    let count: i64 = sqlx::query_scalar(kept).fetch_one(&mut db).await.unwrap();
+    assert_eq!(count, 1, "kept of the held one alone");
+    let new = id_of(&world, &desk.token, "Telefono").await;
+    let admit = format!("/api/devices/{new}/admit");
+    let (status, _) = world.api("POST", &admit, Some(&desk.token), None).await;
+    assert_eq!(status, 204);
+    let count: i64 = sqlx::query_scalar(kept).fetch_one(&mut db).await.unwrap();
+    assert_eq!(count, 0);
+    world.end().await;
+}
+
+#[tokio::test]
 async fn whoever_lost_every_device_gets_in_and_waits_the_week() {
     let mut world = World::new().await;
     let first = world.newcomer("Sara").await;

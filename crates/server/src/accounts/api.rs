@@ -102,10 +102,14 @@ pub async fn seen(client: Client) -> Json<IpAddr> {
     Json(client.address)
 }
 
-pub async fn account(State(app): State<App>, Signed(me): Signed) -> Result<Json<Account>, Fail> {
+pub async fn account(
+    State(app): State<App>,
+    Signed(me): Signed,
+    client: Client,
+) -> Result<Json<Account>, Fail> {
     let info = app.db.account(me.account).await?.ok_or(SIGNED_OUT)?;
     let standing = app.db.standing(me.account).await?;
-    let sessions = app.db.sessions(me.account, me.id).await?;
+    let sessions = devices_of(&app, &me, &client).await?;
     let outside = app.outside.as_ref().map(|outside| outside.issuer());
     let joined = info.issuers.iter().any(|issuer| Some(&**issuer) == outside);
     // From elsewhere one gets in with the mail, an outside account or a passkey.
@@ -139,8 +143,16 @@ pub async fn account(State(app): State<App>, Signed(me): Signed) -> Result<Json<
 pub async fn devices(
     State(app): State<App>,
     Signed(me): Signed,
+    client: Client,
 ) -> Result<Json<Vec<DeviceSession>>, Fail> {
-    Ok(Json(app.db.sessions(me.account, me.id).await?))
+    Ok(Json(devices_of(&app, &me, &client).await?))
+}
+
+/// The devices of whoever asks, with what is said of a held one as seen from where they ask.
+async fn devices_of(app: &App, me: &Session, client: &Client) -> Result<Vec<DeviceSession>, Fail> {
+    let network = crate::limit::telling_network(client.address).map(|network| network.to_string());
+    let listed = app.db.sessions(me.account, me.id, network.as_deref());
+    Ok(listed.await?)
 }
 
 /// Signing out: the connections of the session are closed by whoever serves them, at once. The device keeps a word to

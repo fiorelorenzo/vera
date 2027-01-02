@@ -21,7 +21,7 @@ use vera_protocol::{
     APP_SCHEME, Account, AccountId, AgentId, Approve, Approved, AskNumbers, Code, Codes,
     ComputerId, DeviceKind, DeviceSession, Enter, Entered, Exchange, Invitation, JoinAsking,
     JoinCode, Joined, Left, Look, Made, NewAgent, NewLook, NewSession, Page, Passkey, Permissions,
-    Proof, SessionId, Unshare, WaysIn,
+    Proof, SessionId, System, Unshare, WaysIn,
 };
 #[cfg(unix)]
 use vera_protocol::{EnterAsOwner, Owner as Person};
@@ -140,6 +140,23 @@ pub struct Entrance {
     pub finger: Option<String>,
     /// Where numbers were sent and are waited for.
     pub numbers_sent_to: Option<String>,
+}
+
+/// The system this app was built for.
+const fn system() -> Option<System> {
+    if cfg!(target_os = "macos") {
+        Some(System::Mac)
+    } else if cfg!(target_os = "windows") {
+        Some(System::Windows)
+    } else if cfg!(target_os = "linux") {
+        Some(System::Linux)
+    } else if cfg!(target_os = "ios") {
+        Some(System::Iphone)
+    } else if cfg!(target_os = "android") {
+        Some(System::Android)
+    } else {
+        None
+    }
 }
 
 const SESSION: &str = "session";
@@ -617,6 +634,7 @@ impl Gate {
             name: name.map(Into::into),
             device: self.settings.name.clone(),
             kind: self.settings.kind,
+            system: system(),
             invite: self.invite(),
             known: self.read(KNOWN).ok().flatten(),
             language: asked.language.clone(),

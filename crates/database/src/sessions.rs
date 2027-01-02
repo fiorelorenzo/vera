@@ -4,7 +4,7 @@ use crate::{Database, Result, secret, words::Word};
 use sqlx::types::Uuid;
 use std::time::Duration;
 use vera_protocol::{
-    AccountId, ComputerId, DeviceKind, DeviceSession, LetIn, ProgramDevice, SessionId,
+    AccountId, ComputerId, DeviceKind, DeviceSession, LetIn, ProgramDevice, SessionId, System,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -73,33 +73,54 @@ impl Database {
         Ok(())
     }
 
-    /// Where `account` is signed in, the one used last first. `current` is the one that asks.
+    /// Where `account` is signed in, the one used last first. `current` is the one that asks, from `network`.
     pub async fn sessions(
         &self,
         account: AccountId,
         current: SessionId,
+        network: Option<&str>,
     ) -> Result<Vec<DeviceSession>> {
-        let rows: Vec<(Uuid, String, String, i64, i64, Option<i64>)> = sqlx::query_as(
+        type Row = (
+            Uuid,
+            String,
+            String,
+            i64,
+            i64,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+        );
+        let rows: Vec<Row> = sqlx::query_as(
             "select id, name, kind, (extract(epoch from used_at) * 1000)::bigint,
                     (extract(epoch from made_at) * 1000)::bigint,
-                    case when held_until > now() then (extract(epoch from held_until) * 1000)::bigint end
+                    case when held_until > now() then (extract(epoch from held_until) * 1000)::bigint end,
+                    case when held_until > now() then system end,
+                    case when held_until > now() then entered_from end
              from session where account_id = $1 and expires_at > now() order by used_at desc, id",
         )
         .bind(account.0)
         .fetch_all(&self.gate)
         .await?;
         rows.into_iter()
-            .map(|(id, name, kind, used_at, made_at, held_until)| {
-                Ok(DeviceSession {
-                    id: SessionId(id),
-                    name,
-                    kind: DeviceKind::read(&kind)?,
-                    used_at,
-                    made_at,
-                    current: id == current.0,
-                    held_until,
-                })
-            })
+            .map(
+                |(id, name, kind, used_at, made_at, held_until, system, from)| {
+                    // An address of one family says nothing of one of the other.
+                    let same_network = from.zip(network).and_then(|(from, now)| {
+                        (from.contains(':') == now.contains(':')).then(|| from == now)
+                    });
+                    Ok(DeviceSession {
+                        id: SessionId(id),
+                        name,
+                        kind: DeviceKind::read(&kind)?,
+                        used_at,
+                        made_at,
+                        current: id == current.0,
+                        held_until,
+                        system: system.as_deref().map(System::read).transpose()?,
+                        same_network,
+                    })
+                },
+            )
             .collect()
     }
 

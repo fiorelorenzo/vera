@@ -32,6 +32,7 @@ export type { Passkey } from "./generated/Passkey";
 export type { Permissions } from "./generated/Permissions";
 export type { SessionId } from "./generated/SessionId";
 export type { Standing } from "./generated/Standing";
+export type { System } from "./generated/System";
 export type { Todo } from "./generated/Todo";
 export type { Unfinished } from "./generated/Unfinished";
 

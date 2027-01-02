@@ -13,6 +13,7 @@ import {
 	invitation,
 	joinedSaid,
 	type Standing,
+	type System,
 	signOutDevice,
 } from "@vera/client";
 import { announce, Button, Dialog, IconButton, Notice, useFormats, useWords, words } from "@vera/ui";
@@ -28,6 +29,9 @@ const all = words({
 		confirm: "Per aprirli subito, dì di sì da un tuo dispositivo.",
 		newTitle: { desktop: "È il tuo nuovo computer?", phone: "È il tuo nuovo telefono?", program: "Sei tu?" },
 		newMore: "{name} è entrato con la tua mail il {date}. Se è tuo, gli apri password e account.",
+		system: "Sistema: {system}.",
+		sameNetwork: "È entrato dalla stessa rete di questo dispositivo.",
+		otherNetwork: "È entrato da una rete diversa da quella di questo dispositivo.",
 		see: "Vedi",
 		yes: "Sì, è mio",
 		no: "No, mandalo via",
@@ -52,6 +56,9 @@ const all = words({
 		confirm: "To open them now, say yes from a device of yours.",
 		newTitle: { desktop: "Is this your new computer?", phone: "Is this your new phone?", program: "Is this you?" },
 		newMore: "{name} got in with your mail on {date}. If it is yours, you open passwords and accounts to it.",
+		system: "System: {system}.",
+		sameNetwork: "It got in from the same network as this device.",
+		otherNetwork: "It got in from a different network than this device.",
 		see: "See it",
 		yes: "Yes, it is mine",
 		no: "No, send it away",
@@ -72,6 +79,14 @@ const all = words({
 		close: "I have seen it",
 	},
 });
+
+const SYSTEMS: Record<System, string> = {
+	mac: "Mac",
+	windows: "Windows",
+	linux: "Linux",
+	iphone: "iPhone",
+	android: "Android",
+};
 
 /** How long "later" puts the codes aside. */
 const LATER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -163,6 +178,14 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 	const more = device
 		? say.newMore.replace("{name}", device.name).replace("{date}", format.dateTime(device.made_at))
 		: "";
+	/** From where, as far as the server can tell. */
+	const from = [
+		device?.system && say.system.replace("{system}", SYSTEMS[device.system]),
+		device?.same_network === true && say.sameNetwork,
+		device?.same_network === false && say.otherNetwork,
+	]
+		.filter(Boolean)
+		.join(" ");
 	useEffect(() => {
 		if (device) announce(say.newTitle[device.kind]);
 	}, [device, say]);
@@ -215,6 +238,7 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 						<p tabIndex={-1} data-autofocus>
 							{more}
 						</p>
+						{from && <p>{from}</p>}
 						{failed && <Notice tone="warning">{failed}</Notice>}
 						<div className={look.choice}>
 							<Button

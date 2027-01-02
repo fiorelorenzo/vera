@@ -294,6 +294,8 @@ describe("settings", () => {
 			made_at: 0,
 			current: false,
 			held_until: Date.UTC(2027, 0, 9),
+			system: "iphone",
+			same_network: false,
 		};
 		const page = await open({ state: world({ account_of: { ...ME, waiting: [phone] } }) });
 		await has(page, "iPhone è entrato con la tua mail");
@@ -301,6 +303,7 @@ describe("settings", () => {
 		expect(await page.$("dialog[open]")).toBeNull();
 		await press(page, "Vedi");
 		await has(page, "È il tuo nuovo telefono?");
+		await has(page, "Sistema: iPhone. È entrato da una rete diversa da quella di questo dispositivo.");
 		expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("P");
 		await page.keyboard.press("Enter");
 		await page.keyboard.press("Space");

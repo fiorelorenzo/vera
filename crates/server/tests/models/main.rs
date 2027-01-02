@@ -591,6 +591,7 @@ async fn a_device_that_waits_uses_no_connected_account() {
             vera_protocol::DeviceKind::Phone,
             None,
             true,
+            &Default::default(),
         )
         .await
         .unwrap()

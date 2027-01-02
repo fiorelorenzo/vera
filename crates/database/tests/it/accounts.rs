@@ -450,7 +450,7 @@ async fn a_person_sees_and_signs_out_their_own_devices_only() {
         t.db.open_session(sara, "Suo", DeviceKind::Desktop)
             .await
             .unwrap();
-    let listed = t.db.sessions(luca, desk).await.unwrap();
+    let listed = t.db.sessions(luca, desk, None).await.unwrap();
     let seen: Vec<_> = listed
         .iter()
         .map(|d| (d.name.as_str(), d.kind, d.current))

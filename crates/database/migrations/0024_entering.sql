@@ -3,6 +3,10 @@ set local role vera_keeper;
 -- A new device of a known person is let in at once, with the delicate things closed until a device of before says yes,
 -- or for a week: the hold that coming back by mail put on the whole account is now on the device that entered.
 alter table session add column held_until timestamptz;
+-- What the question to a device of before says of a new one, kept only while it waits: the system it says it runs,
+-- and the network it came from, to tell whether it is the one the person asking is on.
+alter table session add column system text check (system in ('mac', 'windows', 'linux', 'iphone', 'android'));
+alter table session add column entered_from text;
 
 -- Whoever is held today, for having come back by mail, stays held: every device of theirs until the same hour. A way
 -- in made since they came back goes with it: it is the mailbox's, and would get in with nothing held.

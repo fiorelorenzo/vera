@@ -460,6 +460,8 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 							made_at: 1798000000000,
 							current: false,
 							held_until: 1798600000000,
+							system: "iphone",
+							same_network: true,
 						},
 					],
 				},

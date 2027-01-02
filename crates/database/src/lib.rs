@@ -38,7 +38,7 @@ mod way_back;
 mod words;
 
 pub use conversations::{Page, StartWith};
-pub use entry::{Entered, HELD_DAYS, Numbers, PROOFS_A_DAY, SETS_A_DAY, Typed};
+pub use entry::{Entered, HELD_DAYS, Numbers, Origin, PROOFS_A_DAY, SETS_A_DAY, Typed};
 pub use invites::{Invitation, InvitedTo};
 pub use notes::{Listener, Note};
 pub use provider_accounts::{Connect, Connected, Cut, Cuts, ProviderAccount, SignIn, Times};

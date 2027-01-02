@@ -95,9 +95,16 @@ async fn a_code_can_remove_every_other_way_and_device_at_once() {
     assert!(t.db.passkey(luca, b"stolen").await.unwrap().is_none());
     assert!(t.db.passkey(luca, b"new").await.unwrap().is_some());
     let back =
-        t.db.enter(luca, "Telefono", DeviceKind::Phone, Some(&word), true)
-            .await
-            .unwrap();
+        t.db.enter(
+            luca,
+            "Telefono",
+            DeviceKind::Phone,
+            Some(&word),
+            true,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
     assert!(back.held_until.is_some());
     t.end().await;
 }

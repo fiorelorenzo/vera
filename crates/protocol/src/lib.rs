@@ -85,6 +85,18 @@ pub enum DeviceKind {
     Program,
 }
 
+/// The system a device runs, as it says itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum System {
+    Mac,
+    Windows,
+    Linux,
+    Iphone,
+    Android,
+}
+
 /// A device that is a program and not the app: the person is told of it where they work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -110,6 +122,11 @@ pub struct DeviceSession {
     /// A new device: until when passwords and connected accounts are closed to it. Milliseconds since 1970.
     #[ts(type = "number | null")]
     pub held_until: Option<i64>,
+    /// Of one that is held: the system it says it runs.
+    pub system: Option<System>,
+    /// Of one that is held: whether it got in from the network that whoever asks is on now. Nothing when the server
+    /// cannot tell.
+    pub same_network: Option<bool>,
 }
 
 /// A computer that is still let in.
@@ -231,6 +248,8 @@ pub struct Enter {
     /// How the person's other devices will call this one.
     pub device: String,
     pub kind: DeviceKind,
+    /// The system it runs, for the question to the devices of before.
+    pub system: Option<System>,
     /// The invitation whose link opened the app.
     pub invite: Option<String>,
     /// What this device was given when it signed itself out.

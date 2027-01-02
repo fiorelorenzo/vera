@@ -8,7 +8,7 @@
 use crate::{Database, Result, secret, words::Word};
 use sha2::{Digest, Sha256};
 use sqlx::types::Uuid;
-use vera_protocol::{AccountId, DeviceKind, SessionId};
+use vera_protocol::{AccountId, DeviceKind, SessionId, System};
 
 /// How long a new device waits with the delicate things closed, and how long a code guards what it was used on.
 pub const HELD_DAYS: i32 = 7;
@@ -45,6 +45,14 @@ pub struct Entered {
     pub token: String,
     /// Until when what is delicate is closed to it, in milliseconds since 1970.
     pub held_until: Option<i64>,
+}
+
+/// What the question to the devices of before says of a new one, kept only while it waits.
+#[derive(Debug, Clone, Default)]
+pub struct Origin {
+    pub system: Option<System>,
+    /// As two devices are compared, when there is something to compare.
+    pub network: Option<String>,
 }
 
 /// Of the numbers with their owner, so that the same six of two are not the same line.
@@ -211,8 +219,16 @@ impl Database {
         kind: DeviceKind,
         known: Option<&str>,
         held: bool,
+        origin: &Origin,
     ) -> Result<Entered> {
         let mut tx = self.gate.begin().await?;
+        // A wait that is over takes with it what was kept for its question.
+        sqlx::query(
+            "update session set system = null, entered_from = null
+             where held_until <= now() and (system is not null or entered_from is not null)",
+        )
+        .execute(&mut *tx)
+        .await?;
         let left: Option<(Option<i64>,)> = match known {
             Some(known) => {
                 sqlx::query_as(
@@ -241,8 +257,9 @@ impl Database {
         let token = secret::new();
         let session = Uuid::now_v7();
         let held_until: Option<i64> = sqlx::query_scalar(
-            "insert into session (id, token, account_id, name, kind, held_until)
-             values ($1, $2, $3, $4, $5, case when $6::bigint is not null then to_timestamp($6::bigint / 1000000.0) end)
+            "insert into session (id, token, account_id, name, kind, held_until, system, entered_from)
+             values ($1, $2, $3, $4, $5, case when $6::bigint is not null then to_timestamp($6::bigint / 1000000.0) end,
+                 case when $6::bigint is not null then $7 end, case when $6::bigint is not null then $8 end)
              returning case when held_until > now() then (extract(epoch from held_until) * 1000)::bigint end",
         )
         .bind(session)
@@ -251,6 +268,8 @@ impl Database {
         .bind(name)
         .bind(kind.word())
         .bind(until)
+        .bind(origin.system.map(Word::word))
+        .bind(&origin.network)
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -294,7 +313,7 @@ impl Database {
         device: SessionId,
     ) -> Result<Option<String>> {
         Ok(sqlx::query_scalar(
-            "update session set held_until = null
+            "update session set held_until = null, system = null, entered_from = null
              where id = $1 and account_id = $2 and held_until > now()
                  and exists (select from session where id = $3 and account_id = $2 and expires_at > now()
                      and coalesce(held_until <= now(), true))

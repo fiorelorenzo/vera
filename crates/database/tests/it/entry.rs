@@ -113,9 +113,16 @@ async fn enter(
     known: Option<&str>,
     new: bool,
 ) -> vera_database::Entered {
-    db.enter(who, "Telefono", DeviceKind::Phone, known, new)
-        .await
-        .unwrap()
+    db.enter(
+        who,
+        "Telefono",
+        DeviceKind::Phone,
+        known,
+        new,
+        &Default::default(),
+    )
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
