@@ -124,6 +124,9 @@ struct Asked {
     /// Where the six numbers were sent, while they are waited for.
     #[serde(default)]
     email: Option<String>,
+    /// The browser was opened and has not come back: a reopened app waits for it only then.
+    #[serde(default)]
+    browser: bool,
     /// Of the mails of an account made on the way.
     #[serde(default)]
     language: String,
@@ -316,10 +319,10 @@ impl Gate {
                 gate.enter(session).await;
             }
             Ok(_) => {
-                // Still waiting, if the system stopped the app while the browser was in front. Numbers waited for are
-                // typed in the app, which asks about them (`entrance`).
+                // Still waiting, if the system stopped the app while the browser was in front. Anything else is the start,
+                // where numbers waited for are asked about (`entrance`).
                 let invited = gate.invite().is_some();
-                if gate.asked().is_some_and(|asked| asked.email.is_none()) {
+                if gate.asked().is_some_and(|asked| asked.browser) {
                     let waiting = Access::Waiting { note: None };
                     gate.state.send_replace(waiting);
                 } else {
@@ -455,6 +458,7 @@ impl Gate {
             Api::new(&asked.server)?.reachable().await?;
         }
         asked.email = None;
+        asked.browser = true;
         asked.language = language.into();
         // The time to come back starts over with the browser.
         asked.at = now();
@@ -481,6 +485,7 @@ impl Gate {
                 verifier: secret()?,
                 at: now(),
                 email: None,
+                browser: false,
                 language: String::new(),
             }),
         }
@@ -568,6 +573,8 @@ impl Gate {
         };
         let api = Api::new(&asked.server)?;
         // Kept first: sent and not kept, they could not be typed.
+        let before = asked.clone();
+        asked.browser = false;
         asked.email = Some(email.into());
         asked.language = language.into();
         asked.at = now();
@@ -576,8 +583,8 @@ impl Gate {
             .send_body(Method::POST, "/api/entry/numbers", &body)
             .await
         {
-            asked.email = None;
-            self.write(ASKED, &asked)?;
+            // Numbers sent before this try are still good.
+            self.write(ASKED, &before)?;
             return Err(failure);
         }
         Ok(())
@@ -857,6 +864,7 @@ impl Gate {
                         "later" => Note::Later,
                         _ => Note::Failed,
                     });
+                    self.waited_enough(asked);
                     self.state
                         .send_replace(signed_out(note, self.invite().is_some()));
                 }
@@ -897,6 +905,7 @@ impl Gate {
                 _ => None,
             };
             if let Some(note) = refused {
+                self.waited_enough(asked);
                 self.state
                     .send_replace(signed_out(Some(note), self.invite().is_some()));
                 return;
@@ -910,6 +919,13 @@ impl Gate {
             });
             self.state.send_replace(Access::Waiting { note });
         }
+    }
+
+    /// The browser is waited for no more, also by the app opened again.
+    fn waited_enough(&self, mut asked: Asked) {
+        asked.browser = false;
+        // Not kept, it is waited for once more, with its way out.
+        let _ = self.write(ASKED, &asked);
     }
 
     async fn exchange(&self, asked: &Asked, code: String) -> Result<Session, Failure> {

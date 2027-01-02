@@ -6,7 +6,7 @@ export const failures = words({
 	it: {
 		offline: "Il server non risponde. Controlla la connessione e riprova.",
 		expired: "Non è più valido. Ricomincia da capo.",
-		later: "Troppi tentativi. Aspetta qualche minuto e riprova.",
+		later: "Troppi tentativi. Riprova più tardi, o domani.",
 		signed_out: "L'accesso di questo dispositivo è terminato. Accedi di nuovo.",
 		unknown: "Non c'è più.",
 		no_server:
@@ -31,7 +31,7 @@ export const failures = words({
 	en: {
 		offline: "The server does not answer. Check your connection and try again.",
 		expired: "This is no longer valid. Start again.",
-		later: "Too many tries. Wait a few minutes and try again.",
+		later: "Too many tries. Try again later, or tomorrow.",
 		signed_out: "This device is no longer signed in. Sign in again.",
 		unknown: "It is not there any more.",
 		no_server:

@@ -593,3 +593,219 @@ describe("devices", () => {
 		await page.done();
 	}, 30_000);
 });
+
+/* A paste as the system does it: the field is told first, and inserts by itself only when nothing else did. */
+const paste = (page: Page, selector: string, copied: string) =>
+	page.$eval(
+		selector,
+		(field, copied) => {
+			(field as HTMLInputElement).focus();
+			const data = new DataTransfer();
+			data.setData("text/plain", copied);
+			const told = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+			if (field.dispatchEvent(told)) document.execCommand("insertText", false, copied);
+		},
+		copied,
+	);
+
+describe("no dead end, and nothing lost", () => {
+	const six = "input[autocomplete=one-time-code]";
+	const mailed = { mail: true, outside: "Google", finger: null, numbers_sent_to: "luca@example.com" };
+
+	test("a name that cannot be given is left: there is a way back", async () => {
+		const page = await open({ state: { access: { is: "naming" } }, fails: { name_newcomer: "expired" } });
+		await page.type("input[autocomplete=name]", "Sara Riva");
+		await press(page, "Entra");
+		await has(page, "Ricomincia da capo");
+		await press(page, "Indietro");
+		await title(page, "Crea il tuo account");
+		expect(await calls(page, "cancel_sign_in")).toHaveLength(1);
+		await page.done();
+	}, 30_000);
+
+	test("an invitation and the fingerprint screen are left too", async () => {
+		const invited = await open({
+			state: {
+				access: { is: "signed_out", note: null, invited: true },
+				entrance: { ...mailed, numbers_sent_to: null },
+				invitation: { email: "giulia@example.com", team: "Studio Nord", by: "Luca Ferri" },
+			},
+		});
+		await has(invited, "Studio Nord");
+		await press(invited, "Lascia l'invito");
+		await title(invited, "Crea il tuo account");
+		await invited.done();
+		const kept = await open({
+			state: { ...out, entrance: { ...mailed, numbers_sent_to: null, finger: "Luca Ferri" } },
+		});
+		await press(kept, "Usa la mail");
+		await press(kept, "Indietro");
+		await title(kept, "Rieccoti, Luca Ferri");
+		await kept.done();
+	}, 30_000);
+
+	test("the numbers are corrected at their end, wherever the press fell", async () => {
+		const page = await open({ state: { ...out, entrance: mailed } });
+		await page.type(six, "12345");
+		await page.keyboard.press("Home");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		await page.type(six, "6");
+		await page.waitForSelector("nav");
+		expect(await calls(page, "type_numbers")).toEqual([{ code: "123456", name: null }]);
+		await page.done();
+	}, 30_000);
+
+	test("six numbers pasted over a few typed ones take their place", async () => {
+		const page = await open({ state: { ...out, entrance: mailed } });
+		await page.type(six, "99");
+		await paste(page, six, "123 456");
+		await page.waitForSelector("nav");
+		expect(await calls(page, "type_numbers")).toEqual([{ code: "123456", name: null }]);
+		await page.done();
+	}, 30_000);
+
+	test("the limit of the day does not promise minutes", async () => {
+		const page = await open({
+			state: { ...out, entrance: { ...mailed, numbers_sent_to: null } },
+			fails: { ask_numbers: "later" },
+		});
+		await page.type("input[type=email]", "luca@example.com");
+		await press(page, "Continua");
+		await has(page, "domani");
+		await page.done();
+	}, 30_000);
+
+	test("a device that waits is announced once, however often the account is read", async () => {
+		const phone = { id: "d2", name: "iPhone", kind: "phone", used_at: 0, made_at: 0, current: false, held_until: 1 };
+		const page = await open({ state: world({ account_of: { ...ME, waiting: [phone] } }) });
+		await announced(page, "È il tuo nuovo telefono?");
+		await page.evaluate(() => {
+			const times = () => {
+				for (const region of document.querySelectorAll('[role="status"]')) {
+					if (region.textContent === "") (window as unknown as { again: boolean }).again = true;
+				}
+			};
+			new MutationObserver(times).observe(document.body, { subtree: true, childList: true, characterData: true });
+		});
+		const reads = (await calls(page, "account")).length;
+		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect((await calls(page, "account")).length).toBeGreaterThan(reads);
+		expect(await page.evaluate(() => (window as unknown as { again?: boolean }).again)).toBeUndefined();
+		await page.done();
+	}, 30_000);
+
+	test("codes shown once stay until the person says done", async () => {
+		const page = await open({ state: world({ account_of: ME }) });
+		await settings(page);
+		await press(page, "Accesso", "[data-settings-pages] button");
+		await has(page, "luca@example.com");
+		await press(page, "Crea codici");
+		await page.waitForSelector(`dialog[open] ${six}`);
+		await page.type(`dialog[open] ${six}`, "111111");
+		// Said also to whoever does not see the screen.
+		await announced(page, "I numeri non sono giusti. Controlla l'ultima mail.");
+		await page.type(`dialog[open] ${six}`, "123456");
+		await has(page, "AB2C-DE3F-GH4J");
+		await page.keyboard.press("Escape");
+		await page.keyboard.press("Escape");
+		await page.mouse.click(5, 5);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await text(page)).toContain("AB2C-DE3F-GH4J");
+		await press(page, "Fatto", "dialog[open] button");
+		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		await page.done();
+	}, 30_000);
+
+	test("codes being made are not left behind by closing", async () => {
+		const page = await open({ state: world({ account_of: ME }), silent: ["make_codes"] });
+		await settings(page);
+		await press(page, "Accesso", "[data-settings-pages] button");
+		await has(page, "luca@example.com");
+		await press(page, "Crea codici");
+		await page.waitForSelector(`dialog[open] ${six}`);
+		await page.type(`dialog[open] ${six}`, "123456");
+		await page.keyboard.press("Escape");
+		await page.mouse.click(5, 5);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await page.$("dialog[open]")).not.toBeNull();
+		await page.done();
+	}, 30_000);
+
+	test("an invitation that could not be read is read when the server answers again", async () => {
+		const page = await open({
+			state: {
+				access: { is: "signed_out", note: null, invited: true },
+				entrance: { ...mailed, numbers_sent_to: null },
+				invitation: { email: "giulia@example.com", team: "Studio Nord", by: "Luca Ferri" },
+			},
+			fails: { invitation: "offline" },
+		});
+		await has(page, "Il server non risponde");
+		await page.evaluate(() => {
+			delete (window as unknown as { __seed: { fails: Record<string, string> } }).__seed.fails.invitation;
+		});
+		await has(page, "Studio Nord");
+		expect(await page.$("main [data-tone]")).toBeNull();
+		await page.done();
+	}, 30_000);
+});
+
+describe("the numbers and the yes", () => {
+	const mailed = { mail: true, outside: "Google", finger: null, numbers_sent_to: "luca@example.com" };
+
+	test("who the day's limit keeps from the numbers can still use a code", async () => {
+		const page = await open({
+			state: { ...out, entrance: { ...mailed, numbers_sent_to: null } },
+			fails: { ask_numbers: "later" },
+		});
+		await page.type("input[type=email]", "luca@example.com");
+		await press(page, "Continua");
+		await has(page, "domani");
+		await press(page, "Non hai più la mail? Usa un codice");
+		await title(page, "Continua nel browser");
+		expect(await calls(page, "come_back")).toHaveLength(1);
+		await page.done();
+	}, 30_000);
+
+	test("sent again is said only when it was", async () => {
+		const page = await open({ state: { ...out, entrance: mailed }, fails: { ask_numbers: "mail_failed" } });
+		await page.evaluate(() => {
+			new MutationObserver(() => {
+				if (document.body.textContent?.includes("Mandata di nuovo.")) {
+					(window as unknown as { claimed: boolean }).claimed = true;
+				}
+			}).observe(document.body, { subtree: true, childList: true, characterData: true });
+		});
+		await press(page, "Non è arrivata? Rimandala");
+		await has(page, "La mail non è partita");
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(await page.evaluate(() => (window as unknown as { claimed?: boolean }).claimed)).toBeUndefined();
+		await page.done();
+	}, 30_000);
+
+	test("the yes among the devices asks what the question asks", async () => {
+		const phone = {
+			id: "d2",
+			name: "iPhone",
+			kind: "phone",
+			system: "iphone",
+			same_network: false,
+			used_at: 0,
+			made_at: 0,
+			current: false,
+			held_until: Date.UTC(2027, 0, 9),
+		};
+		const here = { ...phone, id: "d1", name: "Studio", kind: "desktop", current: true, held_until: null };
+		const page = await open({ state: world({ account_of: ME, devices: [here, phone] }) });
+		await devices(page);
+		await press(page, "Apri password e account a iPhone");
+		await has(page, "È il tuo nuovo telefono?");
+		await has(page, "È entrato da una rete diversa");
+		expect(await calls(page, "admit_device")).toEqual([]);
+		await press(page, "Sì, è mio", "dialog[open] button");
+		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		expect(await calls(page, "admit_device")).toEqual([{ device: "d2" }]);
+		await page.done();
+	}, 30_000);
+});

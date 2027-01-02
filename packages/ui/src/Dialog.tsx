@@ -8,18 +8,21 @@ const all = words({ it: { close: "Chiudi" }, en: { close: "Close" } });
 /**
  * Something to decide before going on: in the middle of a large screen, a sheet from the bottom of a phone. Escape, the
  * close button and a tap outside close it, and the focus goes back where it was. The element inside marked
- * `data-autofocus` has the focus when it opens, otherwise the close button.
+ * `data-autofocus` has the focus when it opens, otherwise the close button. `kept` is a dialog that holds what would
+ * be lost: only its own buttons close it.
  */
 export function Dialog({
 	open,
 	onClose,
 	title,
 	children,
+	kept = false,
 }: {
 	open: boolean;
 	onClose(): void;
 	title: string;
 	children: ReactNode;
+	kept?: boolean;
 }) {
 	const say = useWords(all);
 	const id = useId();
@@ -52,15 +55,19 @@ export function Dialog({
 			onCancel={(event) => {
 				if (event.target !== event.currentTarget) return;
 				event.preventDefault();
-				onClose();
+				if (!kept) onClose();
 			}}
 			// The browser can still close it without asking, on a second Escape.
-			onClose={(event) => open && !event.currentTarget.open && onClose()}
+			onClose={(event) => {
+				if (!open || event.currentTarget.open) return;
+				if (kept) event.currentTarget.showModal();
+				else onClose();
+			}}
 			onPointerDown={(event) => {
 				outside.current = event.target === event.currentTarget;
 			}}
 			onClick={(event) => {
-				if (outside.current && event.target === event.currentTarget) onClose();
+				if (!kept && outside.current && event.target === event.currentTarget) onClose();
 				outside.current = false;
 			}}
 		>
@@ -68,7 +75,7 @@ export function Dialog({
 				<div className={look.inside}>
 					<header>
 						<h2 id={id}>{title}</h2>
-						<IconButton icon="close" label={say.close} onClick={onClose} />
+						{!kept && <IconButton icon="close" label={say.close} onClick={onClose} />}
 					</header>
 					{children}
 				</div>

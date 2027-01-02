@@ -11,9 +11,8 @@ import {
 	type Entrance,
 	entrance,
 	type Failure,
+	forgetInvitation,
 	forgetNumbers,
-	type Invitation,
-	invitation,
 	nameNewcomer,
 	signIn,
 	signInOutside,
@@ -37,6 +36,7 @@ import {
 import { type FormEvent, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
 import google from "./google.svg";
+import { useInvitation } from "./invitation";
 import { useShown } from "./shown";
 import { useAttention, Way } from "./Way";
 import look from "./Way.module.css";
@@ -76,6 +76,8 @@ const all = words({
 		waitingMore: "Fai quello che chiede la pagina che si è aperta: poi torni qui da solo.",
 		again: "Apri di nuovo il browser",
 		cancel: "Annulla",
+		back: "Indietro",
+		leave: "Lascia l'invito",
 		entering: "Accesso in corso…",
 		retry: "Riprova",
 		asking: "Chiedo al server come si entra",
@@ -121,6 +123,8 @@ const all = words({
 		waitingMore: "Do what the page that opened asks: you come back here by yourself.",
 		again: "Open the browser again",
 		cancel: "Cancel",
+		back: "Back",
+		leave: "Leave the invitation",
 		entering: "Signing in…",
 		retry: "Retry",
 		asking: "Asking the server how to get in",
@@ -165,7 +169,6 @@ export function SignIn({
 	const shown = useShown();
 	const language = useContext(LanguageContext);
 	const [door, setDoor] = useState<Entrance>();
-	const [invite, setInvite] = useState<Invitation | null>(null);
 	const [email, setEmail] = useState("");
 	const [sent, setSent] = useState<string>();
 	const [newcomer, setNewcomer] = useState(false);
@@ -193,16 +196,10 @@ export function SignIn({
 	useEffect(() => {
 		if (signedOut) load();
 	}, [signedOut, load]);
+	const { invite, unread } = useInvitation(invited);
 	useEffect(() => {
-		if (!invited) return setInvite(null);
-		invitation().then(
-			(found) => {
-				setInvite(found);
-				if (found) setEmail(found.email);
-			},
-			(error) => setFailed(failureOf(error)),
-		);
-	}, [invited]);
+		if (invite) setEmail(invite.email);
+	}, [invite]);
 	useEffect(() => {
 		if (wait <= 0) return;
 		const timer = window.setTimeout(() => setWait((left) => left - 1), 1000);
@@ -236,6 +233,7 @@ export function SignIn({
 	const send = (to: string) =>
 		run(async () => {
 			await askNumbers(to, language);
+			if (to === sent) announce(say.resent);
 			setSent(to);
 			setCode("");
 			setNewcomer(false);
@@ -274,7 +272,7 @@ export function SignIn({
 	// What the browser brought back is said with what to do about the browser.
 	const own = note === "ended" || note === "kept" || note === "offline" || note === "expired";
 	const noted = own ? say[note] : note ? said[note] : undefined;
-	const why = failed ? said[failed] : noted;
+	const why = failed ? said[failed] : unread ? said[unread] : noted;
 	useEffect(() => {
 		if (why) announce(why);
 	}, [why]);
@@ -367,9 +365,7 @@ export function SignIn({
 					className={look.link ?? ""}
 					busy={busy && code.length < 6}
 					disabled={wait > 0}
-					onClick={() => {
-						void send(sent ?? "").then(() => announce(say.resent));
-					}}
+					onClick={() => void send(sent ?? "")}
 				>
 					{wait > 0 ? say.resendIn.replace("{n}", String(wait)) : say.resend}
 				</Button>
@@ -418,6 +414,12 @@ export function SignIn({
 				)}
 				{!door.mail && !door.outside && <Notice tone="warning">{say.nothing}</Notice>}
 				{invite?.team && <p className={look.hint}>{say.team.replace("{team}", invite.team)}</p>}
+				{/* Whoever is kept from new numbers still has the codes, which ask for none. */}
+				{(failed === "later" || note === "later") && (
+					<Button kind="quiet" className={look.link ?? ""} onClick={() => browser("code")}>
+						{say.lost}
+					</Button>
+				)}
 			</div>
 		) : failed ? (
 			<div className={look.actions}>
@@ -430,7 +432,25 @@ export function SignIn({
 
 	return (
 		<Way arriving={arriving} onArrived={onArrived} mood={mood} attending={attending}>
+			{/* A way back from every step that is not where one starts. */}
 			{step === "numbers" && <IconButton icon="back" label={say.address} className={look.back ?? ""} onClick={back} />}
+			{step === "name" && (
+				<IconButton
+					icon="back"
+					label={say.back}
+					className={look.back ?? ""}
+					onClick={() => {
+						back();
+						if (access.is === "naming") void cancelSignIn();
+					}}
+				/>
+			)}
+			{step === "start" && invite && (
+				<IconButton icon="back" label={say.leave} className={look.back ?? ""} onClick={() => void forgetInvitation()} />
+			)}
+			{step === "start" && !invite && byMail && door?.finger && (
+				<IconButton icon="back" label={say.back} className={look.back ?? ""} onClick={() => setByMail(false)} />
+			)}
 			{step === "start" && invite?.team && (
 				<p className={look.invited}>{say.invited.replace("{by}", invite.by ?? "")}</p>
 			)}

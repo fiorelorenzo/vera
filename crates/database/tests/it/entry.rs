@@ -234,3 +234,32 @@ async fn a_held_device_lets_in_no_computer_and_gets_no_token() {
         .unwrap();
     t.end().await;
 }
+
+#[tokio::test]
+async fn where_a_device_got_in_from_is_forgotten_when_its_wait_ends_with_nobody_getting_in() {
+    let t = Fresh::new().await;
+    let db = &t.db;
+    let (luca, _) = db.open_account("Luca", "luca@example.com").await.unwrap();
+    enter(db, luca, None, true).await;
+    sql(
+        &t,
+        "update session set entered_from = '192.0.2.7', system = 'mac'",
+    )
+    .await;
+    let kept = |count| {
+        format!(
+            "do $$ begin assert (select count(*) from session
+             where entered_from is not null or system is not null) = {count}; end $$"
+        )
+    };
+    db.forget_origins().await.unwrap();
+    sql(&t, &kept(1)).await;
+    sql(
+        &t,
+        "update session set held_until = now() - interval '1 second'",
+    )
+    .await;
+    db.forget_origins().await.unwrap();
+    sql(&t, &kept(0)).await;
+    t.end().await;
+}

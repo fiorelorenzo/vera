@@ -48,15 +48,31 @@ export function CodesDialog({
 	onMade(): void;
 }) {
 	const say = useWords(all);
+	// Codes being made replace the old ones, and codes made are shown only once: neither is left by chance.
+	const [kept, setKept] = useState(false);
+	const close = () => {
+		setKept(false);
+		onClose();
+	};
 	return (
-		<Dialog open={open} onClose={onClose} title={say.title}>
-			{open && <Making email={email} onClose={onClose} onMade={onMade} />}
+		<Dialog open={open} onClose={close} title={say.title} kept={kept}>
+			{open && <Making email={email} onClose={close} onMade={onMade} onKept={setKept} />}
 		</Dialog>
 	);
 }
 
 /** From the numbers to the codes, once for each time the dialog opens. */
-function Making({ email, onClose, onMade }: { email: string; onClose(): void; onMade(): void }) {
+function Making({
+	email,
+	onClose,
+	onMade,
+	onKept,
+}: {
+	email: string;
+	onClose(): void;
+	onMade(): void;
+	onKept(kept: boolean): void;
+}) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const [sent, setSent] = useState(false);
@@ -81,16 +97,26 @@ function Making({ email, onClose, onMade }: { email: string; onClose(): void; on
 		setFailed(undefined);
 		if (value.length !== 6) return;
 		setBusy(true);
+		onKept(true);
 		makeCodes(value)
 			.then(
 				(made) => {
 					setCodes(made);
 					onMade();
 				},
-				(error) => setFailed(failureOf(error)),
+				(error) => {
+					onKept(false);
+					setFailed(failureOf(error));
+				},
 			)
 			.finally(() => setBusy(false));
 	};
+
+	const numbers = failed === "wrong_numbers" || failed === "numbers_over";
+	const why = numbers ? said[failed] : undefined;
+	useEffect(() => {
+		if (why) announce(why);
+	}, [why]);
 
 	if (codes) {
 		const copy = () =>
@@ -115,20 +141,12 @@ function Making({ email, onClose, onMade }: { email: string; onClose(): void; on
 			</div>
 		);
 	}
-	const numbers = failed === "wrong_numbers" || failed === "numbers_over";
 	return (
 		<div className={look.codes}>
 			{sent ? (
 				<>
 					<p>{say.sentTo.replace("{email}", email)}</p>
-					<CodeField
-						label={say.numbers}
-						value={typed}
-						onChange={type}
-						busy={busy}
-						error={numbers ? said[failed] : undefined}
-						autoFocus
-					/>
+					<CodeField label={say.numbers} value={typed} onChange={type} busy={busy} error={why} autoFocus />
 				</>
 			) : (
 				!failed && <Waiting>{say.sending}</Waiting>

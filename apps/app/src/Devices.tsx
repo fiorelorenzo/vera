@@ -1,6 +1,5 @@
 import {
 	type Account,
-	admitDevice,
 	type Computer,
 	type DeviceSession,
 	eraseKept,
@@ -39,6 +38,7 @@ import look from "./Devices.module.css";
 import { failureOf, failures } from "./failures";
 import { named } from "./folders";
 import { Join } from "./Join";
+import { DeviceQuestion } from "./Recovery";
 import { ThisComputer, type ThisComputerState } from "./ThisComputer";
 
 const all = words({
@@ -298,7 +298,7 @@ export function Devices({
 		`${device.current ? say.here : say[device.kind]} · ${
 			device.current ? say[device.kind] : `${say.used} ${format.dateTime(device.used_at)}`
 		}`;
-	const admit = (device: DeviceSession) => admitDevice(device.id).then(load, (error) => setFailed(failureOf(error)));
+	const [asked, setAsked] = useState<DeviceSession>();
 	/** What is wrong with a computer, a sentence each. */
 	const wrong = ({ missing, machine }: Computer) => [
 		...(missing ? [say.asks] : []),
@@ -376,7 +376,7 @@ export function Devices({
 									(device.current || held === null) && (
 										<>
 											{device.held_until !== null && held === null && (
-												<Button aria-label={`${say.admitOne} ${device.name}`} onClick={() => void admit(device)}>
+												<Button aria-label={`${say.admitOne} ${device.name}`} onClick={() => setAsked(device)}>
 													{say.admit}
 												</Button>
 											)}
@@ -478,6 +478,8 @@ export function Devices({
 					{erasing ? say.erasing : say.kept}
 				</Notice>
 			)}
+
+			<DeviceQuestion device={asked} onClose={() => setAsked(undefined)} onTried={load} />
 
 			<Dialog
 				open={!!confirm}

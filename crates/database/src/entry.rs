@@ -222,13 +222,6 @@ impl Database {
         origin: &Origin,
     ) -> Result<Entered> {
         let mut tx = self.gate.begin().await?;
-        // A wait that is over takes with it what was kept for its question.
-        sqlx::query(
-            "update session set system = null, entered_from = null
-             where held_until <= now() and (system is not null or entered_from is not null)",
-        )
-        .execute(&mut *tx)
-        .await?;
         let left: Option<(Option<i64>,)> = match known {
             Some(known) => {
                 sqlx::query_as(
@@ -302,6 +295,18 @@ impl Database {
             .await?;
         tx.commit().await?;
         Ok(token)
+    }
+
+    /// A wait that is over takes with it what was kept for its question. Run now and then, by itself: nobody has to
+    /// get in for it.
+    pub async fn forget_origins(&self) -> Result<()> {
+        sqlx::query(
+            "update session set system = null, entered_from = null
+             where held_until <= now() and (system is not null or entered_from is not null)",
+        )
+        .execute(&self.gate)
+        .await?;
+        Ok(())
     }
 
     /// A device from before says yes to a held one: what is delicate opens to it now. Gives its name; nothing when

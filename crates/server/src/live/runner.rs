@@ -57,7 +57,8 @@ const TAKEN: &str = "this computer was removed, or connected again";
 /// The wait before the database is asked again when it had no room.
 const BUSY_AGAIN: Duration = Duration::from_millis(200);
 
-/// Turns off, now and then, the computers whose line nobody serves any more.
+/// Turns off, now and then, the computers whose line nobody serves any more, and forgets where a device got in from
+/// once its wait is over.
 pub async fn watch_computers(db: Database) {
     let mut every = time::interval(SEEN_EVERY);
     every.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -65,6 +66,9 @@ pub async fn watch_computers(db: Database) {
         every.tick().await;
         if let Err(error) = db.lose_computers(LOST_AFTER).await {
             tracing::warn!("computers that are gone could not be turned off: {error}");
+        }
+        if let Err(error) = db.forget_origins().await {
+            tracing::warn!("where devices got in from could not be forgotten: {error}");
         }
     }
 }

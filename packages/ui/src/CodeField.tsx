@@ -16,6 +16,7 @@ const LENGTH = 6;
  * The six numbers of a mail, drawn as six places over one field: a paste and the system's autofill fill them at once.
  * Whatever is written that is not a number is left out. `busy` while they are checked, and they say so by moving.
  * Numbers that were refused stay, to be compared with the mail; what is written or pasted after all six replaces them.
+ * The caret is unseen, so it is kept at the end: what is typed goes where the ring is.
  */
 export function CodeField({
 	label,
@@ -55,6 +56,20 @@ export function CodeField({
 					readOnly={busy}
 					aria-invalid={!!error}
 					aria-describedby={error ? wrong : undefined}
+					onSelect={(event) => {
+						const field = event.currentTarget;
+						const { selectionStart: from, selectionEnd: to, value: written } = field;
+						// All of it selected is on purpose, and replaced by what comes.
+						if (from === 0 && to === written.length) return;
+						field.setSelectionRange(written.length, written.length);
+					}}
+					onPaste={(event) => {
+						event.preventDefault();
+						if (busy) return;
+						const pasted = event.clipboardData.getData("text").replace(/\D/g, "");
+						// A whole code takes the place of whatever was there.
+						onChange((pasted.length < LENGTH ? value + pasted : pasted).slice(0, LENGTH));
+					}}
 					onChange={(event) => {
 						let typed = event.target.value.replace(/\D/g, "");
 						if (error && value.length === LENGTH && typed.length > LENGTH && typed.startsWith(value)) {
