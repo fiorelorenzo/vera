@@ -3,11 +3,12 @@ import {
 	forgetModelSignIn,
 	type ModelWay,
 	openLink,
+	type SignInKind,
 	type SigningIn,
 	tellModelSignIn,
 } from "@vera/client";
 import { announce, Button, Field, Icon, IconButton, Notice, useWaiting, useWords, Waiting, words } from "@vera/ui";
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
 import look from "./Models.module.css";
 
@@ -19,6 +20,8 @@ const all = words({
 		slow: "Ci sta mettendo più del solito.",
 		checking: "Controllo",
 		inBrowser: "Continua nel browser",
+		openBrowser: "Apri il browser",
+		copyAndOpen: "Copia il codice e apri il browser",
 		openAgain: "Apri di nuovo il browser",
 		stuck: "Non riesci?",
 		where: "Dove hai l'account?",
@@ -26,7 +29,6 @@ const all = words({
 		awsRegion: "Regione AWS, per esempio eu-central-1",
 		copyLink: "Copia l'indirizzo della pagina",
 		code: "Scrivi questo codice nel browser:",
-		copyCode: "Copia il codice",
 		copied: "Copiato.",
 		notCopied: "Non è stato possibile copiare.",
 		notLoading: "Quando hai confermato, la pagina può non caricarsi: copia il suo indirizzo e incollalo qui.",
@@ -54,7 +56,9 @@ const all = words({
 		noKey: "Non è stata data nessuna chiave.",
 		ownAddress: "Un indirizzo personale o aziendale non si può ancora collegare.",
 		refused: "Il fornitore ha rifiutato il collegamento.",
-		otherAccount: "Hai usato un altro account. Riprova con quello di prima.",
+		otherAccount: "Hai usato un altro account. Esci dal sito del fornitore e riprova con quello di prima.",
+		otherThan: (provider: string, who: string) =>
+			`Hai usato un altro account. Esci da ${provider} nel browser e riprova con ${who}.`,
 		retry: "Riprova",
 		close: "Chiudi",
 		codeSetting:
@@ -70,6 +74,8 @@ const all = words({
 		slow: "This is taking longer than usual.",
 		checking: "Checking",
 		inBrowser: "Go on in your browser",
+		openBrowser: "Open the browser",
+		copyAndOpen: "Copy the code and open the browser",
 		openAgain: "Open the browser again",
 		stuck: "Can't get in?",
 		where: "Where is your account?",
@@ -77,7 +83,6 @@ const all = words({
 		awsRegion: "AWS region, for example eu-central-1",
 		copyLink: "Copy the page's address",
 		code: "Type this code in your browser:",
-		copyCode: "Copy the code",
 		copied: "Copied.",
 		notCopied: "It could not be copied.",
 		notLoading: "Once you have confirmed, the page may not load: copy its address and paste it here.",
@@ -105,7 +110,10 @@ const all = words({
 		noKey: "No key was given.",
 		ownAddress: "A custom or company address cannot be connected yet.",
 		refused: "The provider refused the connection.",
-		otherAccount: "You used a different account. Try again with the one from before.",
+		otherAccount:
+			"You used a different account. Sign out on the provider's site and try again with the one from before.",
+		otherThan: (provider: string, who: string) =>
+			`You used a different account. Sign out of ${provider} in your browser and try again with ${who}.`,
 		retry: "Retry",
 		close: "Close",
 		codeSetting:
@@ -153,6 +161,9 @@ function here(): string {
 	return zone.startsWith("America/") ? "US" : "International";
 }
 
+/** The ways whose page takes only their kind of account: the others are shown before the browser opens. */
+const NO_WAY_OUT: Record<string, true> = { kiro: true };
+
 /** How long the provider may take before it is said to be slow. */
 const SLOW_MS = 6000;
 
@@ -177,14 +188,14 @@ export function SettingNote({ setting }: { setting: string }) {
 }
 
 /** Why a sign-in failed, in our words where the server or the account service say it by a code. */
-function why(error: string, say: (typeof all)["it"]) {
+function why(error: string, say: (typeof all)["it"], provider: string, previous: string | undefined) {
 	const known: Record<string, string> = {
 		interrupted: say.interrupted,
 		"The sign-in stopped": say.interrupted,
 		switched_off: say.switchedOff,
 		"No key was given": say.noKey,
 		"A custom or Enterprise address is not supported yet.": say.ownAddress,
-		other_account: say.otherAccount,
+		other_account: previous ? say.otherThan(provider, previous) : say.otherAccount,
 	};
 	return known[error];
 }
@@ -194,6 +205,9 @@ export function SignIn({
 	signing,
 	name,
 	inside,
+	way,
+	previous,
+	listed,
 	others,
 	started,
 	onInstead,
@@ -205,9 +219,15 @@ export function SignIn({
 	name: string;
 	/** It is drawn in the row of the account it renews, which already says the name. */
 	inside?: boolean | undefined;
+	/** What the person does in this sign-in. */
+	way: SignInKind | undefined;
+	/** Whose the account is that is being signed in again. */
+	previous: string | undefined;
+	/** The account it connected is in the list of the person's accounts. */
+	listed: boolean;
 	/** The sign-ins for an account of another kind, for who cannot get in with this one. */
 	others: readonly ModelWay[];
-	/** The person just started it: it takes the focus, and its page opens in the browser by itself. */
+	/** The person just started it: it takes the focus, and a page with nothing to read first opens by itself. */
 	started: boolean;
 	/** Takes the way that stands in for this one, where this one cannot work here. */
 	onInstead?: (() => void) | undefined;
@@ -225,6 +245,10 @@ export function SignIn({
 	const code = show?.code;
 	/** The page sends the browser back here, and this device hears it: nothing is left to paste. */
 	const heard = !!show?.returns_to && listening;
+	/** The person types or pastes back what the page gives them. */
+	const typedBack = !!ask || way === "key" || way === "paste" || (show?.returns_to ? !listening : paste);
+	/** The page this card opened last: before that, nothing says to go on there, or to open it again. */
+	const [openedUrl, setOpenedUrl] = useState<string>();
 	const title = `sign-in-${id}`;
 	const heading = useRef<HTMLHeadingElement>(null);
 	/** What could not be done about it. */
@@ -243,15 +267,20 @@ export function SignIn({
 	const contacting = status === "working" && !show && !ask;
 	const reaching = useWaiting(contacting);
 
+	/** Connected, and the list below does not hold it yet: saying so now would be said beside an empty list. */
+	const arriving = status === "connected" && !listed;
+	const known = why(error ?? "", say, name, previous);
 	const ended =
 		status === "connected"
-			? say.connected
+			? listed
+				? say.connected
+				: undefined
 			: status === "cancelled"
 				? say.cancelled
 				: status === "expired"
 					? say.expired
 					: status === "failed"
-						? (why(error ?? "", say) ?? say.refused)
+						? (known ?? say.refused)
 						: undefined;
 	useEffect(() => {
 		if (ended) announce(`${name}: ${ended}`);
@@ -273,24 +302,27 @@ export function SignIn({
 		(address: string) => {
 			setFailed(undefined);
 			setUnopened(false);
+			setOpenedUrl(address);
 			openLink(address).catch((cause) => {
+				setOpenedUrl(undefined);
 				setFailed(said[failureOf(cause)]);
 				setUnopened(true);
 			});
 		},
 		[said],
 	);
-	// No press that the app can make by itself: each page of a sign-in the person started opens once.
-	const opened = useRef<string>(undefined);
+	// No press that the app can make by itself, and no page in front of what has to be read: each page of a sign-in the
+	// person started is looked at once, when it first arrives, and opens only if it asks for nothing here.
+	const looked = useRef<string>(undefined);
 	const unheard = !!show?.returns_to && !listening;
-	/** Another way takes its place, and nothing of this one is shown meanwhile. */
-	const leaving = started && unheard && !!onInstead;
-	useEffect(() => {
-		if (!started || status !== "working" || !url || opened.current === url) return;
-		opened.current = url;
+	const byItself = !code && !typedBack && !!url?.startsWith("https://");
+	// Before the paint, so that a button for a page that opens by itself is never seen.
+	useLayoutEffect(() => {
+		if (!started || status !== "working" || !url || looked.current === url) return;
+		looked.current = url;
 		if (unheard && onInstead) onInstead();
-		else open(url);
-	}, [started, status, url, unheard, onInstead, open]);
+		else if (byItself) open(url);
+	}, [started, status, url, unheard, byItself, onInstead, open]);
 	const copy = (text: string) =>
 		navigator.clipboard.writeText(text).then(
 			() => {
@@ -299,6 +331,39 @@ export function SignIn({
 			},
 			() => setFailed(say.notCopied),
 		);
+	/** The browser has not been opened from here for the page there is, and nothing was said back about it. */
+	const first = !!url && openedUrl !== url && answered !== url;
+	const go = () => {
+		if (code) void copy(code);
+		if (url) open(url);
+	};
+	const upfront = status === "working" && first && !!NO_WAY_OUT[signIn.way];
+	/** What to do with what the page gives, said before it covers this. */
+	const hint =
+		way === "key" || ask?.secret
+			? say.copyKey
+			: ask || !typedBack || code
+				? undefined
+				: show?.returns_to
+					? say.notLoading
+					: say.pasteAddress;
+	const asked = ask && (
+		<Question
+			key={ask.message}
+			id={id}
+			ask={ask}
+			hinted={first}
+			inBrowser={!!show}
+			attempt={attempt}
+			onAnswered={() => setAnswered(url ?? "")}
+		/>
+	);
+	const pasting = show && paste && !ask && !heard && (
+		<Paste id={id} hint={first ? undefined : show.returns_to ? say.notLoading : say.pasteAddress} attempt={attempt} />
+	);
+	const copyAddress = url && unopened && (
+		<IconButton icon={copied === url ? "check" : "copy"} label={say.copyLink} onClick={() => void copy(url)} />
+	);
 
 	return (
 		<section className={look.signIn} aria-labelledby={title} data-status={status} data-inside={inside ? "" : undefined}>
@@ -312,18 +377,13 @@ export function SignIn({
 			{status === "working" && reaching && (
 				<Waiting long={{ after: SLOW_MS, words: say.slow }}>{say.contacting}</Waiting>
 			)}
-			{status === "working" && !reaching && !contacting && !leaving && (
+			{status === "working" && !reaching && !contacting && (
 				<>
 					{code && (
 						<>
 							<p>{say.code}</p>
 							<div className={look.code}>
 								<output>{code}</output>
-								<IconButton
-									icon={copied === code ? "check" : "copy"}
-									label={say.copyCode}
-									onClick={() => void copy(code)}
-								/>
 							</div>
 						</>
 					)}
@@ -332,46 +392,49 @@ export function SignIn({
 							{say.rejected}
 						</Notice>
 					)}
-					{ask ? (
-						<Question
-							key={ask.message}
-							id={id}
-							ask={ask}
-							inBrowser={!!show}
-							attempt={attempt}
-							onAnswered={() => setAnswered(url ?? "")}
-						/>
-					) : url && answered !== url ? (
-						// The provider's page is the person's to finish: nothing says it is taking long.
-						<Waiting long={false}>{say.inBrowser}</Waiting>
+					{first ? (
+						<>
+							{hint && <p>{hint}</p>}
+							<div className={look.actions}>
+								<Button kind="main" onClick={go}>
+									<Icon name="external" />
+									{code ? say.copyAndOpen : say.openBrowser}
+								</Button>
+								{copyAddress}
+							</div>
+							{/* Opened before the app was closed, maybe: what it gave can still be handed over. */}
+							{!started && (ask ? asked : pasting)}
+						</>
 					) : (
-						<Waiting>{say.checking}</Waiting>
-					)}
-					{show && paste && !ask && !heard && (
-						<Paste id={id} hint={show.returns_to ? say.notLoading : say.pasteAddress} attempt={attempt} />
-					)}
-					{url && (
-						<div className={look.actions}>
-							<Button kind="quiet" className={look.reopen ?? ""} onClick={() => open(url)}>
-								{say.openAgain}
-							</Button>
-							{unopened && (
-								<IconButton
-									icon={copied === url ? "check" : "copy"}
-									label={say.copyLink}
-									onClick={() => void copy(url)}
-								/>
+						<>
+							{ask ? (
+								asked
+							) : url && answered !== url ? (
+								// The provider's page is the person's to finish: nothing says it is taking long.
+								<Waiting long={false}>{say.inBrowser}</Waiting>
+							) : (
+								<Waiting>{say.checking}</Waiting>
 							)}
-						</div>
+							{pasting}
+							{url && (
+								<div className={look.actions}>
+									<Button kind="quiet" className={look.reopen ?? ""} onClick={go}>
+										{say.openAgain}
+									</Button>
+									{copyAddress}
+								</div>
+							)}
+						</>
 					)}
 				</>
 			)}
+			{arriving && <Waiting>{say.checking}</Waiting>}
 			{ended && (
 				<>
 					<p className={status === "failed" ? look.expired : status === "connected" ? look.works : look.limited}>
 						{ended}
 					</p>
-					{status === "failed" && error && !why(error, say) && (
+					{status === "failed" && error && !known && (
 						<p className={look.quiet}>
 							{say.says} <span lang="en">{error}</span>
 						</p>
@@ -380,16 +443,18 @@ export function SignIn({
 			)}
 			{others.length > 0 && status !== "connected" && (
 				<>
-					<div className={look.actions}>
-						<Button kind="quiet" className={look.reopen ?? ""} aria-expanded={stuck} onClick={() => setStuck(!stuck)}>
-							{say.stuck}
-						</Button>
-					</div>
-					{stuck && (
+					{!upfront && (
 						<div className={look.actions}>
-							{others.map((way) => (
-								<Button key={way.id} onClick={() => onOther(way)}>
-									{kind[way.id] ?? way.name}
+							<Button kind="quiet" className={look.reopen ?? ""} aria-expanded={stuck} onClick={() => setStuck(!stuck)}>
+								{say.stuck}
+							</Button>
+						</div>
+					)}
+					{(upfront || stuck) && (
+						<div className={look.actions}>
+							{others.map((other) => (
+								<Button key={other.id} onClick={() => onOther(other)}>
+									{kind[other.id] ?? other.name}
 								</Button>
 							))}
 						</div>
@@ -412,11 +477,11 @@ export function SignIn({
 				)}
 				<Button
 					kind="quiet"
-					aria-label={ended ? undefined : say.cancel}
+					aria-label={status === "working" ? say.cancel : undefined}
 					aria-describedby={title}
-					onClick={() => void attempt(ended ? forgetModelSignIn(id) : cancelModelSignIn(id))}
+					onClick={() => void attempt(status === "working" ? cancelModelSignIn(id) : forgetModelSignIn(id))}
 				>
-					{ended ? say.close : say.stop}
+					{status === "working" ? say.stop : say.close}
 				</Button>
 			</div>
 		</section>
@@ -429,13 +494,16 @@ type Attempt = (done: Promise<unknown>) => Promise<unknown>;
 function Question({
 	id,
 	ask,
+	hinted,
 	inBrowser,
 	attempt,
 	onAnswered,
 }: {
 	id: string;
 	ask: NonNullable<SigningIn["sign_in"]["ask"]>;
-	/** A page of the provider was opened for it. */
+	/** What to do was already said above. */
+	hinted: boolean;
+	/** A page of the provider goes with it. */
 	inBrowser: boolean;
 	attempt: Attempt;
 	onAnswered(): void;
@@ -491,7 +559,7 @@ function Question({
 	}
 	return (
 		<form className={look.form} onSubmit={answer}>
-			{(known || ask.secret) && <p>{known ?? (inBrowser ? say.copyKey : say.keyHere)}</p>}
+			{(known || (ask.secret && !hinted)) && <p>{known ?? (inBrowser ? say.copyKey : say.keyHere)}</p>}
 			{!known && (
 				<p className={ask.secret ? look.quiet : undefined}>
 					{say.asks} <span lang="en">{ask.message}</span>

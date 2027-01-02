@@ -18,14 +18,15 @@ both are offered.
 | ChatGPT                | On its page; a code                                               | On its page; a code where this device cannot hear the browser                                                     | The code works only for who switched it on in ChatGPT's security settings, and most have not                                                           |
 | Z.AI (GLM Coding Plan) | A key; on its page                                                | A key                                                                                                             | Its page sends the browser to a `zcode://` address that only Z.ai's program opens, and the person would copy it by hand. The key is copied from a page |
 | Devin                  | On its page; the file of Devin's own program; Windsurf Enterprise | On its page, which takes Google, GitHub, a mail or a company's sign-in. Windsurf Enterprise under "Can't get in?" | A Windsurf seat cannot finish Devin's page. A server has no file of that program                                                                       |
-| Kiro                   | Google, GitHub, AWS Builder ID, a company's AWS, a key            | Google. The others under "Can't get in?"                                                                          | Kiro's page takes only the kind of account the sign-in was started for, so it cannot be left to the page                                               |
+| Kiro                   | Google, GitHub, AWS Builder ID, a company's AWS, a key            | Google. The others are said before the browser opens                                                              | Kiro's page takes only the kind of account the sign-in was started for, so it cannot be left to the page                                               |
 | GitHub Copilot         | github.com or a company's own GitHub                              | github.com                                                                                                        | A company's own address is refused by this service                                                                                                     |
 
 ## Accounts of another kind
 
 Nobody is shut out by the choice. Where the provider's own page lets a person choose how to enter, they are sent there.
 Where its accounts are really of several kinds (`OTHERS` in `src/providers.ts`), the sign-in offers the others under
-"Can't get in?", and only there. Signing in again to such an account takes its kind.
+"Can't get in?", and only there; where the provider's page takes only the kind it was opened for (Kiro), the app shows
+them before it opens the browser. Signing in again to such an account takes its kind.
 
 A region that omp asks for by number (Alibaba's plans, Otari) is shown by name, the one of where the device is first.
 

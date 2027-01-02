@@ -172,11 +172,22 @@ async fn a_sign_in_outlives_the_app_and_takes_the_return_on_this_device() {
         let answer = world.http.get(address).send().await.unwrap();
         (answer.status().as_u16(), answer.text().await.unwrap())
     };
-    // Anything on this device can call the address: one that is not of this sign-in ends nothing.
-    let (status, said) = get(format!("{back}?code=forged&state=forged")).await;
-    assert_eq!(status, 200);
-    assert!(said.contains("This page is from another attempt"), "{said}");
-    app.until(|s| s.sign_in.rejected).await;
+    // Any page on the web can call the address: one that is not of this sign-in ends nothing, not even one with no
+    // state at all, which omp would take.
+    for forged in [
+        "code=forged&state=forged",
+        "code=forged",
+        "error=access_denied",
+    ] {
+        let (status, said) = get(format!("{back}?{forged}")).await;
+        assert_eq!(status, 200);
+        assert!(said.contains("This page is from another attempt"), "{said}");
+    }
+    let held = app.until(|s| s.sign_in.id == id).await.sign_in;
+    assert!(
+        held.status == SignInStatus::Working && !held.rejected,
+        "{held:?}"
+    );
     assert_eq!(
         get(back.replace("/auth/callback", "/favicon.ico")).await.0,
         404
