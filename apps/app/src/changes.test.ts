@@ -152,7 +152,7 @@ test("a change is described, read line by line and commented, and the comment is
 
 test("the commits of the copy are brought into the project when the person presses", async () => {
 	const page = await looking();
-	await has(page, "Le modifiche sono in una copia, sul ramo vera/orari-visite.");
+	await has(page, "Le modifiche sono sul ramo vera/orari-visite, in una copia del progetto.");
 	await press(page, "Porta in main");
 	expect(await calls(page, "merge")).toEqual([{ conversation: "c1" }]);
 	await page.done();
@@ -173,9 +173,9 @@ test("with the computer off the list is what was last known, and says so", async
 		now: { computer: { ...PORTATILE, on: false }, without: null, working: false, doing: null, helpers: [] },
 	});
 	const page = await looking(world({ files: {} }, REVIEW, off));
-	await has(page, "Il computer è spento. Questo è l'elenco di quando l'agente ha finito");
+	await has(page, "Il computer è spento: l'elenco è fermo al");
 	await openFile(page, "disponibilita.ts");
-	await has(page, "Il contenuto non si può avere adesso");
+	await has(page, "Adesso non si apre");
 	await page.done();
 }, 30_000);
 

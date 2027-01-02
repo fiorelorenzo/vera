@@ -29,19 +29,17 @@ const all = words({
 		close: "Chiudi le modifiche",
 		loading: "Apro le modifiche…",
 		retry: "Riprova",
-		failed: "Non è stato possibile avere le modifiche.",
-		none: "Nessuna modifica finora. Compaiono qui quando l'agente cambia qualcosa.",
-		asleep: (time: string) =>
-			`Il computer è spento. Questo è l'elenco di quando l'agente ha finito, ${time}: il contenuto dei file si vede quando il computer si riaccende.`,
+		failed: "Le modifiche non si sono potute aprire.",
+		none: "Ancora nessuna modifica.",
+		asleep: (time: string) => `Il computer è spento: l'elenco è fermo al ${time}. Per aprire i file va riacceso.`,
 		order: "Ordine",
 		bySubject: "Per argomento",
 		byFile: "Per file",
 		other: "Altri file",
-		inPlace:
-			"Qui l'agente lavora direttamente nella cartella: si vedono i file che ha scritto, non quelli cambiati dai suoi comandi.",
+		inPlace: "Qui ci sono solo i file scritti dall'agente, non quelli cambiati dai programmi che ha lanciato.",
 		more: plural({
-			one: "C'è anche {n} altro file, non elencato.",
-			other: "Ci sono anche {n} altri file, non elencati.",
+			one: "C'è anche un altro file, che non è in elenco.",
+			other: "Ci sono altri {n} file che non sono in elenco.",
 		}),
 		files: plural({ one: "{n} file", other: "{n} file" }),
 		added: "Nuovo",
@@ -50,14 +48,14 @@ const all = words({
 		checks: "Controlli",
 		passed: "Superato",
 		notPassed: "Non superato",
-		stale: "Prima dell'ultima modifica",
+		stale: "Fatto prima delle ultime modifiche",
 		reading: "Leggo il file…",
-		unavailable: "Il contenuto non si può avere adesso: il computer è spento o non risponde.",
-		unknownBefore: "Com'era prima non è stato conservato.",
+		unavailable: "Adesso non si apre: il computer è spento o non risponde.",
+		unknownBefore: "La versione di prima non c'è.",
 		binary: "File binario",
-		tooLarge: "File troppo grande per mostrare le differenze",
-		tooLargePicture: "Immagine troppo grande da mostrare",
-		cut: "La modifica è molto grande: qui c'è solo l'inizio.",
+		tooLarge: "Troppo grande per confrontarlo",
+		tooLargePicture: "Immagine troppo grande",
+		cut: "La modifica è molto lunga: qui c'è l'inizio.",
 		unchanged: "Nessuna riga cambiata.",
 		whole: "Mostra tutto il file",
 		before: "Prima",
@@ -72,18 +70,17 @@ const all = words({
 		extend: "Tocca un altro numero per scegliere più righe.",
 		add: "Aggiungi",
 		cancel: "Annulla",
-		mine: "Il tuo commento",
 		notSent: "Da inviare",
 		drop: "Togli il commento",
 		changed: "La riga è stata cambiata",
 		send: plural({ one: "Invia {n} commento", other: "Invia {n} commenti" }),
 		notSentFailed: "Non è stato salvato. Riprova.",
-		inCopy: (branch: string) => `Le modifiche sono in una copia, sul ramo ${branch}.`,
-		notCommitted: "Ci sono modifiche che l'agente non ha ancora salvato in un commit: restano nella copia.",
+		inCopy: (branch: string) => `Le modifiche sono sul ramo ${branch}, in una copia del progetto.`,
+		notCommitted: "Alcune modifiche non sono ancora in un commit.",
 		merge: (into: string) => `Porta in ${into}`,
 		mergeTip: "Porta nel progetto i commit di questo lavoro",
 		inProject: (into: string) => `I commit sono in ${into}.`,
-		detached: "Il progetto non è su un ramo: i commit restano su quello del lavoro.",
+		detached: "Il progetto non è su un ramo, quindi i commit restano su quello del lavoro.",
 		publish: "Apri una pull request",
 		published: "Pubblicato",
 		open: "Apri la pagina",
@@ -94,19 +91,17 @@ const all = words({
 		close: "Close the changes",
 		loading: "Opening the changes…",
 		retry: "Retry",
-		failed: "The changes could not be had.",
-		none: "No changes so far. They show here when the agent changes something.",
-		asleep: (time: string) =>
-			`The computer is off. This is the list from when the agent finished, ${time}: the content of the files shows when the computer is on again.`,
+		failed: "The changes could not be opened.",
+		none: "No changes yet.",
+		asleep: (time: string) => `The computer is off. This list is from ${time}; turn it on to open the files.`,
 		order: "Order",
 		bySubject: "By subject",
 		byFile: "By file",
 		other: "Other files",
-		inPlace:
-			"Here the agent works in the folder itself: you see the files it wrote, not the ones its commands changed.",
+		inPlace: "You only see the files the agent wrote here, not the ones changed by programs it ran.",
 		more: plural({
-			one: "There is also {n} more file, not listed.",
-			other: "There are also {n} more files, not listed.",
+			one: "One more file is not listed.",
+			other: "{n} more files are not listed.",
 		}),
 		files: plural({ one: "{n} file", other: "{n} files" }),
 		added: "New",
@@ -115,14 +110,14 @@ const all = words({
 		checks: "Checks",
 		passed: "Passed",
 		notPassed: "Failed",
-		stale: "Before the last change",
+		stale: "Ran before the latest changes",
 		reading: "Reading the file…",
-		unavailable: "The content cannot be had now: the computer is off or does not answer.",
-		unknownBefore: "How it was before was not kept.",
+		unavailable: "This can't be opened now: the computer is off or not answering.",
+		unknownBefore: "The earlier version was not kept.",
 		binary: "Binary file",
-		tooLarge: "Too large a file to show its differences",
-		tooLargePicture: "Too large a picture to show",
-		cut: "The change is very large: only its start is here.",
+		tooLarge: "Too large to compare",
+		tooLargePicture: "Picture too large",
+		cut: "This change is very long. Here is the start.",
 		unchanged: "No line changed.",
 		whole: "Show the whole file",
 		before: "Before",
@@ -134,21 +129,20 @@ const all = words({
 		commentOld: (line: number) => `Comment on removed line ${line}`,
 		lines: (from: number, to: number) => (to > from ? `Lines ${from}-${to}` : `Line ${from}`),
 		write: (agent: string) => `Comment for ${agent}`,
-		extend: "Tap another number to take more lines.",
+		extend: "Tap another number to select more lines.",
 		add: "Add",
 		cancel: "Cancel",
-		mine: "Your comment",
 		notSent: "Not sent yet",
 		drop: "Remove the comment",
 		changed: "The line was changed",
 		send: plural({ one: "Send {n} comment", other: "Send {n} comments" }),
 		notSentFailed: "It was not saved. Try again.",
-		inCopy: (branch: string) => `The changes are in a copy, on the branch ${branch}.`,
-		notCommitted: "Some changes the agent has not committed yet: they stay in the copy.",
-		merge: (into: string) => `Bring into ${into}`,
-		mergeTip: "Brings the commits of this work into the project",
+		inCopy: (branch: string) => `The changes are on the branch ${branch}, in a copy of the project.`,
+		notCommitted: "Some changes are not committed yet.",
+		merge: (into: string) => `Merge into ${into}`,
+		mergeTip: "Merge this job's commits into the project",
 		inProject: (into: string) => `The commits are in ${into}.`,
-		detached: "The project is on no branch: the commits stay on the branch of the work.",
+		detached: "The project isn't on a branch, so the commits stay on the job's branch.",
 		publish: "Open a pull request",
 		published: "Published",
 		open: "Open the page",
@@ -633,19 +627,21 @@ function Difference({
 
 	const note = ({ comment, changed, draft }: { comment: Comment; changed: boolean; draft: boolean }) => (
 		<div key={comment.id} className={look.comment}>
-			<p className={look.whose}>
-				<span>
-					{draft ? say.notSent : say.mine}
-					{changed && <strong>{say.changed}</strong>}
-				</span>
-				{draft && (
-					<IconButton
-						icon="close"
-						label={say.drop}
-						onClick={() => onDrafts(allDrafts.filter((one) => one.id !== comment.id))}
-					/>
-				)}
-			</p>
+			{(draft || changed) && (
+				<p className={look.whose}>
+					<span>
+						{draft && say.notSent}
+						{changed && <strong>{say.changed}</strong>}
+					</span>
+					{draft && (
+						<IconButton
+							icon="trash"
+							label={say.drop}
+							onClick={() => onDrafts(allDrafts.filter((one) => one.id !== comment.id))}
+						/>
+					)}
+				</p>
+			)}
 			{changed && <code>{comment.quote.at(-1)}</code>}
 			<p>{comment.text}</p>
 			{comment.answer !== undefined && (

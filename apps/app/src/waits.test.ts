@@ -662,13 +662,13 @@ const FAILURES: Record<string, Failing> = {
 		seed: failing(changes.state, "review", "offline"),
 		go: changes.open,
 		mark: `${changes.region} [data-wait]`,
-		says: "Non è stato possibile avere le modifiche.",
+		says: "Le modifiche non si sono potute aprire.",
 	},
 	"a changed file": {
 		seed: { state: { ...changes.state, files: {} } },
 		go: changes.file,
 		mark: `${changes.region} li [data-wait]`,
-		says: "Il contenuto non si può avere adesso",
+		says: "Adesso non si apre",
 	},
 	"bringing the commits into the project": {
 		seed: failing(changes.state, "merge"),
