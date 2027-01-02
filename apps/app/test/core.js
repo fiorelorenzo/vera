@@ -122,7 +122,7 @@
 				unsent: (state.messages[c.id] ?? []).filter((m) => m.state === "waiting").length,
 			}))
 			.sort((a, b) => b.at - a.at),
-		returned: state.returned,
+		returned: state.returned.map((r) => ({ files: [], ...r })),
 		sent: state.sent,
 	});
 	const each = (what, say) => {

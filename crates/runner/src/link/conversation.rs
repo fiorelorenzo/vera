@@ -187,6 +187,7 @@ pub(super) struct Conversation {
 }
 
 impl Conversation {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         engine: Engine,
         person: AccountId,
@@ -2467,6 +2468,7 @@ mod tests {
         let queue = Order::Queue {
             message,
             text: "ciao".into(),
+            files: Vec::new(),
         };
         one.order(1, ActionId::new(), queue, &none).await;
         let hurry = Order::SendNow { message };
@@ -2583,8 +2585,16 @@ mod tests {
                         let text = format!("parola {step}");
                         said.push((message, text.clone()));
                         let what = match some(2) {
-                            0 => Order::Say { message, text },
-                            _ => Order::Queue { message, text },
+                            0 => Order::Say {
+                                message,
+                                text,
+                                files: Vec::new(),
+                            },
+                            _ => Order::Queue {
+                                message,
+                                text,
+                                files: Vec::new(),
+                            },
                         };
                         let order = ActionId(message.0);
                         words.insert(order, message);
@@ -2656,7 +2666,11 @@ mod tests {
                         let message = *message;
                         if let Order::Queue { text, .. } = what {
                             let text = std::mem::take(text);
-                            *what = Order::Say { message, text };
+                            *what = Order::Say {
+                                message,
+                                text,
+                                files: Vec::new(),
+                            };
                         }
                         let hurry = Order::SendNow { message };
                         one.order(lease, ActionId::new(), hurry, &none).await;
@@ -3134,6 +3148,7 @@ mod tests {
                 let words = Order::Say {
                     message: MessageId::new(),
                     text: "ciao".into(),
+                    files: Vec::new(),
                 };
                 c.waiting.push((ActionId::new(), words));
             }),
