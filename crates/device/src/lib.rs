@@ -352,10 +352,22 @@ impl Device {
         conversation: ConversationId,
         files: Vec<FileRef>,
     ) -> Result<Vec<FileRef>, Error> {
-        let mut again = Vec::new();
+        let mut again: Vec<FileRef> = Vec::new();
         for file in files {
-            let content = self.content(Some(conversation), &file).await?;
-            again.push(self.attach(field, file.name, content).await?);
+            let put = match self.content(Some(conversation), &file).await {
+                Ok(content) => self.attach(field, file.name, content).await,
+                Err(error) => Err(error),
+            };
+            match put {
+                Ok(put) => again.push(put),
+                // All or none: one left in the field unseen would leave with the next words.
+                Err(error) => {
+                    for put in &again {
+                        self.detach(put.id).await?;
+                    }
+                    return Err(error);
+                }
+            }
         }
         Ok(again)
     }

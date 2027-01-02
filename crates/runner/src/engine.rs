@@ -596,8 +596,10 @@ impl Engine {
         })?;
         let sent = match self.open(&conversation, &mut live, job).await {
             Ok((session, _)) => {
-                let folder = live.as_ref().map(|live| live.place.folder.clone());
-                match folder.map(|folder| self.lay(&conversation, &folder, files)) {
+                let at = live
+                    .as_ref()
+                    .map(|live| (live.place.root.clone(), live.place.folder.clone()));
+                match at.map(|(root, folder)| self.lay(&conversation, &root, &folder, files)) {
                     Some(Ok(pictures)) => session
                         .words(text, &pictures, how)
                         .await
@@ -637,14 +639,16 @@ impl Engine {
     fn lay(
         &self,
         conversation: &Conversation,
+        root: &Path,
         folder: &Path,
         files: &[Attached],
     ) -> Result<Vec<Picture>, Error> {
         let mut pictures = Vec::new();
         for file in files {
-            let laid = crate::files::lay(folder, file, &staged(&conversation.folder, file))?;
+            let from = staged(&conversation.folder, file);
+            let laid = crate::files::lay(root, folder, file, &from)?;
             self.record(conversation, |j| {
-                j.laid.insert(laid);
+                j.laid.insert((root.to_owned(), laid));
             })?;
             pictures.extend(file.picture(folder));
         }
@@ -701,8 +705,8 @@ impl Engine {
         if let Some(found) = self.find(person, conversation)? {
             // What the person sent to it goes from this computer with it.
             let laid = std::mem::take(&mut locked(&found.journal).laid.clone());
-            for file in &laid {
-                crate::files::lift(file);
+            for (root, file) in &laid {
+                crate::files::lift(root, file);
             }
             match std::fs::remove_dir_all(found.folder.join(STAGED)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
@@ -1742,10 +1746,12 @@ impl Engine {
         } else if journal.pending.is_empty() {
             self.record(conversation, |j| j.working = false)?;
         }
-        let folder = live.as_ref().map(|live| live.place.folder.clone());
+        let folder = live
+            .as_ref()
+            .map(|live| (live.place.root.clone(), live.place.folder.clone()));
         for (at, words) in journal.pending.iter().enumerate() {
             let pictures = match &folder {
-                Some(folder) => self.lay(conversation, folder, &words.files)?,
+                Some((root, folder)) => self.lay(conversation, root, folder, &words.files)?,
                 None => Vec::new(),
             };
             let how = if at == 0 && !told {

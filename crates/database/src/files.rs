@@ -9,6 +9,9 @@ use vera_protocol::{
 };
 
 /// What an account may keep in files, in bytes.
+/// And so many of them, however small.
+const MOST_FILES_HELD: i64 = 10_000;
+
 pub const MOST_FILES_KEPT: u64 = 2 * 1024 * 1024 * 1024;
 
 /// One part of a file on its way in.
@@ -154,6 +157,10 @@ async fn take_part(
             });
         }
         None => {
+            // One new file at a time for a person, or several would each find room under the same limit.
+            sqlx::query("select pg_advisory_xact_lock(hashtextextended(me()::text, 1289))")
+                .execute(&mut *tx)
+                .await?;
             // What was sent long ago for a message that never came.
             sqlx::query(
                 "delete from file where by = me() and not shown and made_at < now() - interval '7 days'",
@@ -163,7 +170,12 @@ async fn take_part(
             let kept: i64 = sqlx::query_scalar("select files_kept()")
                 .fetch_one(&mut *tx)
                 .await?;
-            if kept.unsigned_abs().saturating_add(part.total) > MOST_FILES_KEPT {
+            let many: i64 = sqlx::query_scalar("select count(*) from file where by = me()")
+                .fetch_one(&mut *tx)
+                .await?;
+            if kept.unsigned_abs().saturating_add(part.total) > MOST_FILES_KEPT
+                || many >= MOST_FILES_HELD
+            {
                 return Err(Error::No(Refusal::NoRoom));
             }
             let name = files::name(part.name, Media::Other);

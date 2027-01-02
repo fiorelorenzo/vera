@@ -1,6 +1,6 @@
 import { fileContent, type Limits } from "@vera/client";
 import { address } from "@vera/conversation";
-import { FileTile, IconButton, MessageField, plural, useFormats, useWords, words } from "@vera/ui";
+import { announce, FileTile, IconButton, MessageField, plural, useFormats, useWords, words } from "@vera/ui";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Attached, Drafts, Field, LeftOut } from "./drafts";
 
@@ -19,6 +19,9 @@ const all = words({
 		large: "Troppo grande, il limite è",
 		many: plural({ one: "Al massimo {n} file per messaggio.", other: "Al massimo {n} file per messaggio." }),
 		unread: "Non riesco ad allegare",
+		added: "Allegato",
+		needLine: "Per riprendere i file serve la connessione.",
+		notBack: "Non riesco a riprendere i file.",
 	},
 	en: {
 		message: "Message",
@@ -34,21 +37,13 @@ const all = words({
 		large: "Too large, the limit is",
 		many: plural({ one: "At most {n} file in a message.", other: "At most {n} files in a message." }),
 		unread: "Couldn’t attach",
+		added: "Attached",
+		needLine: "Getting the files back needs a connection.",
+		notBack: "Couldn’t get the files back.",
 	},
 });
 
 const bytes = new TextEncoder();
-
-/**
- * The files a paste carries, when files are what is pasted: an app that copies formatted words carries a picture of them
- * too, and there the words are meant.
- */
-function pasted(data: DataTransfer): File[] {
-	const files = [...data.files];
-	const text = data.getData("text/plain").trim();
-	const named = files.map((file) => file.name);
-	return !text || text.split("\n").every((line) => named.includes(line.trim())) ? files : [];
-}
 
 const carries = (event: DragEvent) => !!event.dataTransfer?.types.includes("Files");
 
@@ -90,6 +85,7 @@ export function Composer({
 	const busy = useSyncExternalStore(drafts.subscribe, () => drafts.isBusy(field));
 	const unsaved = useSyncExternalStore(drafts.subscribe, () => drafts.unsaved(field));
 	const notSent = useSyncExternalStore(drafts.subscribe, () => drafts.notSent(field));
+	const stuck = useSyncExternalStore(drafts.subscribe, () => drafts.notBack(field));
 	const area = useRef<HTMLTextAreaElement>(null);
 	// In the same step that draws the field: a focus that comes later is lost to a person who is already typing.
 	useLayoutEffect(() => {
@@ -103,12 +99,20 @@ export function Composer({
 	const add = (given: Iterable<File>) => {
 		if (disabled) return;
 		setLeft(undefined);
+		const had = drafts.files(field).length;
 		const { out, done } = drafts.attach(field, given, limits);
 		const told = () => {
 			if (out.large.length || out.many || out.unread.length) setLeft({ ...out });
 		};
 		told();
-		void done.then(told);
+		void done.then(() => {
+			told();
+			const names = drafts
+				.files(field)
+				.slice(had)
+				.map((file) => file.name);
+			if (names.length) announce(`${say.added}: ${names.join(", ")}`);
+		});
 	};
 	// Dropped anywhere on the screen, files go to the field that is there.
 	const drop = useRef(add);
@@ -186,13 +190,28 @@ export function Composer({
 			}
 			files={
 				files.length
-					? files.map((file) => <Taken key={file.key} drafts={drafts} field={field} file={file} />)
+					? files.map((file) => (
+							<Taken
+								key={file.key}
+								drafts={drafts}
+								field={field}
+								file={file}
+								// The cross goes with its file: the focus goes where one writes.
+								onRemove={() => {
+									area.current?.focus();
+									drafts.detach(field, file.key);
+								}}
+							/>
+						))
 					: undefined
 			}
 			onPaste={(event) => {
-				const given = pasted(event.clipboardData);
+				const given = [...event.clipboardData.files];
 				if (!given.length) return;
-				event.preventDefault();
+				// Words that are only the names of the files are not typed; any other words go in, beside the files.
+				const text = event.clipboardData.getData("text/plain").trim();
+				const named = given.map((file) => file.name);
+				if (!text || text.split("\n").every((line) => named.includes(line.trim()))) event.preventDefault();
 				add(given);
 			}}
 			note={
@@ -204,7 +223,16 @@ export function Composer({
 							? say.notSent
 							: unsaved
 								? say.notKept
-								: (refused ?? (size > limits.message * 0.9 ? say.near : undefined))
+								: (refused ??
+									(stuck === "too_long"
+										? say.many(limits.files)
+										: stuck === "offline"
+											? say.needLine
+											: stuck
+												? say.notBack
+												: size > limits.message * 0.9
+													? say.near
+													: undefined))
 			}
 			onSend={() => {
 				setLeft(undefined);
@@ -216,7 +244,7 @@ export function Composer({
 }
 
 /** One file in the field: its name, its picture when it is one, the wait while it is taken in, and a cross. */
-function Taken({ drafts, field, file }: { drafts: Drafts; field: Field; file: Attached }) {
+function Taken({ drafts, field, file, onRemove }: { drafts: Drafts; field: Field; file: Attached; onRemove(): void }) {
 	const [kept, setKept] = useState<string>();
 	// One attached before the app was closed is drawn from the device's copy.
 	const restored = file.picture && !file.url ? file.ref : undefined;
@@ -245,7 +273,7 @@ function Taken({ drafts, field, file }: { drafts: Drafts; field: Field; file: At
 			pdf={file.pdf}
 			thumbnail={file.url ?? kept}
 			wait={file.ref ? undefined : ""}
-			onRemove={() => drafts.detach(field, file.key)}
+			onRemove={onRemove}
 		/>
 	);
 }

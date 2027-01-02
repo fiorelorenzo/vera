@@ -195,7 +195,7 @@ pub(crate) struct Place {
     /// of, that part.
     pub folder: PathBuf,
     /// The whole of what the job works in: the copy, where `folder` may not be there until the files are.
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     /// The temporary folder of the job, as this computer names it.
     pub temporary: PathBuf,
     /// What the agent is told of where it works.
@@ -332,7 +332,8 @@ impl Place {
         crate::files::handed(
             path,
             &[
-                (&self.folder, &self.folder),
+                // Only from the top of what it works in: `folder` is inside it, and opened by its own path it could be
+                // behind a link the job put above it.
                 (&self.root, &self.root),
                 (&seen, &self.temporary),
             ],

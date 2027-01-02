@@ -347,6 +347,31 @@ async fn a_hostile_name_a_file_too_large_and_a_stranger_are_kept_out() {
     })
     .await;
 
+    // A message's files go back into a field all together or not at all.
+    for n in 0..6 {
+        desk.app
+            .attach(Some(talk), format!("{n}.txt"), b"x".to_vec())
+            .await
+            .unwrap();
+    }
+    desk.app.say(talk, "sei".into(), Some(talk)).await.unwrap();
+    desk.until(talk, "the six", |s| {
+        s.messages
+            .iter()
+            .any(|m| m.text == "sei" && m.state != State::Waiting)
+    })
+    .await;
+    let six = desk.shown(talk).messages.last().unwrap().files.clone();
+    for n in 0..5 {
+        desk.app
+            .attach(Some(talk), format!("nuovo-{n}.txt"), b"x".to_vec())
+            .await
+            .unwrap();
+    }
+    let back = desk.app.refill(Some(talk), talk, six).await;
+    assert!(matches!(back, Err(Error::TooLong)), "{back:?}");
+    assert_eq!(desk.app.drafts().await.unwrap()[0].files.len(), 5);
+
     // The server does the same with what any other program sends it.
     let http = reqwest::Client::new();
     let address = |id: uuid::Uuid| format!("http://{}/api/files/{}/{id}", server.address, talk.0);

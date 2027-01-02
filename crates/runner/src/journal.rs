@@ -69,7 +69,7 @@ pub(crate) struct Journal {
     pub added: VecDeque<Added>,
     /// Where what the person sent was put in the folders of the job: it goes when the conversation does.
     #[serde(default)]
-    pub laid: BTreeSet<PathBuf>,
+    pub laid: BTreeSet<(PathBuf, PathBuf)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

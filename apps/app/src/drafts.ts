@@ -165,6 +165,8 @@ export class Drafts {
 		return this.texts.has(field) || this.attached.has(field);
 	}
 
+	private readonly stuck = new Map<Field, string>();
+
 	private filled(): Set<Field> {
 		return new Set([...this.texts.keys(), ...this.attached.keys()]);
 	}
@@ -177,6 +179,11 @@ export class Drafts {
 
 	read(field: Field): string {
 		return this.texts.get(field) ?? "";
+	}
+
+	/** Why the files of a message could not be put back in the field. */
+	notBack(field: Field): string | undefined {
+		return this.stuck.get(field);
 	}
 
 	isBusy(field: Field): boolean {
@@ -262,6 +269,7 @@ export class Drafts {
 		if (key && this.taken.has(key)) return;
 		if (key) this.taken.add(key);
 		await this.turn(field, async () => {
+			this.stuck.delete(field);
 			const there = this.read(field);
 			const both = there && text ? `${there}\n${text}` : there || text;
 			let again: FileRef[] = [];
@@ -275,6 +283,8 @@ export class Drafts {
 				await (letGo ? letGo() : dismiss(from));
 			} catch (problem) {
 				if (key) this.taken.delete(key);
+				// Said under the field: the press did something, and this is what.
+				if (came?.files.length && !again.length) this.stuck.set(field, String(problem));
 				for (const ref of again) this.detach(field, ref.id);
 				// It is still where it was, so it is taken out of the field again, with what was typed after it left there.
 				const now = this.read(field);

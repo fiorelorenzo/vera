@@ -212,6 +212,8 @@ pub(crate) struct Engine {
     uploading: Option<Uploading>,
     /// The files the server has all of, of messages that have still to leave.
     uploaded: HashSet<(ConversationId, FileId)>,
+    /// Which file a refused message was refused for, by the message.
+    refused_files: HashMap<MessageId, FileId>,
     /// What is known of the files of what waits in the queue.
     files: HashMap<FileId, FileRef>,
 }
@@ -275,6 +277,7 @@ impl Engine {
             upload_news: (news, Some(heard)),
             uploading: None,
             uploaded: HashSet::new(),
+            refused_files: HashMap::new(),
             chats,
             answers,
             store,
@@ -1592,6 +1595,7 @@ impl Engine {
                     conversation: news.key.0,
                     message: MessageId(news.key.1),
                 };
+                self.refused_files.insert(MessageId(news.key.1), news.file);
                 return self.refused(asked, why);
             }
         }
@@ -1884,7 +1888,12 @@ impl Engine {
                     // Actions refused are beside the work of their conversation.
                     _ => return None,
                 };
+                let refused_file = match &asked {
+                    Asked::Message { message, .. } => self.refused_files.get(message).copied(),
+                    _ => None,
+                };
                 Some(Returned {
+                    refused_file,
                     asked,
                     conversation: item.conversation(),
                     text: text.clone(),

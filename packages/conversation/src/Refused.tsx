@@ -12,6 +12,7 @@ const all = words({
 		notAllowed: "Non hai il permesso di scrivere qui. Chiedi l'accesso a chi gestisce lo spazio.",
 		tooLong: "Il testo o un file è troppo grande. Modificalo e invialo di nuovo.",
 		noRoom: "Lo spazio per i tuoi file è finito. Togli i file, o chiedi a chi gestisce il server.",
+		thisOne: "Questo non è passato",
 		later: "Il server è occupato. Invia di nuovo tra poco.",
 		answered: "A questa richiesta è già stata data una risposta.",
 		held: "Questo dispositivo è nuovo: gli agenti lavorano per lui dopo un sì da un tuo dispositivo, o tra qualche giorno.",
@@ -30,6 +31,7 @@ const all = words({
 		notAllowed: "You are not allowed to write here. Ask whoever manages the space for access.",
 		tooLong: "The text or a file is too big. Edit it and send it again.",
 		noRoom: "No space left for your files. Remove them, or ask whoever runs the server.",
+		thisOne: "This one didn’t go",
 		later: "The server is busy. Send it again in a moment.",
 		answered: "This request has already been answered.",
 		held: "This device is new: agents work for it after a yes from a device of yours, or in a few days.",
@@ -58,6 +60,7 @@ export function Refused({
 	of,
 	text,
 	files = [],
+	refused,
 	why,
 	onRewrite,
 	onRemove,
@@ -66,6 +69,8 @@ export function Refused({
 	text: string;
 	/** The files that were to go with it, still on this device. */
 	files?: readonly FileRef[];
+	/** The one of them that was refused, when that is known. */
+	refused?: string | undefined;
 	why: Refusal;
 	/** Puts the text back where it can be written again. */
 	onRewrite(): void;
@@ -91,6 +96,8 @@ export function Refused({
 					bytes={file.bytes}
 					picture={isPicture(file)}
 					pdf={file.media === "pdf"}
+					failed={file.id === refused}
+					note={file.id === refused ? say.thisOne : undefined}
 				/>
 			))}
 			<p>{say[REASONS[why]]}</p>

@@ -95,12 +95,30 @@ pub(crate) fn noted(text: &str, files: &[Attached]) -> String {
     }
 }
 
+/// Opens the folder a job works in from the whole of what it works in, one level at a time: a job that was chosen a
+/// part of a copy can put a link where a folder above its own was, and opening that by its path would follow it out.
+fn within(root: &Path, folder: &Path) -> io::Result<sys::Folder> {
+    let outside = || io::Error::other("not a folder of the job");
+    let mut at = sys::root(root)?;
+    for part in folder
+        .strip_prefix(root)
+        .map_err(|_| outside())?
+        .components()
+    {
+        let Component::Normal(part) = part else {
+            return Err(outside());
+        };
+        at = sys::open_folder(&at, part.to_str().ok_or_else(outside)?)?;
+    }
+    Ok(at)
+}
+
 /// Puts a file in the folder of a job, unless it is there: what the agent did with it since is left as it is. The path
 /// it has now.
-pub(crate) fn lay(folder: &Path, file: &Attached, from: &Path) -> io::Result<PathBuf> {
+pub(crate) fn lay(root: &Path, folder: &Path, file: &Attached, from: &Path) -> io::Result<PathBuf> {
     let [top, shelf, name] = file.place();
     let content = std::fs::read(from)?;
-    let top_folder = sys::folder(&sys::root(folder)?, &top)?;
+    let top_folder = sys::folder(&within(root, folder)?, &top)?;
     // Nothing of this folder is ever committed with the work of the job.
     sys::create(&top_folder, ".gitignore", b"*\n")?;
     let shelf_folder = sys::folder(&top_folder, &shelf)?;
@@ -109,13 +127,13 @@ pub(crate) fn lay(folder: &Path, file: &Attached, from: &Path) -> io::Result<Pat
 }
 
 /// Takes away a file that was laid, and the folders it leaves empty. Only what is still there under those names.
-pub(crate) fn lift(laid: &Path) {
+pub(crate) fn lift(root: &Path, laid: &Path) {
     let Some((folder, file)) = split(laid) else {
         return;
     };
     let [top, shelf, name] = file;
     let lift = || -> io::Result<()> {
-        let root = sys::root(&folder)?;
+        let root = within(root, &folder)?;
         let top_folder = sys::open_folder(&root, &top)?;
         let shelf_folder = sys::open_folder(&top_folder, &shelf)?;
         sys::remove(&shelf_folder, &name)?;
@@ -355,7 +373,7 @@ mod tests {
         let from = root.join("sent");
         std::fs::write(&from, "ciao!").unwrap();
         let file = attached("note.txt");
-        let laid = lay(&job, &file, &from).unwrap();
+        let laid = lay(&job, &job, &file, &from).unwrap();
         assert_eq!(std::fs::read_to_string(&laid).unwrap(), "ciao!");
         assert_eq!(
             std::fs::read_to_string(job.join(FOLDER).join(".gitignore")).unwrap(),
@@ -363,9 +381,9 @@ mod tests {
         );
         // The agent's changes stay.
         std::fs::write(&laid, "changed").unwrap();
-        lay(&job, &file, &from).unwrap();
+        lay(&job, &job, &file, &from).unwrap();
         assert_eq!(std::fs::read_to_string(&laid).unwrap(), "changed");
-        lift(&laid);
+        lift(&job, &laid);
         assert!(!job.join(FOLDER).exists() && job.exists());
         std::fs::remove_dir_all(root).unwrap();
         std::fs::remove_dir_all(job).unwrap();
@@ -377,9 +395,50 @@ mod tests {
         let from = root.join("sent");
         std::fs::write(&from, "ciao!").unwrap();
         symlink(&outside, job.join(FOLDER)).unwrap();
-        assert!(lay(&job, &attached("note.txt"), &from).is_err());
+        assert!(lay(&job, &job, &attached("note.txt"), &from).is_err());
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
         for made in [root, job, outside] {
+            std::fs::remove_dir_all(made).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_link_above_the_part_of_a_copy_a_job_was_chosen_leads_nowhere() {
+        let (root, copy, outside) = (folder(), folder(), folder());
+        let from = root.join("sent");
+        std::fs::write(&from, "ciao!").unwrap();
+        let part = copy.join("apps").join("app");
+        std::fs::create_dir_all(&part).unwrap();
+        let file = attached("note.txt");
+        let laid = lay(&copy, &part, &file, &from).unwrap();
+        // The job puts a link where the folder above its own was, to a place that has the same names.
+        std::fs::create_dir_all(outside.join("app")).unwrap();
+        std::fs::write(outside.join("app").join("secret"), "key").unwrap();
+        let theirs = outside.join("app").join(FOLDER).join(file.shelf());
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::fs::write(theirs.join("note.txt"), "theirs").unwrap();
+        std::fs::remove_dir_all(copy.join("apps")).unwrap();
+        symlink(&outside, copy.join("apps")).unwrap();
+
+        let roots = [(copy.as_path(), copy.as_path())];
+        let secret = part.join("secret");
+        assert_eq!(
+            handed(secret.to_str().unwrap(), &roots),
+            Err(Handed::Outside)
+        );
+        assert!(lay(&copy, &part, &attached("other.txt"), &from).is_err());
+        lift(&copy, &laid);
+        assert_eq!(
+            std::fs::read_to_string(theirs.join("note.txt")).unwrap(),
+            "theirs"
+        );
+        assert_eq!(
+            std::fs::read_dir(outside.join("app").join(FOLDER))
+                .unwrap()
+                .count(),
+            1
+        );
+        for made in [root, copy, outside] {
             std::fs::remove_dir_all(made).unwrap();
         }
     }

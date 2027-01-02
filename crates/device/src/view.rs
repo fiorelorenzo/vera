@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use vera_domain::conversation::{Did, Message, Pending, State, Work};
 use vera_protocol::{
-    AccountId, Agent, Ask, Asked, Computer, ComputerId, ConversationId, FileRef, FromDevice,
-    MessageId, Now, ProgramDevice, Refusal, Running, Space, Summary,
+    AccountId, Agent, Ask, Asked, Computer, ComputerId, ConversationId, FileId, FileRef,
+    FromDevice, MessageId, Now, ProgramDevice, Refusal, Running, Space, Summary,
 };
 
 use crate::Error;
@@ -103,6 +103,10 @@ pub struct Returned {
     /// The files of the message, which are still on this device.
     pub files: Vec<FileRef>,
     pub why: Refusal,
+    /// The one the server refused, when it was a file. Not kept: after the app starts again it is not said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub refused_file: Option<FileId>,
 }
 
 /// How the messages of a conversation changed. Applied in order to what the page holds.

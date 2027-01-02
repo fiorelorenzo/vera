@@ -70,9 +70,10 @@ test("files pasted, dropped and chosen wait above the field, and leave with the 
 	const chooser = await page.$("input[type=file]");
 	await chooser?.uploadFile(join(import.meta.dirname, "files.test.ts"));
 	await page.waitForFunction(() => document.querySelectorAll("[data-file]").length === 4);
-	// A cross takes one away.
+	// A cross takes one away, and leaves the focus where one writes.
 	await press(page, "Togli Listino.xlsx");
 	await page.waitForFunction(() => document.querySelectorAll("[data-file]").length === 3);
+	expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("TEXTAREA");
 	await page.type(field, "Guarda questi");
 	// Another conversation has its own field, and the first finds its files again.
 	await openTalk(page, "Visita al cantiere");
@@ -128,6 +129,22 @@ test("with no line a message waits with its files, and an agent's file is saved 
 	});
 	await page.waitForFunction(() => !document.body.innerText.includes("Invio 0%"));
 	await has(page, "Verbale.pdf");
+	await page.done();
+}, 60_000);
+
+test("a paste with words and a picture takes both", async () => {
+	const page = await open(world());
+	await openTalk(page, "Catalogo di primavera");
+	const typed = await page.evaluate(() => {
+		const transfer = new DataTransfer();
+		transfer.items.add(new File(["x"], "image.png", { type: "image/png" }));
+		transfer.setData("text/plain", "Le righe copiate");
+		const event = new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true });
+		// Not prevented: the browser types the words.
+		return document.querySelector("textarea")?.dispatchEvent(event);
+	});
+	expect(typed).toBe(true);
+	await page.waitForSelector("[data-file]");
 	await page.done();
 }, 60_000);
 

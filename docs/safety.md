@@ -59,7 +59,7 @@ There the app and the computer's runner reach the server at a `localhost` addres
 
 ## Files
 
-A file is attached in a conversation, up to 25 MB, ten to a message and 2 GB kept for each person. The app says a file is too large before it sends anything.
+A file is attached in a conversation, up to 25 MB, ten to a message, and 2 GB or 10,000 files kept for each person. The app says a file is too large before it sends anything.
 
 | Where | For how long | Protected how |
 |---|---|---|

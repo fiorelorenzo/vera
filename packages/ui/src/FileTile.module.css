@@ -85,6 +85,17 @@ button.open {
 	text-overflow: ellipsis;
 }
 .name {
+	display: flex;
+	white-space: pre;
+}
+.stem {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ending {
+	flex: none;
+}
+.name {
 	font: var(--text-small);
 	font-weight: var(--weight-medium);
 }

@@ -15,8 +15,44 @@ use axum::{
     routing::get,
 };
 use serde::Deserialize;
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex, PoisonError},
+};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use vera_database::{Error, FilePart};
 use vera_protocol::{ConversationId, FILE_PART, FileId, Refusal, Uploaded};
+
+/// Each transfer can hold a whole file in memory: so many at once for one person or computer, and so many in all. One
+/// more waits its turn.
+const EACH: usize = 6;
+static ALL: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(32)));
+static OWN: LazyLock<Mutex<HashMap<uuid::Uuid, Arc<Semaphore>>>> = LazyLock::new(Mutex::default);
+
+type Turn = [OwnedSemaphorePermit; 2];
+
+async fn turn(who: uuid::Uuid) -> Result<Turn, StatusCode> {
+    let own = OWN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(who)
+        .or_insert_with(|| Arc::new(Semaphore::new(EACH)))
+        .clone();
+    // Neither is ever closed.
+    let closed = |_| StatusCode::SERVICE_UNAVAILABLE;
+    let own = own.acquire_owned().await.map_err(closed)?;
+    let all = ALL.clone().acquire_owned().await.map_err(closed)?;
+    Ok([own, all])
+}
+
+/// The content with its turn, which is over when the last of it has gone out, not when it is handed to be sent.
+struct Going(Vec<u8>, #[allow(dead_code)] Turn);
+
+impl AsRef<[u8]> for Going {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
 
 #[derive(Deserialize)]
 pub struct Sent {
@@ -64,7 +100,7 @@ fn status(error: Error) -> StatusCode {
     }
 }
 
-fn bytes(content: Vec<u8>) -> Response {
+fn bytes(content: Vec<u8>, turn: Turn) -> Response {
     (
         [
             (header::CONTENT_TYPE, "application/octet-stream"),
@@ -72,7 +108,7 @@ fn bytes(content: Vec<u8>) -> Response {
             (header::CONTENT_DISPOSITION, "attachment"),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        content,
+        Bytes::from_owner(Going(content, turn)),
     )
         .into_response()
 }
@@ -84,6 +120,7 @@ async fn send(
     Query(sent): Query<Sent>,
     body: Bytes,
 ) -> Result<Json<Uploaded>, StatusCode> {
+    let _turn = turn(me.account.0).await?;
     let part = sent.part(file, &body);
     let uploaded = app.db.upload(me.account, conversation, part).await;
     uploaded.map(Json).map_err(status)
@@ -93,11 +130,14 @@ async fn read(
     State(app): State<App>,
     Signed(me): Signed,
     Path((conversation, file)): Path<(ConversationId, FileId)>,
-) -> Result<Response, Fail> {
+) -> Result<Response, Response> {
+    let turn = turn(me.account.0)
+        .await
+        .map_err(IntoResponse::into_response)?;
     match app.db.file(me.account, conversation, file).await {
-        Ok((_, content)) => Ok(bytes(content)),
-        Err(Error::No(_)) => Err(crate::accounts::UNKNOWN),
-        Err(error) => Err(error.into()),
+        Ok((_, content)) => Ok(bytes(content, turn)),
+        Err(Error::No(_)) => Err(crate::accounts::UNKNOWN.into_response()),
+        Err(error) => Err(Fail::from(error).into_response()),
     }
 }
 
@@ -109,6 +149,7 @@ async fn computer_send(
     body: Bytes,
 ) -> Result<Json<Uploaded>, StatusCode> {
     let me = computer(&app, &headers).await?;
+    let _turn = turn(me.computer.0).await?;
     let part = sent.part(file, &body);
     let uploaded = app
         .db
@@ -123,10 +164,11 @@ async fn computer_read(
     Path((conversation, file)): Path<(ConversationId, FileId)>,
 ) -> Result<Response, StatusCode> {
     let me = computer(&app, &headers).await?;
+    let turn = turn(me.computer.0).await?;
     let (_, content) = app
         .db
         .runner_file(me, conversation, file)
         .await
         .map_err(status)?;
-    Ok(bytes(content))
+    Ok(bytes(content, turn))
 }

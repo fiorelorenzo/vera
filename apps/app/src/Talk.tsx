@@ -455,6 +455,7 @@ export function Talk({
 					of={back.asked.kind === "message" ? "message" : "conversation"}
 					text={back.text}
 					files={back.files}
+					refused={back.refused_file}
 					why={back.why}
 					onRewrite={() => rewrite(back)}
 					onRemove={() => dismiss(back.asked)}

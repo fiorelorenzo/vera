@@ -87,7 +87,15 @@ export function FileTile({
 		<span className={look.words}>
 			{/* Cut short where there is no room, and whole under the pointer. */}
 			<span className={look.name} title={name}>
-				{name}
+				{/* The end of a long name is always seen: it says what a file is, and must not be hidden. */}
+				{name.length > 24 ? (
+					<>
+						<span className={look.stem}>{name.slice(0, -10)}</span>
+						<span className={look.ending}>{name.slice(-10)}</span>
+					</>
+				) : (
+					name
+				)}
 			</span>
 			<span id={about} className={failed ? look.failed : look.detail}>
 				{detail}
