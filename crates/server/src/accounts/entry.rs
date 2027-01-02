@@ -135,8 +135,12 @@ pub async fn enter(
         (None, Some(email)) => app.db.account_of(email).await?,
         (None, None) => return Err(OUTSIDE_UNVERIFIED),
     };
+    // A proof is spent before anything is made on its strength: of two requests with it, one gets in.
     let (account, mut team, new) = match account {
-        Some(account) => (account, None, false),
+        Some(account) => {
+            spent.spend(&app).await?;
+            (account, None, false)
+        }
         None => {
             let email = proved.email.ok_or(OUTSIDE_UNVERIFIED)?;
             if !app.db.invited(&email).await? {
@@ -150,6 +154,7 @@ pub async fn enter(
             let Some(name) = name else {
                 return Ok(Json(Entered::Name));
             };
+            spent.spend(&app).await?;
             let account = AccountId::new();
             let language = Language::from_code(&body.language).unwrap_or(Language::English);
             let teams = app
@@ -164,7 +169,6 @@ pub async fn enter(
             (account, teams.into_iter().next(), true)
         }
     };
-    spent.spend(&app).await?;
     let entered = app
         .db
         // Of a known account, a new device waits: whoever reads the mailbox gets in too.
@@ -209,7 +213,11 @@ enum Spent {
 impl Spent {
     async fn spend(self, app: &App) -> Result<(), Fail> {
         match self {
-            Self::Numbers(asked) => app.db.spend_numbers(&asked).await?,
+            Self::Numbers(asked) => {
+                if !app.db.spend_numbers(&asked).await? {
+                    return Err(NUMBERS_OVER);
+                }
+            }
             // Of two at once, one gets it.
             Self::Outside(code) => {
                 app.db.take("vouched", &code).await?.ok_or(GONE)?;

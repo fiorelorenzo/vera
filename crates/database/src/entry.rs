@@ -176,13 +176,13 @@ impl Database {
         Ok(typed)
     }
 
-    /// Spends them: what they proved was done.
-    pub async fn spend_numbers(&self, asked_by: &str) -> Result<()> {
-        sqlx::query("delete from numbers where asked_by = $1")
+    /// Spends what was typed right, once: of two requests with it, one is told true and does what they proved.
+    pub async fn spend_numbers(&self, asked_by: &str) -> Result<bool> {
+        let spent = sqlx::query("delete from numbers where asked_by = $1 and proven")
             .bind(secret::hash(asked_by).as_slice())
             .execute(&self.gate)
             .await?;
-        Ok(())
+        Ok(spent.rows_affected() > 0)
     }
 
     /// The session of a device that just proved who its person is. With `known`, the word this device was given when it

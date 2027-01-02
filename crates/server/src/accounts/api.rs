@@ -293,8 +293,11 @@ pub async fn make_codes(
         Typed::Wrong => return Err(WRONG_NUMBERS),
         Typed::Over => return Err(NUMBERS_OVER),
     }
+    // Spent first: two requests at once would otherwise both make codes, the second cancelling the first's.
+    if !app.db.spend_numbers(&asked).await? {
+        return Err(NUMBERS_OVER);
+    }
     let codes = app.db.new_codes(me.account).await?;
-    app.db.spend_numbers(&asked).await?;
     tell(&app, me.account, Happened::CodesMade);
     Ok(Json(Codes { codes }))
 }

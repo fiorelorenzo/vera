@@ -39,7 +39,8 @@ async fn numbers_are_typed_only_by_who_asked_a_few_times_and_not_for_long() {
     assert_eq!(db.type_numbers("app of Sara", &code).await.unwrap(), right);
     // Right they stay, while what follows them is said, and once spent they are gone.
     assert_eq!(db.type_numbers("app of Sara", &code).await.unwrap(), right);
-    db.spend_numbers("app of Sara").await.unwrap();
+    assert!(db.spend_numbers("app of Sara").await.unwrap());
+    assert!(!db.spend_numbers("app of Sara").await.unwrap());
     assert_eq!(
         db.type_numbers("app of Sara", &code).await.unwrap(),
         Typed::Over

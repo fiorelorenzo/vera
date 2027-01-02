@@ -337,6 +337,47 @@ async fn one_mailbox_is_sent_ten_sets_of_numbers_a_day_whichever_server_is_asked
     world.end().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn six_numbers_do_their_one_thing_once_however_many_requests_use_them_at_once() {
+    let mut world = World::new().await;
+    let luca = world.newcomer("Luca").await;
+    let once = |answers: Vec<(u16, Value)>| {
+        let done = answers.iter().filter(|(status, _)| *status == 200).count();
+        assert_eq!(done, 1, "{answers:?}");
+        assert!(
+            answers
+                .iter()
+                .all(|(status, said)| *status == 200 || said["error"] == "numbers_over"),
+            "{answers:?}"
+        );
+    };
+    let verifier = secret();
+    let proof = json!({ "numbers": world.numbers("luca@example.com", &verifier).await });
+    once(
+        join_all(
+            (0..8).map(|_| world.enter(proof.clone(), &verifier, "Telefono", "phone", json!({}))),
+        )
+        .await,
+    );
+    assert_eq!(devices(&world, &luca.token).await.len(), 2);
+    let (status, _) = world
+        .api("POST", "/api/codes/numbers", Some(&luca.token), None)
+        .await;
+    assert_eq!(status, 202);
+    let mail = world
+        .mail
+        .with("luca@example.com", &["code to get into Vera"])
+        .await;
+    let code = json!({ "code": mail.numbers() });
+    once(
+        join_all(
+            (0..8).map(|_| world.api("POST", "/api/codes", Some(&luca.token), Some(code.clone()))),
+        )
+        .await,
+    );
+    world.end().await;
+}
+
 #[tokio::test]
 async fn a_stranger_who_uses_up_a_mailbox_keeps_nobody_who_is_in_from_their_codes() {
     let behind = [("VERA_BEHIND_PROXY", "true")];
