@@ -6,6 +6,9 @@
 //! port but those of mail. With `*`, what is beyond that is asked of the person; without it, it is refused. A name
 //! reaches only addresses of the internet: who answers for it may send it anywhere. This computer and private networks
 //! are reached unasked only when an entry says `localhost` or the address itself.
+//!
+//! Vera's own server and services on this computer are reached by no job, whatever the entries or the person say, see
+//! [`Ours`].
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
@@ -29,6 +32,8 @@ pub(crate) enum Verdict {
     /// The person is asked, and a yes opens these.
     Ask(Vec<SocketAddr>),
     Closed,
+    /// Vera itself: nobody is asked, see [`Ours`].
+    Vera,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -95,8 +100,67 @@ fn carried(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// What of Vera is on this computer. A job has no reason to reach it: it could have a sign-in link of Vera's own sent to
+/// its person, or talk to what stands behind the server.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Ours(Arc<Mutex<Kept>>);
+
 #[derive(Debug, Default)]
-pub(crate) struct Rules(Vec<(Host, Port)>, Seen);
+struct Kept {
+    /// The host and the port of the server the runner is joined to, wherever it is.
+    server: Option<(String, u16)>,
+    /// Ports of this computer that services of Vera listen on, as the install told the runner.
+    beside: Vec<u16>,
+}
+
+impl Ours {
+    pub(crate) fn set(&self, server: &str, beside: &[u16]) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.server = reqwest::Url::parse(server).ok().and_then(|url| {
+            let host = url.host_str()?.trim_matches(['[', ']']).to_owned();
+            Some((host, url.port_or_known_default()?))
+        });
+        kept.beside = beside.to_vec();
+    }
+
+    /// The ports of Vera on this computer: those beside the server, and the server's own when its name leads here.
+    async fn ports(&self, seen: &Seen) -> Vec<u16> {
+        let (server, mut ports) = {
+            let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            (kept.server.clone(), kept.beside.clone())
+        };
+        if let Some((host, port)) = server
+            && !ports.contains(&port)
+            && tokio::net::lookup_host((host.as_str(), port))
+                .await
+                .is_ok_and(|mut found| found.any(|a| mine(a.ip(), seen)))
+        {
+            ports.push(port);
+        }
+        ports.sort_unstable();
+        ports
+    }
+
+    /// Whether any of `found` is a service of Vera on this computer.
+    async fn holds(&self, found: &[SocketAddr], port: u16, seen: &Seen) -> bool {
+        // The server's name is looked up only for what leads here: nothing of the internet waits for it.
+        found.iter().any(|a| mine(a.ip(), seen)) && self.ports(seen).await.contains(&port)
+    }
+}
+
+/// Whether `ip` leads to this computer, however it is written.
+fn mine(ip: IpAddr, seen: &Seen) -> bool {
+    let ip = carried(ip);
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || own(ip)
+        // A link local address cannot be bound without saying on which interface.
+        || neighbours().is_some_and(|all| all.iter().any(|(at, _)| *at == ip))
+        || seen.holds(ip)
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Rules(Vec<(Host, Port)>, Seen, Ours);
 
 impl Rules {
     pub(crate) fn read(entries: &[String]) -> Result<Self, String> {
@@ -104,13 +168,24 @@ impl Rules {
             .iter()
             .map(|e| rule(e))
             .collect::<Result<_, _>>()
-            .map(|rules| Self(rules, Seen::default()))
+            .map(|rules| Self(rules, Seen::default(), Ours::default()))
     }
 
     /// The same rules, knowing where this computer is seen from.
     pub(crate) fn seen(mut self, seen: &Seen) -> Self {
         self.1 = seen.clone();
         self
+    }
+
+    /// The same rules, with what of Vera they close.
+    pub(crate) fn ours(mut self, ours: &Ours) -> Self {
+        self.2 = ours.clone();
+        self
+    }
+
+    /// The ports of this computer no job reaches, see [`Ours`].
+    pub(crate) async fn veras_ports(&self) -> Vec<u16> {
+        self.2.ports(&self.1).await
     }
 
     /// Whether `host` is what omp asks for by itself and is refused: nothing of the job, and not on its record.
@@ -150,6 +225,18 @@ impl Rules {
 
     /// Whether a connection to `host` may be made, and to where.
     pub(crate) async fn check(&self, host: &str, port: u16) -> Verdict {
+        match self.listed(host, port).await {
+            Verdict::Open(found) | Verdict::Ask(found)
+                if self.2.holds(&found, port, &self.1).await =>
+            {
+                Verdict::Vera
+            }
+            verdict => verdict,
+        }
+    }
+
+    /// What the entries say of it.
+    async fn listed(&self, host: &str, port: u16) -> Verdict {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
         let internet = self.0.iter().any(|(h, _)| *h == Host::Internet);
         let local = || self.open(port, |h| *h == Host::Local);
@@ -631,6 +718,61 @@ mod tests {
         assert!(reaches(&open, "93.184.216.35", 80).await);
         // One of a private network is not learned, and nothing else changes.
         assert!(!seen.holds("10.0.0.1".parse().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn veras_own_is_closed_in_every_spelling_whatever_is_listed() {
+        let ours = Ours::default();
+        ours.set("http://localhost:8740", &[8742]);
+        let seen = Seen::default();
+        seen.at("93.184.216.34".parse().unwrap());
+        let open = rules(&[INTERNET, "localhost:*", "localhost:8740", "127.0.0.1:8742"])
+            .seen(&seen)
+            .ours(&ours);
+        let mut hosts: Vec<String> = [
+            "localhost",
+            "LOCALHOST.",
+            "127.0.0.1",
+            "127.1",
+            "127.9.9.9",
+            "2130706433",
+            "0x7f.0.0.1",
+            "0.0.0.0",
+            "::",
+            "::1",
+            "::ffff:127.0.0.1",
+            "64:ff9b::7f00:1",
+            "93.184.216.34",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        hosts.extend(
+            neighbours()
+                .unwrap()
+                .iter()
+                .filter(|(at, _)| matches!(at, IpAddr::V4(_)))
+                .map(|(at, _)| at.to_string()),
+        );
+        for host in &hosts {
+            for port in [8740, 8742] {
+                assert_eq!(open.check(host, port).await, Verdict::Vera, "{host}:{port}");
+            }
+            // Another port of this computer is as before: developing Vera inside Vera works.
+            assert_ne!(open.check(host, 8750).await, Verdict::Vera, "{host}");
+        }
+        // Somewhere else on the same ports is not Vera.
+        assert!(reaches(&open, "1.1.1.1", 8740).await);
+        assert_eq!(open.veras_ports().await, [8740, 8742]);
+    }
+
+    #[tokio::test]
+    async fn a_server_elsewhere_closes_nothing_of_this_computer() {
+        let ours = Ours::default();
+        ours.set("https://1.1.1.1", &[]);
+        let open = rules(&[INTERNET, "localhost:443"]).ours(&ours);
+        assert!(reaches(&open, "1.1.1.1", 443).await);
+        assert!(reaches(&open, "localhost", 443).await);
+        assert!(open.veras_ports().await.is_empty());
     }
 
     #[tokio::test]

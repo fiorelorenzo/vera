@@ -428,6 +428,13 @@ impl Engine {
         self.0.ground.seen_at(address);
     }
 
+    /// Closes to every job the server the runner is joined to, when it is on this computer, and the ports of this
+    /// computer in `beside`, where services of Vera listen. No yes opens them, in any mode. For the processes started
+    /// after this.
+    pub fn joined_to(&self, server: &str, beside: &[u16]) {
+        self.0.ground.joined_to(server, beside);
+    }
+
     /// Why commands are not walled in on this computer, for the app to show. Nothing when they are.
     pub fn missing(&self) -> Option<&Missing> {
         self.0.ground.missing()

@@ -23,7 +23,7 @@ use git::Copy;
 pub(crate) use proxy::NETWORK;
 use proxy::{Asks, Gate, Listener, Log, Proxy};
 pub use rules::INTERNET;
-use rules::{Rules, Seen};
+use rules::{Ours, Rules, Seen};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
@@ -110,6 +110,10 @@ struct Network {
     /// Every port of this computer. On Linux that is through the proxy, and needs nothing of the wall.
     #[cfg(target_os = "macos")]
     all_local: bool,
+    /// The ports of Vera on this computer, closed also where the others are open. On Linux the job's own network
+    /// has none of this computer's ports.
+    #[cfg(target_os = "macos")]
+    closed: Vec<u16>,
 }
 
 /// Where the programs a job needs are in a home. Nothing else of the home is read.
@@ -143,6 +147,8 @@ const LOCAL: &str = "localhost,127.0.0.1,::1";
 pub(crate) struct Ground {
     /// The addresses the server sees this computer at, for the proxy of every session.
     seen: Seen,
+    /// What of Vera is on this computer, closed to every job.
+    ours: Ours,
     missing: Option<Missing>,
     walls: Walls,
     data: PathBuf,
@@ -633,6 +639,7 @@ impl Ground {
         vera_omp::unpack(&omp, &natives, &data.join("unpack")).await?;
         let mut ground = Self {
             seen: Seen::default(),
+            ours: Ours::default(),
             missing: None,
             walls,
             data: data.into(),
@@ -831,18 +838,26 @@ impl Ground {
         shown
     }
 
-    /// The folders and the wall of the next process of the conversation in `conversation`.
     pub(crate) fn seen_at(&self, address: std::net::IpAddr) {
         self.seen.at(address);
     }
 
+    /// The server the runner is joined to, and the ports of the services of Vera beside it: see [`Ours`].
+    pub(crate) fn joined_to(&self, server: &str, beside: &[u16]) {
+        self.ours.set(server, beside);
+    }
+
+    /// The folders and the wall of the next process of the conversation in `conversation`.
     pub(crate) async fn place(
         &self,
         conversation: &Path,
         job: &Job,
         held: &Held,
     ) -> Result<Place, Error> {
-        let rules = Rules::read(&job.reach).map_err(wrong)?.seen(&self.seen);
+        let rules = Rules::read(&job.reach)
+            .map_err(wrong)?
+            .seen(&self.seen)
+            .ours(&self.ours);
         let folder = job
             .folder
             .canonicalize()
@@ -920,15 +935,20 @@ impl Ground {
             }
             None => (None, Vec::new()),
         };
+        let veras = rules.veras_ports().await;
+        let mut local = rules.local_ports();
+        local.retain(|port| !veras.contains(port));
         let network = Network {
             proxy: port,
             local: if cfg!(target_os = "linux") {
-                served(rules.local_ports()).await
+                served(local).await
             } else {
-                rules.local_ports()
+                local
             },
             #[cfg(target_os = "macos")]
             all_local: rules.all_local(),
+            #[cfg(target_os = "macos")]
+            closed: veras.clone(),
         };
 
         let mut env: Vec<(&'static str, OsString)> = vec![
@@ -1081,6 +1101,13 @@ impl Ground {
                 told.push(' ');
             }
             told.push_str(REACHED);
+            if !veras.is_empty() {
+                let ports: Vec<_> = veras.iter().map(u16::to_string).collect();
+                told.push_str(&format!(
+                    " Vera's own server and services on this computer (ports {}) are closed to you, and nobody can open them: a connection refused there is that, so do not try another way.",
+                    ports.join(", ")
+                ));
+            }
         }
         if !reads.is_empty() {
             let named: Vec<_> = reads.iter().map(|p| p.display().to_string()).collect();

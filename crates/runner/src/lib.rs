@@ -31,6 +31,12 @@
 //!   written in it to whoever answers for it. A process tries at most 1000 places: what is over is not looked up. Model
 //!   services are not in it. The lists of providers omp asks for at start
 //!   are switched off for those the job does not use, and its catalogue of models is refused.
+//! - **Vera's own.** Never, in any mode and with any yes, and with no ask: Vera itself on this computer. That is the port of the server
+//!   the runner is joined to, when its name leads here, and the ports in `VERA_SERVICE_PORTS`, where the install says its
+//!   services listen (server, account service, database). Every address of this computer counts, and on macOS the
+//!   profile denies those ports for direct connections and for listening, also with `localhost:*`. Not held: a server
+//!   here behind another program that forwards to it (the forwarder's own port is closed only if it is the one the runner
+//!   was given), services no install told of, and a computer with no wall, where each command is asked.
 //! - **What the open internet gives up.** An agent that reads a page with hidden orders can send out whatever it can
 //!   read: the folder it works in, its conversation, and on a copy the whole history of the repository, over connections
 //!   or inside names. What still holds: the keys of the model accounts are not in its reach, nor are other folders, this
