@@ -38,7 +38,7 @@ describe("before a first answer", () => {
 		await press(page, "Collega");
 		expect(await calls(page, "approve_computer")).toEqual([{ request: "r1" }]);
 		await page.evaluate(() => window.core.connecting({ is: "installing", name: "Portatile" }));
-		await has(page, "Avvio…");
+		await has(page, "Avvio");
 		await page.evaluate((computer) => {
 			window.core.team({ agents: [], computers: [computer] });
 			window.core.connecting({ is: "done", name: "Portatile" });

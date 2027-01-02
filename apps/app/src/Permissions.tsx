@@ -51,8 +51,14 @@ export function Permissions() {
 	useEffect(load, [load]);
 	const reading = useWaiting(!settings && !problem);
 
-	if (reading) return <Skeleton of="lines" label={say.reading} long={{ action: { label: say.retry, onAct: load } }} />;
-	if (!settings) return <p role="status">{problem ? say[problem] : ""}</p>;
+	// The line that says why is there before it has anything to say, so that it is heard when it does.
+	if (!settings)
+		return (
+			<>
+				{reading && <Skeleton of="lines" label={say.reading} long={{ action: { label: say.retry, onAct: load } }} />}
+				<p role="status">{problem && !reading ? say[problem] : ""}</p>
+			</>
+		);
 
 	const save = (defaults: PermissionSettings["defaults"]) => {
 		const before = settings;

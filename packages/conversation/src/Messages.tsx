@@ -257,8 +257,8 @@ const Row = memo(
 				)}
 				{how !== "done" && how !== "writing" && (
 					<span className={look.ending}>
-						{how === "waiting" && <Dots />}
 						{say[how]}
+						{how === "waiting" && <Dots />}
 						{how === "waiting" && onCancel && (
 							<IconButton icon="close" label={say.cancel} onClick={() => onCancel(message)} />
 						)}

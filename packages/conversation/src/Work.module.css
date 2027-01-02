@@ -38,6 +38,10 @@
 .step svg {
 	flex: none;
 }
+.fold > [data-wait],
+.step > [data-wait] {
+	margin-inline: calc((var(--icon) - var(--wait-width)) / 2);
+}
 /* The words, and not the mark of a wait before them. */
 .fold > span:not([data-wait]),
 .step > span:not([data-wait], .unseen) {

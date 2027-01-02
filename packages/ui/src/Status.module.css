@@ -19,6 +19,9 @@
 .notice > [data-wait] {
 	color: var(--warning);
 }
+.notice > [data-wait] {
+	margin-inline: calc((var(--icon) - var(--wait-width)) / 2);
+}
 .notice[data-tone="danger"] > svg {
 	color: var(--danger);
 }

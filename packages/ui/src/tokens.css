@@ -144,8 +144,11 @@
 	--grabber: 2.75rem;
 	--stroke: 0.125rem;
 	--focus-width: 0.125rem;
-	/* Every wait: the size of a dot of its mark, and the one beat it all goes by. */
-	--wait-dot: 0.3125rem;
+	/* Every wait: the dots of its mark, how strong they are at rest, which keeps them 3 to 1 on every ground, and the
+	   one beat it all goes by. */
+	--wait-dot: 0.375rem;
+	--wait-width: 1.5rem;
+	--wait-rest: 0.8;
 	--wait-beat: 1.2s;
 
 	/* Motion answers a change. The longer two belong to an agent that waits for the person, or is writing. */

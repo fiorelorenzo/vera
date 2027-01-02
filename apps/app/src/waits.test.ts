@@ -7,8 +7,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Page } from "puppeteer-core";
 import { describe, expect, test } from "vitest";
 import {
+	announced,
 	atWork,
 	beside,
+	calls,
 	did,
 	ELIA,
 	has,
@@ -31,14 +33,15 @@ serveApp();
 
 // ---- Looking twice.
 
-/** The marks and shapes that are on the screen within `within`, each seen to change. */
-async function moves(page: Page, within = "body") {
-	const found = await page.waitForSelector(`${within} [data-wait]`, { visible: true });
+/** The marks or shapes that `mark` names, which are those of one wait and no other, each seen to change. */
+async function moves(page: Page, mark: string) {
+	const found = await page.waitForSelector(mark, { visible: true });
 	await found?.evaluate((e) => e.scrollIntoView({ block: "center" }));
-	const all = await page.$$(`${within} [data-wait]`);
+	const all = await page.$$(mark);
 	let seen = 0;
 	for (const one of all) {
 		if (!(await one.isVisible()) || !(await one.isIntersectingViewport())) continue;
+		expect(await one.evaluate((e) => e.matches("[data-wait]")), `${mark} is not a mark of a wait`).toBe(true);
 		seen++;
 		// Three looks: two alone could fall on either side of a turn of the beat, and be alike.
 		const looks: Buffer[] = [];
@@ -54,7 +57,7 @@ async function moves(page: Page, within = "body") {
 			`still: ${where}`,
 		).toBe(true);
 	}
-	expect(seen, `nothing says that ${within} waits`).toBeGreaterThan(0);
+	expect(seen, `no ${mark} on the screen`).toBeGreaterThan(0);
 }
 
 // ---- The states.
@@ -101,28 +104,30 @@ type State = {
 	/** What says the page is there, where the wait is for the app itself. */
 	ready?: string;
 	go?(page: Page): Promise<unknown>;
-	/** Where the wait is looked for. */
-	within?: string;
+	/** The mark or shape of this wait, and of no other on the page. */
+	mark: string;
 };
 
 const STATES: Record<string, State> = {
 	"the app opening, before it knows who is here": {
 		seed: { state: world(), silent: ["watch_access"] },
 		ready: "#root > div",
+		mark: "#root [data-of=page]",
 	},
 	"the app opening, before it has the list": {
 		seed: { state: world(), silent: ["watch_list"] },
 		ready: "#root > div",
+		mark: "#root [data-of=page]",
 	},
 	"a conversation arriving": {
 		seed: { state: world(), silent: ["watch_conversation"] },
 		go: (page) => row(page, "Catalogo di primavera"),
-		within: "main",
+		mark: "main [data-of=messages]",
 	},
 	"the chat with an agent being made": {
 		seed: { state: world({ team }), silent: ["chat"] },
 		go: (page) => page.click(`header [data-agent="a1"]`),
-		within: "main",
+		mark: "main [data-of=messages]",
 	},
 	"the card of a request arriving on Today": {
 		seed: {
@@ -131,36 +136,42 @@ const STATES: Record<string, State> = {
 			}),
 			silent: ["watch_work"],
 		},
-		within: "main",
+		mark: "main [data-of=card]",
 	},
 	"devices being read": {
 		seed: { state: world(), silent: ["devices"] },
 		go: (page) => settings(page, "Dispositivi"),
-		within: "main",
+		mark: "main [data-of=rows]",
 	},
 	"the account being read": {
 		seed: { state: world(), silent: ["account"] },
 		go: (page) => settings(page, "Accesso"),
-		within: "main",
+		mark: "main [data-of=lines]",
 	},
 	"the permissions being read": {
 		seed: { state: world(), silent: ["permissions"] },
 		go: (page) => settings(page, "Permessi"),
-		within: "main",
+		mark: "main [data-of=lines]",
 	},
-	"the connection lost": { seed: { state: world({ connection: "offline" }) }, within: "header" },
-	"the connection being made": { seed: { state: world({ connection: "connecting" }) }, within: "header" },
+	"the connection lost": {
+		seed: { state: world({ connection: "offline" }) },
+		mark: "header [data-tone=bar] > [data-wait]",
+	},
+	"the connection being made": {
+		seed: { state: world({ connection: "connecting" }) },
+		mark: "header [data-tone=bar] > [data-wait]",
+	},
 	"an agent thinking": {
 		seed: {
 			state: atWork([], working({ now: { computer: PORTATILE, working: true, doing: null, helpers: [] } })),
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),
-		within: "main",
+		mark: "main p > span:not([data-state]):not([data-wait]) > [data-wait]",
 	},
 	"a tool running": {
 		seed: { state: atWork([step("m2", "s1", "Controllo le prove", null)], working()) },
 		go: (page) => openTalk(page, "Catalogo di primavera"),
-		within: "main [aria-expanded]",
+		mark: "main button[aria-expanded] > [data-wait]",
 	},
 	"a helper at work": {
 		seed: {
@@ -170,23 +181,23 @@ const STATES: Record<string, State> = {
 			),
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),
-		within: "main ul",
+		mark: "main li[data-state=working] small > [data-wait]",
 	},
-	"a job at work, in the list": { seed: { state: atWork([], working()) }, within: "[data-list]" },
+	"a job at work, in the list": { seed: { state: atWork([], working()) }, mark: "[data-list] li [data-wait]" },
 	"an answer being written": {
 		seed: { state: world({ messages: { c2: [theirs("m9", "Controllo", "writing")] } }) },
 		go: (page) => openTalk(page, "Visita al cantiere"),
-		within: "main [data-message]",
+		mark: "main [data-message=m9] [role=img] > [data-wait]",
 	},
 	"a message waiting to leave": {
 		seed: { state: world({ connection: "offline", messages: { c2: [mine("m9", "Arrivo", "waiting")] } }) },
 		go: (page) => openTalk(page, "Visita al cantiere"),
-		within: "main [data-message]",
+		mark: "main [data-message=m9][data-how=waiting] [data-wait]",
 	},
 	"a message the agent has not read": {
 		seed: { state: atWork([], working({ pending: [{ message: "m1", later: false, held: false }] })) },
 		go: (page) => openTalk(page, "Catalogo di primavera"),
-		within: "main [data-message]",
+		mark: "main [data-mark=pending] [data-wait]",
 	},
 	"a message leaving": {
 		seed: { state: world(), slow: { say: 60_000 } },
@@ -195,7 +206,7 @@ const STATES: Record<string, State> = {
 			await page.type("textarea", "Arrivo");
 			await page.keyboard.press("Enter");
 		},
-		within: 'button[aria-label="Invia"]',
+		mark: 'button[aria-label="Invia"] > [data-wait]',
 	},
 	"a work being stopped": {
 		seed: { state: atWork([], working()) },
@@ -203,7 +214,7 @@ const STATES: Record<string, State> = {
 			await openTalk(page, "Catalogo di primavera");
 			await press(page, "Ferma il lavoro");
 		},
-		within: "main",
+		mark: 'button[aria-label="Ferma il lavoro"] > [data-wait]',
 	},
 	"a yes on its way": {
 		seed: { state: atWork([permission("m2", "r1", request)], working()) },
@@ -214,7 +225,7 @@ const STATES: Record<string, State> = {
 			await sleep(700);
 			await press(page, "Esegui", "[data-request] button");
 		},
-		within: "[data-request]",
+		mark: "[data-request] footer button > [data-wait]",
 	},
 	"an agent being made": {
 		seed: { state: world(), slow: { create_agent: 60_000 } },
@@ -223,7 +234,7 @@ const STATES: Record<string, State> = {
 			await page.type("main form input[type=text]", "Ada");
 			await press(page, "Crea Ada");
 		},
-		within: "main form",
+		mark: "main form button[type=submit] > [data-wait]",
 	},
 	"a computer being looked for by its code": {
 		seed: { state: world(), silent: ["look_computer"] },
@@ -232,12 +243,12 @@ const STATES: Record<string, State> = {
 			await page.type("section[aria-labelledby=join] input", "ABCD");
 			await page.keyboard.press("Enter");
 		},
-		within: "section[aria-labelledby=join]",
+		mark: "section[aria-labelledby=join] button[type=submit] > [data-wait]",
 	},
 	"this computer being connected": {
 		seed: { state: world(alone) },
 		go: computer,
-		within: "main",
+		mark: 'section[aria-label="Questo computer"] [data-wait]',
 	},
 	"the engine being downloaded, of no known size": {
 		seed: { state: world(alone) },
@@ -247,7 +258,7 @@ const STATES: Record<string, State> = {
 			// No bar: a share of an unknown whole would be made up.
 			await page.waitForFunction(() => !document.querySelector("progress"));
 		},
-		within: "main",
+		mark: 'section[aria-label="Questo computer"] [data-wait]',
 	},
 	"a folder being looked at": {
 		seed: {
@@ -263,12 +274,12 @@ const STATES: Record<string, State> = {
 			await page.click("button[aria-label='Lavora in una cartella']");
 			await press(page, "Nuova cartella", "[role=menuitem], [role=menuitemradio]");
 		},
-		within: "main",
+		mark: 'button[aria-label="Lavora in una cartella"] > [data-wait]',
 	},
 	"an account being connected": {
 		seed: { state: world({ accounts: [], providers: [], signIns: [signIn({})] }) },
 		go: (page) => settings(page),
-		within: "section[aria-labelledby=connecting]",
+		mark: "section[aria-labelledby=connecting] [data-wait]",
 	},
 	"the server's page being opened": {
 		seed: { state: world(), silent: ["open_ways"] },
@@ -277,7 +288,7 @@ const STATES: Record<string, State> = {
 			await has(page, "luca@example.com");
 			await press(page, "Gestisci nel browser");
 		},
-		within: "main",
+		mark: "main button[aria-busy] > [data-wait]",
 	},
 	"a device being signed out": {
 		seed: {
@@ -289,7 +300,7 @@ const STATES: Record<string, State> = {
 			}),
 		},
 		go: (page) => settings(page, "Dispositivi"),
-		within: "main",
+		mark: "main [data-tone=warning] > [data-wait]",
 	},
 };
 
@@ -303,12 +314,292 @@ describe.each(["no-preference", "reduce"])("with motion %s", (motion) => {
 				before: (page) => page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: motion }]),
 			});
 			await state.go?.(page);
-			await moves(page, state.within);
+			await moves(page, state.mark);
 			await page.done();
 		},
 		30_000,
 	);
 });
+
+// ---- Failing.
+
+type Failing = State & {
+	/** What the person reads once it has failed. */
+	says: string;
+};
+
+const NO = "storage";
+const failing = (state: object, command: string, why = NO): Seeded => ({ state, fails: { [command]: why } });
+const asks = atWork([], beside(), {
+	conversations: [{ ...talk("c1", "Catalogo"), agent: "a1", stands: "asks" }],
+});
+const stoppedWork = atWork([], working());
+const asked = atWork([permission("m2", "r1", request)], working());
+
+/** What each wait shows once what it waits for has failed: why, and no mark any more. */
+const FAILURES: Record<string, Failing> = {
+	"who is here": {
+		seed: { state: world(), fails: { watch_access: NO } },
+		mark: "[data-wait]",
+		says: "Vera non risponde",
+	},
+	"the list": { seed: failing(world(), "watch_list"), mark: "[data-wait]", says: "La copia non si legge" },
+	"a conversation": {
+		seed: failing(world(), "watch_conversation"),
+		go: (page) => row(page, "Catalogo di primavera"),
+		mark: "main [data-wait]",
+		says: "non si può leggere",
+	},
+	"a conversation the device cannot read": {
+		seed: { state: world(), unreadable: true },
+		go: (page) => row(page, "Catalogo di primavera"),
+		mark: "main [data-wait]",
+		says: "non si può leggere",
+	},
+	"the chat with an agent": {
+		seed: failing(world({ team }), "chat"),
+		go: (page) => page.click(`header [data-agent="a1"]`),
+		mark: "main [data-wait]",
+		says: "",
+	},
+	"a request on Today": {
+		seed: failing(asks, "watch_work"),
+		mark: "main [data-of]",
+		says: "La richiesta non si è potuta leggere.",
+	},
+	devices: {
+		seed: failing(world(), "devices", "offline"),
+		go: (page) => settings(page, "Dispositivi"),
+		mark: "main [data-of]",
+		says: "connessione",
+	},
+	"the account": {
+		seed: failing(world(), "account", "offline"),
+		go: (page) => settings(page, "Accesso"),
+		mark: "main [data-wait]",
+		says: "connessione",
+	},
+	"the permissions": {
+		seed: failing(world(), "permissions", "offline"),
+		go: (page) => settings(page, "Permessi"),
+		mark: "main [data-wait]",
+		says: "Queste scelte si leggono",
+	},
+	"a message": {
+		seed: failing(world(), "say"),
+		go: async (page) => {
+			await openTalk(page, "Visita al cantiere");
+			await page.type("textarea", "Arrivo");
+			await page.keyboard.press("Enter");
+		},
+		mark: "main [data-wait]",
+		says: "non è stato salvato",
+	},
+	"a stop": {
+		seed: failing(stoppedWork, "stop"),
+		go: async (page) => {
+			await openTalk(page, "Catalogo di primavera");
+			await press(page, "Ferma il lavoro");
+		},
+		mark: 'button[aria-label="Ferma il lavoro"] > [data-wait]',
+		says: "non è stata salvata",
+	},
+	"a yes": {
+		seed: failing(asked, "decide"),
+		go: async (page) => {
+			await openTalk(page, "Catalogo di primavera");
+			await page.waitForSelector("[data-request] footer");
+			await sleep(700);
+			await press(page, "Esegui", "[data-request] button");
+		},
+		mark: "[data-request] [data-wait]",
+		says: "non è stata salvata",
+	},
+	"a new agent": {
+		seed: failing(world(), "create_agent", "offline"),
+		go: async (page) => {
+			await press(page, "Nuovo agente");
+			await page.type("main form input[type=text]", "Ada");
+			await press(page, "Crea Ada");
+		},
+		mark: "main form [data-wait]",
+		says: "connessione",
+	},
+	"a computer's code": {
+		seed: failing(world(), "look_computer", "expired"),
+		go: async (page) => {
+			await settings(page, "Dispositivi");
+			await page.type("section[aria-labelledby=join] input", "ABCD");
+			await page.keyboard.press("Enter");
+		},
+		mark: "section[aria-labelledby=join] [data-wait]",
+		says: "Codice non valido",
+	},
+	"this computer": {
+		seed: failing(world(alone), "connect_computer", "Il computer non risponde."),
+		go: computer,
+		mark: 'section[aria-label="Questo computer"] [data-wait]',
+		says: "Riprova",
+	},
+	"a folder": {
+		seed: failing(
+			world({ team, here: "connected", local: { id: PORTATILE.id, folders: [] } }),
+			"pick_folder",
+			"Questa cartella non si affida agli agenti.",
+		),
+		go: async (page) => {
+			await press(page, "Nuovo lavoro", "nav button");
+			await page.click("button[aria-label='Lavora in una cartella']");
+			await press(page, "Nuova cartella", "[role=menuitem], [role=menuitemradio]");
+		},
+		mark: 'button[aria-label="Lavora in una cartella"] > [data-wait]',
+		says: "non si affida",
+	},
+	"the server's page": {
+		seed: failing(world(), "open_ways", "offline"),
+		go: async (page) => {
+			await settings(page, "Accesso");
+			await has(page, "luca@example.com");
+			await press(page, "Gestisci nel browser");
+		},
+		mark: "main button [data-wait]",
+		says: "connessione",
+	},
+	"an account being connected": {
+		seed: {
+			state: world({
+				accounts: [],
+				providers: [],
+				signIns: [signIn({ sign_in: { ...signIn({}).sign_in, status: "failed", error: "no" } })],
+			}),
+		},
+		go: (page) => settings(page),
+		mark: "section[aria-labelledby=connecting] [data-wait]",
+		says: "Claude",
+	},
+	"what was pasted": {
+		seed: failing(
+			world({
+				accounts: [],
+				providers: [],
+				signIns: [
+					signIn({
+						sign_in: {
+							...signIn({}).sign_in,
+							show: { url: "https://example.com/sign-in", instructions: null, code: null, returns_to: null },
+							paste: true,
+						},
+					}),
+				],
+			}),
+			"tell_model_sign_in",
+			"offline",
+		),
+		go: async (page) => {
+			await settings(page);
+			await page.type("section[aria-labelledby=connecting] form input", "abc");
+			await page.keyboard.press("Enter");
+		},
+		mark: "section[aria-labelledby=connecting] form [data-wait]",
+		says: "connessione",
+	},
+	"the rest of a step": {
+		seed: failing(atWork([step("m2", "s1", "Controllo le prove", true, true)], beside()), "open_step"),
+		go: async (page) => {
+			await openTalk(page, "Catalogo di primavera");
+			// The line that folds the steps, then the step.
+			await page.click("main [data-after] button[aria-expanded]");
+			await page.click("main li button[data-state]");
+			await press(page, "Mostra tutto");
+		},
+		mark: "main button [data-wait]",
+		says: "serve la connessione",
+	},
+	"signing out of this device": {
+		seed: failing(world(), "sign_out", "offline"),
+		go: async (page) => {
+			await settings(page, "Dispositivi");
+			await page.click('button[aria-label="Esci da questo dispositivo"]');
+			await press(page, "Esci", "dialog button");
+		},
+		mark: "[data-wait]",
+		says: "connessione",
+	},
+	"erasing another account's copy": {
+		seed: failing(world({ todo: { pending: [], kept: 1 } }), "erase_kept"),
+		go: async (page) => {
+			await settings(page, "Dispositivi");
+			await press(page, "Cancellala");
+			await press(page, "Cancellala", "dialog button");
+		},
+		mark: "main [data-wait]",
+		says: "non si è potuta cancellare",
+	},
+	"signing out of a copy that does not open": {
+		seed: { state: world({ access: { is: "stopped", problem: "wrong_key" } }), fails: { sign_out: NO } },
+		go: async (page) => {
+			await press(page, "Esci");
+			await press(page, "Esci", "dialog button");
+		},
+		mark: "[data-wait]",
+		says: "La copia non si apre",
+	},
+};
+
+test.each(Object.keys(FAILURES))(
+	"ends when it fails: %s",
+	async (name) => {
+		const failure = FAILURES[name] as Failing;
+		const page = await open(failure.seed, failure.ready ? { ready: failure.ready } : {});
+		await failure.go?.(page);
+		if (failure.says) await has(page, failure.says);
+		// Past the least time a wait stays, and well before anything is said to be long.
+		await sleep(900);
+		expect(await page.$(failure.mark)).toBeNull();
+		await page.done();
+	},
+	30_000,
+);
+
+test("a request that could not be read is asked for again by its button", async () => {
+	const page = await open(failing(asks, "watch_work"));
+	await has(page, "La richiesta non si è potuta leggere.");
+	await announced(page, "La richiesta non si è potuta leggere.");
+	const before = (await calls(page, "watch_work")).length;
+	await page.click('main button[aria-label="Riprova"]');
+	await page.waitForFunction(
+		(before) => window.core.calls.filter(([n]) => n === "watch_work").length > before,
+		{},
+		before,
+	);
+	await page.done();
+}, 30_000);
+
+test("once this computer is let in, nothing offers to cancel what goes on", async () => {
+	const page = await open({ state: world(alone) });
+	await computer(page);
+	await page.evaluate(() => window.core.connecting({ is: "installing", name: "Portatile" }));
+	await has(page, "Avvio");
+	await has(page, "Sta impiegando più del solito.");
+	expect(await page.$$eval('section[aria-label="Questo computer"] button', (all) => all.length)).toBe(0);
+	await page.done();
+}, 30_000);
+
+// ---- Heard.
+
+test("a wait is said to who does not see it, and a busy button keeps its name", async () => {
+	const page = await open({ state: world(), silent: ["devices"], slow: { create_agent: 60_000 } });
+	await settings(page, "Dispositivi");
+	await announced(page, "Carico i dispositivi…");
+	await press(page, "Chiudi");
+	await press(page, "Nuovo agente");
+	await page.type("main form input[type=text]", "Ada");
+	await press(page, "Crea Ada");
+	const button = await page.waitForSelector("main form button[type=submit][data-busy]");
+	expect((await page.accessibility.snapshot({ root: button as never }))?.name).toBe("Crea Ada");
+	expect(await button?.evaluate((e) => e.getAttribute("aria-busy"))).toBe("true");
+	await page.done();
+}, 30_000);
 
 // ---- The rhythm.
 

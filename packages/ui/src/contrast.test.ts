@@ -12,6 +12,8 @@ const block = (selector: string) => {
 };
 const light = block(":root");
 const themes = { light, dark: { ...light, ...block(':root[data-theme="dark"]') } };
+/** How strong the mark of a wait is drawn when its dots rest. */
+const waitRest = Number(/--wait-rest: ([\d.]+);/.exec(css)?.[1]);
 /** How much of the colour of the agent is in the ring around a field, as the tokens mix it. */
 const ringShare = Number(/--ring: color-mix\(in srgb, var\(--agent\) (\d+)%/.exec(css)?.[1]) / 100;
 
@@ -67,6 +69,18 @@ describe.each(Object.entries(themes))("in the %s theme", (_, theme: Record<strin
 		const full = over(colour("--hold-fill"), colour(agent), (parts("--hold-fill")[3] as number) / 255);
 		const text = agent === "--ink" ? "--surface" : "--on-colour";
 		expect(ratio(colour(text), full)).toBeGreaterThanOrEqual(4.5);
+	});
+
+	// The mark takes the colour of the words it is beside: a line, a notice, a button of an agent, the bar.
+	const marks: [string, string][] = [
+		...["--ink", "--muted", "--warning"].flatMap((text) =>
+			["--ground", "--surface", "--surface-2", "--surface-3"].map((ground): [string, string] => [text, ground]),
+		),
+		["--surface", "--ink"],
+		...AGENTS.map((agent): [string, string] => ["--on-colour", agent]),
+	];
+	test.each(marks)("the mark of a wait in %s is seen at rest on %s", (mark, ground) => {
+		expect(ratio(over(colour(mark), colour(ground), waitRest), colour(ground))).toBeGreaterThanOrEqual(3);
 	});
 
 	test.each(AGENTS)("the ring of a field in %s is seen on the ground and on a surface", (agent) => {

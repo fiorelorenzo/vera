@@ -31,7 +31,7 @@
 	align-items: center;
 	gap: var(--space-3);
 }
-.behind li > span:not([data-wait]) {
+.behind li > span {
 	display: grid;
 	flex: 1;
 	min-width: 0;

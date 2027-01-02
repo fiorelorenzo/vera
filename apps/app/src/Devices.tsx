@@ -240,7 +240,11 @@ export function Devices({
 		if (!confirm) return;
 		if (confirm.what === "this") {
 			setLeaving(true);
-			await signOut().catch((error) => setFailed(failureOf(error)));
+			await signOut().catch((error) => {
+				setFailed(failureOf(error));
+				setLeaving(false);
+				setConfirm(undefined);
+			});
 			return;
 		}
 		setConfirm(undefined);
@@ -257,8 +261,12 @@ export function Devices({
 			setUnsharing(undefined);
 		} else {
 			setErasing(true);
-			setStuck(!(await eraseKept()));
-			setErasing(false);
+			await eraseKept()
+				.then(
+					(erased) => setStuck(!erased),
+					() => setStuck(true),
+				)
+				.finally(() => setErasing(false));
 		}
 		load();
 	};
@@ -504,14 +512,17 @@ function Undone({ pending, then }: { pending: Unfinished; then(): void }) {
 	useEffect(() => announce(text), [text]);
 	const again = async () => {
 		setTrying(true);
-		const [done, said] =
-			todo.what === "sign_out"
-				? [await signOutDevice(todo.device, todo.name), say.done]
-				: todo.what === "sign_out_others"
-					? [await signOutOthers(todo.devices), say.doneOthers]
-					: [await removeComputer(todo.computer, todo.name), say.removed];
-		setTrying(false);
-		if (done) announce(said);
+		try {
+			const [done, said] =
+				todo.what === "sign_out"
+					? [await signOutDevice(todo.device, todo.name), say.done]
+					: todo.what === "sign_out_others"
+						? [await signOutOthers(todo.devices), say.doneOthers]
+						: [await removeComputer(todo.computer, todo.name), say.removed];
+			if (done) announce(said);
+		} finally {
+			setTrying(false);
+		}
 		then();
 	};
 	return (

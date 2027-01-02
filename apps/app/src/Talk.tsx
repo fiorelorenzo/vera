@@ -70,7 +70,7 @@ const all = words({
 		write: "Scrivi un messaggio",
 		writeWorking: "Scrivi per correggere il lavoro",
 		writeLater: "Scrivi per dopo",
-		catching: "Sto recuperando i messaggi…",
+		catching: "Sto recuperando i messaggi",
 		reading: "Apro la conversazione…",
 		retry: "Riprova",
 		later: "Il resto arriva quando torna la connessione.",
@@ -84,7 +84,7 @@ const all = words({
 		close: "Chiudi avviso",
 		after: "Quando finisce",
 		stop: "Ferma il lavoro",
-		stopLeaving: "Richiesta di fermare in invio…",
+		stopLeaving: "Richiesta di fermare in invio",
 		stopOffline: "Il lavoro si ferma quando torna la connessione. Per ora continua.",
 		missed: "Il lavoro era già finito: non c'era niente da fermare.",
 		read: "Il messaggio era già partito: è ancora nella conversazione. La copia è nel campo.",
@@ -111,7 +111,7 @@ const all = words({
 		write: "Write a message",
 		writeWorking: "Write to correct the work",
 		writeLater: "Write for later",
-		catching: "Fetching the messages…",
+		catching: "Fetching the messages",
 		reading: "Opening the conversation…",
 		retry: "Retry",
 		later: "The rest arrives when the connection is back.",
@@ -125,7 +125,7 @@ const all = words({
 		close: "Close the notice",
 		after: "When it finishes",
 		stop: "Stop the work",
-		stopLeaving: "Sending the request to stop…",
+		stopLeaving: "Sending the request to stop",
 		stopOffline: "The work stops when the connection is back. For now it goes on.",
 		missed: "The work had already finished: there was nothing to stop.",
 		read: "The message had already left: it is still in the conversation. The copy is in the field.",
@@ -386,7 +386,9 @@ export function Talk({
 		else drafts.reclaim(id, back.text, back.asked).catch(() => {});
 	};
 	// Nothing to show yet, with more to come when there is a line.
-	const opening = useWaiting(!gone && (messages === undefined || (behind && messages.length === 0 && !offline)));
+	const opening = useWaiting(
+		!gone && !unreadable && (messages === undefined || (behind && messages.length === 0 && !offline)),
+	);
 	// The messages of a gone conversation come back with it, and are shown as refused.
 	const shown = gone || opening ? [] : (messages ?? []);
 	const after = (

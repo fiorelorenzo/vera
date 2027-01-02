@@ -1,13 +1,14 @@
 /* Every wait of the interface is drawn here, and with one rhythm: a mark for a button or a line, and the soft shape of
    what is coming. Only transform and opacity change, which the compositor does alone. */
 
-/* The room of an icon, so that it can take the place of one and nothing moves. */
+/* As tall as an icon, and a little wider: where it stands in the place of one, that place gives it the difference
+   from the space around, so that the words do not move. */
 .dots {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
 	justify-content: space-between;
-	width: var(--icon);
+	width: var(--wait-width);
 	height: var(--icon);
 	vertical-align: middle;
 }
@@ -28,7 +29,7 @@
 	0%,
 	60%,
 	100% {
-		opacity: 0.35;
+		opacity: var(--wait-rest);
 		transform: none;
 	}
 	30% {
@@ -52,7 +53,7 @@
 	color: var(--muted);
 }
 .line p {
-	flex: 1;
+	flex: 0 1 auto;
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
@@ -167,9 +168,31 @@
 }
 /* With less motion a wait still changes, softly and without moving: still, it would look like an app that is stuck. */
 @media (prefers-reduced-motion: reduce) {
-	.dots i,
 	.shapes {
 		/* biome-ignore lint/complexity/noImportantStyles: over the rule that stops all motion */
 		animation: soft calc(var(--wait-beat) * 2) ease-in-out infinite !important;
+	}
+	/* One dot at a time, so that the mark is always there and is still seen to go on. */
+	.dots i {
+		/* biome-ignore lint/complexity/noImportantStyles: over the rule that stops all motion */
+		animation: glow calc(var(--wait-beat) * 2) ease-in-out infinite !important;
+	}
+	.dots i:nth-child(2) {
+		/* biome-ignore lint/complexity/noImportantStyles: after the shorthand, which takes the turn away */
+		animation-delay: calc(var(--wait-beat) * -4 / 3) !important;
+	}
+	.dots i:nth-child(3) {
+		/* biome-ignore lint/complexity/noImportantStyles: after the shorthand, which takes the turn away */
+		animation-delay: calc(var(--wait-beat) * -2 / 3) !important;
+	}
+}
+@keyframes glow {
+	0%,
+	34%,
+	100% {
+		opacity: 1;
+	}
+	17% {
+		opacity: 0.3;
 	}
 }

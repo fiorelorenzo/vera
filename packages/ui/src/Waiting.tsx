@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from "react";
+import { useEffect } from "react";
 import { announce } from "./announce";
 import { Button } from "./Button";
 import { Dots } from "./Dots";
@@ -35,19 +35,21 @@ export function Waiting({
 	long = {},
 	className = "",
 }: {
-	children: ReactNode;
+	children: string;
 	/** False where the words already say how long it can be, as with no connection. */
 	long?: Long | false;
 	className?: string;
 }) {
 	const late = useLate(long);
 	const action = long ? long.action : undefined;
+	// Said when it comes up and when its words change: a line that appears already written is not read by itself.
+	useEffect(() => announce(children), [children]);
 	return (
 		<div className={`${look.line} ${className}`}>
-			<Dots />
+			{/* The mark follows its words, as everywhere it does not stand in the place of an icon. */}
 			<p>
 				{children}
-				{late && ` ${late}`}
+				{late && ` ${late}`} <Dots />
 			</p>
 			{late && action && <Button onClick={action.onAct}>{action.label}</Button>}
 		</div>
@@ -74,6 +76,8 @@ const SHAPES = {
  */
 export function Skeleton({ of, label, long = {} }: { of: keyof typeof SHAPES; label: string; long?: Long }) {
 	const late = useLate(long);
+	// The shapes are for the eyes: who does not see them is told what is waited for.
+	useEffect(() => announce(label), [label]);
 	return (
 		<div className={look.coming} aria-busy="true">
 			<span className="unseen">{label}</span>

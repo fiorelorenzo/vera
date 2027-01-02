@@ -226,12 +226,17 @@ export function Behind() {
 			<ul>
 				{live.behind.map((one) => (
 					<li key={one.id}>
-						{/* The agent waits for this one to end. */}
-						{one.wakes && <Dots />}
 						<span>
 							<code>{one.label}</code>
 							<small>
 								{`${one.kind === "bash" ? say.command : one.kind === "task" ? say.task : say.job}, ${say.since} ${format.time(one.since)}. ${one.wakes ? say.wakes : say.left}`}
+								{/* The agent waits for this one to end. */}
+								{one.wakes && (
+									<>
+										{" "}
+										<Dots />
+									</>
+								)}
 							</small>
 						</span>
 						{live.yours && (

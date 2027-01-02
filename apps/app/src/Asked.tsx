@@ -10,13 +10,25 @@ import {
 	watchWork,
 } from "@vera/client";
 import { asking, LiveContext, named, Request } from "@vera/conversation";
-import { Notice, Skeleton, useWaiting, useWords, words } from "@vera/ui";
+import { announce, Notice, Skeleton, useWaiting, useWords, words } from "@vera/ui";
 import { Fragment, useEffect, useState } from "react";
 import { NO_STATE, useLive } from "./live";
 
 const all = words({
-	it: { refused: "La tua risposta non è valsa.", close: "Chiudi avviso", reading: "Leggo la richiesta…" },
-	en: { refused: "Your answer did not count.", close: "Close the notice", reading: "Reading the request…" },
+	it: {
+		refused: "La tua risposta non è valsa.",
+		close: "Chiudi avviso",
+		reading: "Leggo la richiesta…",
+		unread: "La richiesta non si è potuta leggere.",
+		retry: "Riprova",
+	},
+	en: {
+		refused: "Your answer did not count.",
+		close: "Close the notice",
+		reading: "Reading the request…",
+		unread: "The request could not be read.",
+		retry: "Retry",
+	},
 });
 
 type Asking = Extract<Work, { did: "request" }>;
@@ -42,17 +54,22 @@ export function Asked({
 	const say = useWords(all);
 	const [watched, setWork] = useState<{ work: readonly Work[]; state: WorkState }>();
 	const { work, state } = watched ?? { work: [], state: NO_STATE };
-	const reading = useWaiting(!over && !watched);
-	// What cannot be watched is answered in its conversation, which the row above opens.
-	useEffect(
-		() =>
-			watchWork(
-				talk.id,
-				(work, state) => setWork({ work, state }),
-				() => {},
-			),
-		[talk.id],
-	);
+	/** The request could not be read here: said, with another try. */
+	const [failed, setFailed] = useState(false);
+	const [tries, setTries] = useState(0);
+	const reading = useWaiting(!over && !watched && !failed);
+	useEffect(() => {
+		if (failed) announce(say.unread);
+	}, [failed, say]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another try watches again
+	useEffect(() => {
+		setFailed(false);
+		return watchWork(
+			talk.id,
+			(work, state) => setWork({ work, state }),
+			() => setFailed(true),
+		);
+	}, [talk.id, tries]);
 	const live = useLive(talk.id, {
 		name: agent?.name ?? name,
 		look: agent?.look,
@@ -111,7 +128,15 @@ export function Asked({
 						</Notice>
 					</Fragment>
 				))}
-				{reading ? <Skeleton of="card" label={say.reading} /> : !over && open && card(open)}
+				{reading ? (
+					<Skeleton of="card" label={say.reading} />
+				) : failed && !over ? (
+					<Notice tone="warning" action={{ label: say.retry, icon: "renew", onAct: () => setTries(tries + 1) }}>
+						{say.unread}
+					</Notice>
+				) : (
+					!over && open && card(open)
+				)}
 			</div>
 		</LiveContext>
 	);

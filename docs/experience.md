@@ -615,7 +615,10 @@ No wait is a still screen, a still word or a greyed button. There are three ways
 | Content: the app opening, a list, a conversation, a card | A soft shape of what is about to come |
 | An agent that thinks or works | Its face at work, with the dots beside what it is doing |
 
+* The dots follow the words they belong to, or stand in the place of an icon. At rest they keep a contrast of 3 to 1 with what is behind them.
 * Under 200 ms nothing is shown. What is shown stays at least half a second, and what arrives takes its place without anything jumping.
+* A wait ends when what is waited for fails: why is said, with a way to try again where there is one. Cancel is offered only where it cancels.
+* A screen reader is told what is waited for, and a pressed button keeps its name.
 * Words say what is being done, and change only when that is true. There is no made-up percentage: a bar only where the size of the whole is known.
 * A wait that goes on says that it is taking longer than usual, and offers the way out that is there: try again, cancel or stop.
 * Only position and opacity move, and nothing of a screen that is not shown. With reduced motion a wait changes its strength, softly, and moves nothing.

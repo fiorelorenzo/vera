@@ -22,12 +22,12 @@ const all = words({
 		title: "Questo computer",
 		what: "Gli agenti possono lavorare qui.",
 		connect: "Collega",
-		starting: "Preparo il computer…",
+		starting: "Preparo il computer",
 		downloading: "Scarico il motore degli agenti",
 		asking: "È il computer che stai usando: l'app lo collega solo se dici di sì.",
 		yes: "Collega",
 		no: "No",
-		installing: "Avvio…",
+		installing: "Avvio",
 		cancel: "Annulla",
 		done: "è collegato.",
 		retry: "Riprova",
@@ -36,12 +36,12 @@ const all = words({
 		title: "This computer",
 		what: "Agents can work here.",
 		connect: "Connect",
-		starting: "Getting the computer ready…",
+		starting: "Getting the computer ready",
 		downloading: "Downloading the engine of the agents",
 		asking: "This is the computer you are using: the app connects it only if you say yes.",
 		yes: "Connect",
 		no: "No",
-		installing: "Starting…",
+		installing: "Starting",
 		cancel: "Cancel",
 		done: "is connected.",
 		retry: "Retry",
@@ -169,7 +169,8 @@ export function ThisComputer({ computer, level }: { computer: ThisComputerState;
 					</Asking>
 				</div>
 			)}
-			{now?.is === "installing" && <Waiting long={{ action: leave }}>{say.installing}</Waiting>}
+			{/* Once let in it finishes whatever is pressed, so nothing here offers to cancel it. */}
+			{now?.is === "installing" && <Waiting>{say.installing}</Waiting>}
 			{now?.is === "failed" && <Notice tone="danger">{now.why}</Notice>}
 			{failed && <Notice tone="warning">{failed}</Notice>}
 		</section>

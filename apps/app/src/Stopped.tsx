@@ -100,7 +100,9 @@ export function Stopped({ why }: { why: Why }) {
 						busy={leaving}
 						onClick={() => {
 							setLeaving(true);
-							signOut().finally(() => setLeaving(false));
+							signOut()
+								.catch(() => {})
+								.finally(() => setLeaving(false));
 						}}
 					>
 						{say.leave}
