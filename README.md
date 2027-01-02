@@ -48,19 +48,19 @@ Everything runs on that Mac, with no Docker and no administrator password. The i
 
 ```mermaid
 flowchart LR
-  app[App<br>Tauri and React] <--> server[Server<br>Rust and Postgres]
-  server <--> runner[Runner on your computer or server<br>one omp process for each conversation]
-  server <--> accounts[Account service<br>sign-in to model providers]
+  app[App] <--> server[Server<br>and Postgres]
+  server <--> runner[Runner on your<br>computer or server]
+  server <--> accounts[Account service]
   runner --> providers[Model providers]
 ```
 
-The server keeps the conversations, so a device or a computer can go away and nothing is lost. The runner opens no port: it connects to the server. [Architecture](docs/architecture.md) has the whole picture and the reasons.
+The app is Tauri and React; the server and the runner are Rust. The server keeps the conversations, so a device or a computer can go away and nothing is lost. The runner opens no port: it connects to the server, and runs one omp process for each conversation. The account service signs you in to model providers. [Architecture](docs/architecture.md) has the whole picture and the reasons.
 
 ## Safety
 
 An agent that runs commands can do harm, so:
 
-- On macOS and Linux each job runs inside a wall made by the system: its folder, not the rest of your home, and not your computer or local network without a yes. Windows has no wall yet, and asks before each command instead.
+- On macOS and Linux each job runs inside a wall made by the system. It sees its own folder, not the rest of your home, and reaches other programs of that computer or your local network only with a yes (in Yolo mode the opening is recorded, not asked). Windows has no wall yet, and asks before each command instead.
 - The internet is open to a job, so what it can read it can also send. Permission modes lower that risk and do not remove it.
 - The keys of your model accounts are sealed on the server and never enter a job.
 - Conversations are stored on the server that you or your team run. They are not end-to-end encrypted.
