@@ -94,6 +94,24 @@ describe("on one's own machine", () => {
 		await page.done();
 	}, 30_000);
 
+	test("after a while says that it does not open and the one thing to do, and still gets there if it does", async () => {
+		// The half minute of waiting, made short.
+		const before = (page: Page) =>
+			page.evaluateOnNewDocument(() => {
+				const real = window.setTimeout;
+				window.setTimeout = ((run: () => void, ms?: number) => real(run, ms === 30_000 ? 50 : ms)) as never;
+			});
+		const page = await open(out({ is: "starting" }), { before });
+		await title(page, "Vera non si apre");
+		await has(page, "Riavvia il Mac per farla ripartire.");
+		await page.evaluate(() => {
+			Object.assign(window.core.state, { owner: { is: "known", name: "Luca Ferri" } });
+		});
+		await title(page, "Rieccoti");
+		expect(await text(page)).not.toContain("Riavvia il Mac");
+		await page.done();
+	}, 30_000);
+
 	test("says why it did not get in, and connects nothing", async () => {
 		const page = await open({ ...out(NEW), fails: { enter_as_owner: "offline" } });
 		await title(page, "Come ti chiami?");

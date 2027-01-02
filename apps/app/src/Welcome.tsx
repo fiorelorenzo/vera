@@ -13,7 +13,8 @@ import look from "./Way.module.css";
 const all = words({
 	it: {
 		starting: "Vera si sta avviando…",
-		long: "Se non parte, riavvia il Mac.",
+		shut: "Vera non si apre",
+		restart: "Riavvia il Mac per farla ripartire.",
 		ask: "Come ti chiami?",
 		name: "Il tuo nome",
 		start: "Entra",
@@ -25,7 +26,8 @@ const all = words({
 	},
 	en: {
 		starting: "Vera is starting…",
-		long: "If it does not start, restart the Mac.",
+		shut: "Vera does not open",
+		restart: "Restart the Mac to start it again.",
 		ask: "What is your name?",
 		name: "Your name",
 		start: "Enter",
@@ -37,7 +39,7 @@ const all = words({
 	},
 });
 
-/** How often a server that is still starting is asked again, and when that is said to take long. */
+/** How often a server that does not answer is asked again, and after how long it is said not to open. */
 const AGAIN_MS = 1000;
 const LONG_MS = 30_000;
 
@@ -122,16 +124,17 @@ function Own({
 		if (why) announce(why);
 	}, [why]);
 
-	const title = starting ? say.starting : who.is === "new" ? say.ask : say.back;
+	let title = who.is === "new" ? say.ask : say.back;
+	if (starting) title = long ? say.shut : say.starting;
 	let mood: Mood | undefined;
-	if (why) mood = "sorry";
+	if (why || (starting && long)) mood = "sorry";
 	else if (starting || busy) mood = "busy";
 	return (
 		<Way arriving={arriving} onArrived={onArrived} mood={mood} attending={attending}>
 			<h1>{title}</h1>
 			{/* Said as the name is asked: what one goes without, not as a warning. */}
 			{who.is === "new" && <p>{say.without}</p>}
-			{starting && long && <p>{say.long}</p>}
+			{starting && long && <p>{say.restart}</p>}
 			{why && <Notice tone="warning">{why}</Notice>}
 			{who.is !== "starting" && (
 				<form className={look.actions} onSubmit={enter}>

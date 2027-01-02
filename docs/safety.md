@@ -46,6 +46,8 @@ Conversations, agents and accounts are on the server, in Postgres, with the data
 
 On the [one-Mac install](install-mac.md) the server is your Mac, and a copy of Vera's data folder holds the keys together with what they lock.
 
+There the app and the computer's runner reach the server at a `localhost` address, over plain HTTP. While Vera is not running, another user signed in to the same Mac could listen on that port and be sent the session token of the app or of the computer. Closing it means both speak to the server only through a socket in a folder that only you open, as the sign-in with no account already does: that is not built.
+
 ## Reporting a problem
 
 Privately, as [SECURITY](../SECURITY.md) says.
