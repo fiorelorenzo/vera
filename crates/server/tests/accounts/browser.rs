@@ -264,7 +264,11 @@ impl Browser {
         let theme = if dark { "dark" } else { "light" };
         self.call(
             "Emulation.setEmulatedMedia",
-            json!({ "features": [{ "name": "prefers-color-scheme", "value": theme }] }),
+            json!({ "features": [
+                { "name": "prefers-color-scheme", "value": theme },
+                // A page is looked at as it stands, not on its way in.
+                { "name": "prefers-reduced-motion", "value": "reduce" },
+            ] }),
             Some(&tab.session),
         )
         .await;
@@ -390,6 +394,9 @@ impl Browser {
     /// The whole page as a picture.
     pub async fn picture(&mut self, tab: &Tab) -> Vec<u8> {
         self.run(tab, "await document.fonts.ready;").await;
+        // A tab behind the others draws no frame of what moves.
+        self.call("Page.bringToFront", json!({}), Some(&tab.session))
+            .await;
         let shot = self
             .call(
                 "Page.captureScreenshot",
