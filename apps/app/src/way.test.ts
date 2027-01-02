@@ -864,7 +864,7 @@ describe("signing the others out", () => {
 		});
 		await devices(page);
 		await press(page, "Scollega tutti gli altri");
-		await page.waitForSelector("dialog[open]");
+		await page.waitForSelector("[data-inline]");
 		await page.done();
 	}, 30_000);
 });

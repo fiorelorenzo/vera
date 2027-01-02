@@ -338,7 +338,7 @@ Settings are a place, not a panel (2 January 2027). They take the window: a colu
 
 | Page | What it does |
 | -- | -- |
-| Models | Three profiles (fast, balanced, best). Under them each kind of work with its model and the reserves used when a limit is reached. With a subscription and an account paid by use, one switch, off until turned on, lets that account go on when the subscriptions cannot: without it a profile never takes it. Accounts show their limits and when they restart |
+| Models | One page (2 January 2027): the accounts connected, with what is left and when it starts again; another to connect; three profiles (fast, balanced, best); then, opening in the same page, each kind of work with its model and the reserves used when a limit is reached, and under "More" what is decided once: going on paying by use and the subscription in teams. With a subscription and an account paid by use, one switch, off until turned on, lets that account go on when the subscriptions cannot: without it a profile never takes it. Accounts show their limits and when they restart |
 | Connectors | Every service with its accounts, the agents that may use it and one of three permissions. An expired access comes first and is marked in the list. New services start read only, for one agent |
 | Memory | Subjects as circles sized by how much is known, facts with their source and date, corrected in place or forgotten with undo. Two facts that disagree become one question |
 | Skills | Instructions in plain words, who uses them, where they come from. A change made by an agent is shown and can be undone |
