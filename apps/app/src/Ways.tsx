@@ -14,8 +14,7 @@ import {
 import {
 	announce,
 	Button,
-	Dialog,
-	IconButton,
+	Confirm,
 	List,
 	Notice,
 	plural,
@@ -28,7 +27,7 @@ import {
 } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import { AccountOffer, accountless } from "./account";
-import { CodesDialog } from "./Codes";
+import { CodesHere } from "./Codes";
 import { failureOf, failures } from "./failures";
 import { useShown } from "./shown";
 import look from "./Ways.module.css";
@@ -48,7 +47,7 @@ const all = words({
 		used: "usata il {date}",
 		remove: "Togli l'impronta",
 		removeTitle: "Togliere questa impronta?",
-		removeMore: "Su quel dispositivo si entrerà di nuovo con la mail.",
+		removeMore: "Su quel dispositivo si entra di nuovo con la mail.",
 		keep: "Annulla",
 		take: "Togli",
 		removed: "Impronta tolta.",
@@ -179,8 +178,23 @@ export function Ways({ me }: { me: Account | undefined }) {
 											}
 											trailing={
 												closed === null && (
-													<IconButton icon="trash" label={say.remove} onClick={() => setRemoving(passkey)} />
+													<Button kind="quiet" aria-label={say.remove} onClick={() => setRemoving(passkey)}>
+														{say.take}
+													</Button>
 												)
+											}
+											below={
+												removing?.id === passkey.id ? (
+													<Confirm
+														question={say.removeTitle}
+														yes={say.take}
+														no={say.keep}
+														onYes={() => remove(passkey)}
+														onNo={() => setRemoving(undefined)}
+													>
+														<p>{say.removeMore}</p>
+													</Confirm>
+												) : undefined
 											}
 										/>
 									))}
@@ -189,26 +203,17 @@ export function Ways({ me }: { me: Account | undefined }) {
 						)}
 						{closed === null && (
 							<div className={look.acts}>
-								<Button kind="main" busy={opening} onClick={save}>
+								<Button kind="main" busy={opening} data-setting="finger" onClick={save}>
 									{say.save}
 								</Button>
-								{account.email && <Button onClick={() => setMaking(true)}>{say.make}</Button>}
+								{account.email && !making && (
+									<Button data-setting="codes" onClick={() => setMaking(true)}>
+										{say.make}
+									</Button>
+								)}
 							</div>
 						)}
-						<CodesDialog open={making} email={account.email} onClose={() => setMaking(false)} onMade={load} />
-						<section>
-							<Dialog open={!!removing} onClose={() => setRemoving(undefined)} title={say.removeTitle}>
-								<p>{say.removeMore}</p>
-								<div className={look.acts}>
-									<Button kind="quiet" data-autofocus onClick={() => setRemoving(undefined)}>
-										{say.keep}
-									</Button>
-									<Button kind="main" onClick={() => removing && remove(removing)}>
-										{say.take}
-									</Button>
-								</div>
-							</Dialog>
-						</section>
+						{making && <CodesHere email={account.email} onClose={() => setMaking(false)} onMade={load} />}
 					</>
 				)
 			)}

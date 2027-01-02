@@ -205,23 +205,28 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 	);
 }
 
-/**
- * Whether a new device is the person's, asked the same way wherever it is asked: with what it is and from where. No
- * button of it has the focus: no key typed for something else says yes.
- */
-export function DeviceQuestion({
-	device,
-	onClose,
-	onAnswered,
-	onTried,
-}: {
-	/** The one asked about, while the question is open. */
-	device: DeviceSession | undefined;
+type Answered = {
 	onClose(): void;
 	onAnswered?(said: string): void;
 	/** After an answer, done or not. */
 	onTried(): void;
-}) {
+};
+
+/** The question over the page, from the line that says a device waits. */
+function DeviceQuestion({ device, ...answered }: Answered & { device: DeviceSession | undefined }) {
+	const say = useWords(all);
+	return (
+		<Dialog open={!!device} onClose={answered.onClose} title={device ? say.newTitle[device.kind] : ""}>
+			{device && <DeviceAsk device={device} {...answered} />}
+		</Dialog>
+	);
+}
+
+/**
+ * Whether a new device is the person's, asked the same way wherever it is asked: with what it is and from where. No
+ * button of it has the focus: no key typed for something else says yes.
+ */
+export function DeviceAsk({ device, onClose, onAnswered, onTried }: Answered & { device: DeviceSession }) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const format = useFormats();
@@ -229,9 +234,9 @@ export function DeviceQuestion({
 	const [failed, setFailed] = useState<string>();
 	/** From where, as far as the server can tell. */
 	const from = [
-		device?.system && say.system.replace("{system}", SYSTEMS[device.system]),
-		device?.same_network === true && say.sameNetwork,
-		device?.same_network === false && say.otherNetwork,
+		device.system && say.system.replace("{system}", SYSTEMS[device.system]),
+		device.same_network === true && say.sameNetwork,
+		device.same_network === false && say.otherNetwork,
 	]
 		.filter(Boolean)
 		.join(" ");
@@ -254,43 +259,39 @@ export function DeviceQuestion({
 	};
 
 	return (
-		<Dialog open={!!device} onClose={onClose} title={device ? say.newTitle[device.kind] : ""}>
-			{device && (
-				<>
-					<p tabIndex={-1} data-autofocus>
-						{say.newMore.replace("{name}", device.name).replace("{date}", format.dateTime(device.made_at))}
-					</p>
-					{from && <p>{from}</p>}
-					{failed && <Notice tone="warning">{failed}</Notice>}
-					<div className={look.choice}>
-						<Button
-							kind="main"
-							busy={busy}
-							onClick={() =>
-								void answer(async () => {
-									await admitDevice(device.id);
-									return say.admitted.replace("{name}", device.name);
-								})
-							}
-						>
-							{say.yes}
-						</Button>
-						<Button
-							kind="quiet"
-							className={look.away ?? ""}
-							busy={busy}
-							onClick={() =>
-								void answer(async () =>
-									(await signOutDevice(device.id, device.name)) ? say.thrown.replace("{name}", device.name) : undefined,
-								)
-							}
-						>
-							{say.no}
-						</Button>
-					</div>
-				</>
-			)}
-		</Dialog>
+		<>
+			<p tabIndex={-1} data-autofocus>
+				{say.newMore.replace("{name}", device.name).replace("{date}", format.dateTime(device.made_at))}
+			</p>
+			{from && <p>{from}</p>}
+			{failed && <Notice tone="warning">{failed}</Notice>}
+			<div className={look.choice}>
+				<Button
+					kind="main"
+					busy={busy}
+					onClick={() =>
+						void answer(async () => {
+							await admitDevice(device.id);
+							return say.admitted.replace("{name}", device.name);
+						})
+					}
+				>
+					{say.yes}
+				</Button>
+				<Button
+					kind="quiet"
+					className={look.away ?? ""}
+					busy={busy}
+					onClick={() =>
+						void answer(async () =>
+							(await signOutDevice(device.id, device.name)) ? say.thrown.replace("{name}", device.name) : undefined,
+						)
+					}
+				>
+					{say.no}
+				</Button>
+			</div>
+		</>
 	);
 }
 

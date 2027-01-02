@@ -189,15 +189,17 @@ export function Settings({
 					{say.title}
 				</p>
 				{/* Escape empties the field first, and only then goes back. */}
-				<div
+				<Field
+					type="search"
+					label={say.search}
+					value={search}
+					onChange={setSearch}
 					onKeyDown={(event) => {
 						if (event.key !== "Escape" || !search) return;
 						event.preventDefault();
 						setSearch("");
 					}}
-				>
-					<Field type="search" label={say.search} value={search} onChange={setSearch} />
-				</div>
+				/>
 				{results.length > 0 && (
 					<ul className={look.results} aria-label={say.found}>
 						{results.map((result) => (

@@ -15,6 +15,15 @@
 	font-variant-numeric: tabular-nums;
 	text-align: center;
 }
+.here {
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	padding: var(--space-4);
+}
+.here h3 {
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+}
 .choice {
 	display: flex;
 	justify-content: flex-end;

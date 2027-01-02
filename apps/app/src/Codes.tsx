@@ -3,7 +3,7 @@
  * codes are shown once. Whoever has no mailbox any more gets back in with one of them.
  */
 import { askCodes, type Failure, makeCodes } from "@vera/client";
-import { announce, Button, CodeField, Dialog, IconButton, Notice, useWords, Waiting, words } from "@vera/ui";
+import { announce, Button, CodeField, Dialog, IconButton, Inline, Notice, useWords, Waiting, words } from "@vera/ui";
 import { useEffect, useState } from "react";
 import look from "./Codes.module.css";
 import { failureOf, failures } from "./failures";
@@ -20,6 +20,7 @@ const all = words({
 		done: "Fatto",
 		resend: "Rimanda",
 		retry: "Riprova",
+		close: "Annulla",
 	},
 	en: {
 		title: "Recovery codes",
@@ -32,6 +33,7 @@ const all = words({
 		done: "Done",
 		resend: "Send again",
 		retry: "Retry",
+		close: "Cancel",
 	},
 });
 
@@ -61,7 +63,25 @@ export function CodesDialog({
 	);
 }
 
-/** From the numbers to the codes, once for each time the dialog opens. */
+/** The same in the row of the account's page, where nothing is put over it. */
+export function CodesHere({ email, onClose, onMade }: { email: string; onClose(): void; onMade(): void }) {
+	const say = useWords(all);
+	const [kept, setKept] = useState(false);
+	// Escape does not throw away codes by chance, and does not leave the page with them on it either.
+	return (
+		<Inline label={say.title} onLeave={() => !kept && onClose()} className={look.here ?? ""}>
+			<h3>{say.title}</h3>
+			<Making email={email} onClose={onClose} onMade={onMade} onKept={setKept} />
+			{!kept && (
+				<Button kind="quiet" onClick={onClose}>
+					{say.close}
+				</Button>
+			)}
+		</Inline>
+	);
+}
+
+/** From the numbers to the codes, once for each time it is opened. */
 function Making({
 	email,
 	onClose,

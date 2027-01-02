@@ -1,9 +1,16 @@
 .permissions {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	justify-items: start;
 	gap: var(--space-2);
 }
 .permissions p {
 	margin: 0;
+}
+/* One under the other: each says what it does. */
+.permissions fieldset > div {
+	grid-template-columns: minmax(0, 1fr);
+}
+/* The page stands on the ground: a card not chosen is white. */
+.permissions :not(:checked) + span {
+	background: var(--surface);
 }

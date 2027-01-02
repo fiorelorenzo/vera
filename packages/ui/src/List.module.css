@@ -5,9 +5,17 @@
 	padding: 0;
 	list-style: none;
 }
+.below {
+	position: relative;
+	z-index: 1;
+	flex-basis: 100%;
+	min-width: 0;
+	padding: var(--space-1) var(--space-3) var(--space-3);
+}
 .row {
 	position: relative;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	border-radius: var(--radius-row);
 }

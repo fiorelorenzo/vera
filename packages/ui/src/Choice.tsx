@@ -4,7 +4,15 @@ import look from "./Choice.module.css";
 /* Every one of these is a native radio, checkbox or range underneath: the keys and what a screen reader says come with
    it, and are the ones the person already knows. */
 
-export type Option<T extends string> = { value: T; label: string; detail?: string; lang?: string; icon?: ReactNode };
+export type Option<T extends string> = {
+	value: T;
+	label: string;
+	detail?: string;
+	lang?: string;
+	icon?: ReactNode;
+	/** What the screen finds it by, on a card. */
+	setting?: string;
+};
 
 type Pick<T extends string> = {
 	/** The question, or the name of what is chosen. */
@@ -42,7 +50,7 @@ export function ChoiceCards<const T extends string>({ label, options, value, onC
 			<legend>{label}</legend>
 			<div>
 				{options.map((option) => (
-					<label key={option.value} className={look.card} lang={option.lang}>
+					<label key={option.value} className={look.card} lang={option.lang} data-setting={option.setting}>
 						<input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} />
 						<span>
 							{option.label}
