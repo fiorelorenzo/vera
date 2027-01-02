@@ -195,17 +195,23 @@ pub async fn review_file(
     conversation: ConversationId,
     path: String,
     whole: bool,
+    unsaved: bool,
 ) -> Result<Option<FileDiff>, Problem> {
     let found = door
         .device()
         .await?
-        .review_file(conversation, path, whole)
+        .review_file(conversation, path, whole, unsaved)
         .await;
     found.map_err(|error| Problem::from(&error))
 }
 
 #[tauri::command]
-pub async fn merge(door: State<'_, Door>, conversation: ConversationId) -> Result<(), Problem> {
-    let done = door.device().await?.merge(conversation).await;
+pub async fn merge(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    commit: String,
+    into: String,
+) -> Result<(), Problem> {
+    let done = door.device().await?.merge(conversation, commit, into).await;
     done.map_err(|error| Problem::from(&error))
 }

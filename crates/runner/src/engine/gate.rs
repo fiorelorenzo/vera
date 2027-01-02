@@ -21,7 +21,7 @@ use vera_omp::{
     Approval, Asked, Decision, EDITING, Event, Gate, Judged, LOOKING, Outside, Permission,
     Question, Session, Step,
 };
-use vera_protocol::{Grounds, Leaving, Mode, Permissions};
+use vera_protocol::{Grounds, Mode, Permissions};
 
 /// The tool of ours that publishes.
 const PUBLISH: &str = vera_omp::OWN_TOOLS[2];
@@ -52,8 +52,17 @@ pub(super) struct Gates {
     defined: Vec<String>,
     /// What the agent asks the person and has no answer to yet, by the id of its question.
     questions: HashMap<String, Vec<Asked>>,
-    /// The title and the text of the pull request the person said yes to, not published yet.
-    publishing: Option<(String, String)>,
+    /// Where the pull request of a call asked of the person would go, by the call.
+    plans: HashMap<String, crate::wall::Plan>,
+    /// The pull request the person said yes to, not published yet, or why there is none to ask about.
+    publishing: Option<Result<Approved, String>>,
+}
+
+/// A pull request the person said yes to: its words and where it goes.
+pub(super) struct Approved {
+    pub title: String,
+    pub body: String,
+    pub plan: crate::wall::Plan,
 }
 
 impl Gates {
@@ -63,11 +72,12 @@ impl Gates {
         self.asked.clear();
         self.told.clear();
         self.questions.clear();
+        self.plans.clear();
         self.publishing = None;
     }
 
     /// What was said yes to is published once.
-    pub(super) fn publishing(&mut self) -> Option<(String, String)> {
+    pub(super) fn publishing(&mut self) -> Option<Result<Approved, String>> {
         self.publishing.take()
     }
 
@@ -272,10 +282,30 @@ impl Engine {
         job: &Job,
         facts: &Facts,
     ) -> Ruling {
-        // Publishing is asked in every mode.
+        // Publishing is asked in every mode, naming where it goes.
         if facts.tool == PUBLISH {
-            let kind = Leaving::Publication;
-            return Ruling::Ask(Verdict::by_rule(Grounds::Leaves { kind }));
+            return match self.plan_publish(conversation, place).await {
+                Ok(plan) => {
+                    let grounds = Grounds::Publishes {
+                        address: plan.address.clone(),
+                        branch: plan.branch.clone(),
+                        repository: plan.repository.clone(),
+                        commit: plan.commit.clone(),
+                    };
+                    locked(&conversation.gates)
+                        .plans
+                        .insert(facts.call.clone(), plan);
+                    Ruling::Ask(Verdict::by_rule(grounds))
+                }
+                // Nothing to ask about: the call is let through to be told why, and nothing leaves.
+                Err(error) => {
+                    locked(&conversation.gates).publishing = Some(Err(error.to_string()));
+                    Ruling::Go {
+                        by: None,
+                        verdict: None,
+                    }
+                }
+            };
         }
         loop {
             let permissions = self.permissions(conversation, place.walled);
@@ -587,7 +617,13 @@ impl Engine {
             let mut gates = locked(&conversation.gates);
             if facts.tool == PUBLISH {
                 let said = |name: &str| facts.input[name].as_str().unwrap_or_default().to_owned();
-                gates.publishing = Some((said("title"), said("body")));
+                gates.publishing = gates.plans.remove(&facts.call).map(|plan| {
+                    Ok(Approved {
+                        title: said("title"),
+                        body: said("body"),
+                        plan,
+                    })
+                });
             }
             gates.ran(&facts);
             if approves {

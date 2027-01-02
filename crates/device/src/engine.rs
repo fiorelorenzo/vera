@@ -69,6 +69,7 @@ pub(crate) enum Command {
         ConversationId,
         String,
         bool,
+        bool,
         oneshot::Sender<Option<FileDiff>>,
     ),
 }
@@ -196,7 +197,7 @@ pub(crate) struct Engine {
 }
 
 /// A difference asked for: of which conversation, which file, and whether whole.
-type Wanted = (ConversationId, String, bool);
+type Wanted = (ConversationId, String, bool, bool);
 
 impl Engine {
     pub fn load(
@@ -364,7 +365,7 @@ impl Engine {
                 out.send(&FromDevice::Review { conversation });
                 self.reviews.entry(conversation).or_default().push(reply);
             }
-            Command::ReviewFile(conversation, path, whole, reply) => {
+            Command::ReviewFile(conversation, path, whole, unsaved, reply) => {
                 let Some(out) = &self.out else {
                     drop(reply.send(None));
                     return;
@@ -373,8 +374,12 @@ impl Engine {
                     conversation,
                     path: path.clone(),
                     whole,
+                    unsaved,
                 });
-                let waiting = self.files.entry((conversation, path, whole)).or_default();
+                let waiting = self
+                    .files
+                    .entry((conversation, path, whole, unsaved))
+                    .or_default();
                 // One that was given up waits no more.
                 waiting.retain(|one| !one.is_closed());
                 waiting.push(reply);
@@ -823,9 +828,10 @@ impl Engine {
                     conversation,
                     path,
                     whole,
+                    unsaved,
                     file,
                 } => {
-                    let waiting = self.files.remove(&(conversation, path, whole));
+                    let waiting = self.files.remove(&(conversation, path, whole, unsaved));
                     for reply in waiting.into_iter().flatten() {
                         drop(reply.send(file.as_deref().cloned()));
                     }

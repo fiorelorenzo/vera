@@ -14,7 +14,7 @@ mod proxy;
 mod rules;
 
 /// Whether a job works on a copy of what is in the folder, and not on the folder.
-pub(crate) use git::{blob, branch, is_repository, merge, publish};
+pub(crate) use git::{Plan, blob, branch, is_repository, merge, plan, publish};
 
 use crate::engine::{Error, Job};
 use crate::models::Held;
@@ -454,11 +454,13 @@ impl Place {
             return Ok(Record {
                 source: Source::Folder { folder },
                 files,
+                unsaved: Vec::new(),
                 more,
             });
         };
-        let (repository, base, copy) = git::sides(&self.conversation)
+        let (repository, base, at, copy) = git::sides(&self.conversation)
             .ok_or_else(|| wrong("the copy of the repository is gone"))?;
+        let committed = git::listed(&repository, &base, &at).await?;
         let diff = self
             .said_inside(&[
                 "diff",
@@ -468,7 +470,7 @@ impl Place {
                 "-z",
                 "--raw",
                 "--numstat",
-                &base,
+                &at,
                 "--",
             ])
             .await?;
@@ -476,28 +478,25 @@ impl Place {
             .said_inside(&["ls-files", "--others", "--exclude-standard", "-z"])
             .await?;
         let root = copy.clone();
-        let (files, more) =
-            tokio::task::spawn_blocking(move || crate::review::of_copy(&root, &diff, &untracked))
-                .await
-                .map_err(wrong)?;
+        let ((files, more), (unsaved, left)) = tokio::task::spawn_blocking(move || {
+            (
+                crate::review::of_commits(&committed),
+                crate::review::of_copy(&root, &diff, &untracked),
+            )
+        })
+        .await
+        .map_err(wrong)?;
         Ok(Record {
             source: Source::Copy {
                 repository,
                 base,
+                at,
                 copy,
             },
             files,
-            more,
+            unsaved,
+            more: more.saturating_add(left),
         })
-    }
-
-    /// Whether the copy holds what no commit of it does.
-    pub(crate) async fn uncommitted(&self) -> bool {
-        self.copy.is_some()
-            && self
-                .said_inside(&["status", "--porcelain", "-z"])
-                .await
-                .is_ok_and(|said| !said.is_empty())
     }
 
     /// What a command of git says inside the wall, up to a limit.

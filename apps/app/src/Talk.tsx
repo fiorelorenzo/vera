@@ -418,6 +418,13 @@ export function Talk({
 		resumesAt: listed?.resumes_at ?? null,
 	});
 	const standing = standingOf(work, state, working);
+	// Where the changes took the place of the conversation, as on a phone, what the agent asks is behind them: they
+	// give way to it.
+	const conversationBox = useRef<HTMLDivElement>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a request that arrives closes them, not their opening
+	useEffect(() => {
+		if (waitsFor && reviewing && conversationBox.current?.offsetParent === null) onReviewed();
+	}, [waitsFor]);
 	const waitingSteps = work
 		.flatMap((one) => (one.did === "request" && !one.closed && one.ask.kind === "permission" ? [one.ask.step] : []))
 		.join("\n");
@@ -553,7 +560,7 @@ export function Talk({
 		<LiveContext value={live}>
 			<StatusContext value={status}>
 				<div className={look.sides} data-reviewing={(reviewing && yours && !gone) || undefined}>
-					<div className={look.talk}>
+					<div className={look.talk} ref={conversationBox}>
 						{/* The cards in the conversation have headings of their own, under this one. */}
 						<h2 className="unseen">{say.messages}</h2>
 						{unreadable ? (

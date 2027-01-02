@@ -369,11 +369,17 @@ impl Database {
         me: AccountId,
         conversation: ConversationId,
         action: ActionId,
+        (commit, into): (String, String),
     ) -> Result<()> {
+        // A commit and a branch of git are short.
+        if commit.len() > 64 || into.len() > 255 {
+            return Err(Error::No(Refusal::TooLong));
+        }
         let Some((mut tx, _)) = self.acting(me, conversation, action).await? else {
             return Ok(());
         };
-        remember(&mut tx, conversation, action, Some(&Order::Merge)).await?;
+        let order = Order::Merge { commit, into };
+        remember(&mut tx, conversation, action, Some(&order)).await?;
         tx.commit().await?;
         Ok(())
     }

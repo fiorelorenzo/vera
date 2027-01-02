@@ -18,6 +18,7 @@ import {
 	open,
 	openTalk,
 	PORTATILE,
+	permission,
 	press,
 	type Seeded,
 	type Shown,
@@ -69,6 +70,7 @@ const REVIEW = {
 		file("foto/studio.png", { content: "picture", added: null, removed: null }),
 		file("dati/archivio.bin", { content: "binary", state: "removed", added: null, removed: null }),
 	],
+	unsaved: [],
 	more: 0,
 	described: {
 		summary: "Le visite ora si salvano con l'ora di Roma, e la pagina contatti ha l'indirizzo di Studio Nord.",
@@ -77,7 +79,7 @@ const REVIEW = {
 			{ title: "Pagina contatti", why: "Mancava l'indirizzo dello studio.", files: ["src/pagine/contatti.tsx"] },
 		],
 	},
-	branch: { name: "vera/orari-visite", into: "main", ahead: 1, commits: 1, uncommitted: false, published: null },
+	branch: { name: "vera/orari-visite", into: "main", ahead: 1, commits: 1, commit: "4f2a9c1e", published: null },
 	in_place: false,
 };
 const DIFFS = {
@@ -194,6 +196,127 @@ test("a thousand files open at once, and none of their content is asked for unti
 	expect(await calls(page, "review_file")).toEqual([]);
 	await page.done();
 }, 60_000);
+
+/** The agent changed something more: the list is said anew, and the conversation says so. */
+const changedAgain = (page: Page, review: object) =>
+	page.evaluate(
+		(review, now) => {
+			const core = window.core as unknown as {
+				state: { reviews: Record<string, unknown>; work: Record<string, { n: number }[]> };
+				work(conversation: string, work: object[]): void;
+			};
+			core.state.reviews.c1 = { review, at: now };
+			const n = Math.max(0, ...(core.state.work.c1 ?? []).map((one) => one.n)) + 1;
+			core.work("c1", [{ n, at: now, after: "m2", did: "changed", files: 4, added: 30, removed: 1 }]);
+		},
+		review as never,
+		NOW + 1,
+	);
+
+const line9 = async (page: Page) => {
+	await openFile(page, "disponibilita.ts");
+	await page.waitForSelector("[aria-label='Commenta la riga 9']");
+	await page.click("[aria-label='Commenta la riga 9']");
+};
+const written = (page: Page) => page.$eval(`${REGION} textarea`, (e) => (e as HTMLTextAreaElement).value);
+
+test("a comment being typed stays while the agent goes on changing, and after the app is opened again", async () => {
+	const page = await looking();
+	await line9(page);
+	await page.type(`${REGION} textarea`, "Vale anche");
+	await changedAgain(page, { ...REVIEW, more: 1 });
+	await has(page, "C'è anche un altro file");
+	expect(await written(page)).toBe("Vale anche");
+	// Closed and opened again, and the page loaded anew.
+	await page.reload({ waitUntil: "networkidle0" });
+	await openTalk(page, "Catalogo di primavera");
+	await page.waitForSelector(CHIP);
+	await page.click(CHIP);
+	await page.waitForSelector(`${REGION} li em`);
+	await openFile(page, "disponibilita.ts");
+	await page.waitForSelector(`${REGION} textarea`);
+	expect(await written(page)).toBe("Vale anche");
+	await page.done();
+}, 30_000);
+
+test("a comment on a file that left the list is still seen, and can be taken away", async () => {
+	const page = await looking();
+	await line9(page);
+	await page.type(`${REGION} textarea`, "Perché?");
+	await press(page, "Aggiungi");
+	await changedAgain(page, { ...REVIEW, files: REVIEW.files.slice(1) });
+	await has(page, "Commenti su file che non sono più nell'elenco");
+	await has(page, "src/prenota/disponibilita.ts");
+	await has(page, "Riga 9");
+	await page.click("[aria-label='Togli il commento']");
+	await page.waitForFunction(() => !document.body.innerText.includes("Perché?"));
+	await page.done();
+}, 30_000);
+
+test("what no commit holds is listed apart, as not part of the project", async () => {
+	const page = await looking(world({}, { ...REVIEW, unsaved: [file("appunti.txt", { state: "added" })] }));
+	await has(page, "Non ancora salvate");
+	await openFile(page, "appunti.txt");
+	await page.waitForFunction(() => window.core.calls.some(([name]) => name === "review_file"));
+	expect((await calls(page, "review_file"))[0]).toMatchObject({ path: "appunti.txt", unsaved: true });
+	await page.done();
+}, 30_000);
+
+test("on a phone, what the agent asks is not left behind the changes", async () => {
+	const page = await looking(world(), { width: 390 });
+	await page.evaluate((asked) => window.core.work("c1", [asked]), permission("m2", "r9") as never);
+	await page.waitForFunction((region) => !document.querySelector(region), {}, REGION);
+	await page.waitForSelector("[data-request] footer button", { visible: true });
+	await page.done();
+}, 30_000);
+
+test("the keyboard reaches the changes, one line number of a file, and back where it was", async () => {
+	const focused = (page: Page) =>
+		page.evaluate(() => {
+			const e = document.activeElement as HTMLElement;
+			return e.getAttribute("aria-label") ?? e.textContent?.trim() ?? "";
+		});
+	const page = await looking();
+	expect(await focused(page)).toBe("Modifiche");
+	await openFile(page, "disponibilita.ts");
+	await page.waitForSelector("[aria-label='Commenta la riga 9']");
+	const reached = await page.$$eval("button[data-line]", (all) => all.filter((one) => one.tabIndex === 0).length);
+	expect(reached).toBe(1);
+	await page.focus("[aria-label='Commenta la riga 8']");
+	await page.keyboard.press("ArrowDown");
+	expect(await focused(page)).toBe("Commenta la riga tolta 9");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(`${REGION} textarea`);
+	await page.keyboard.press("Escape");
+	expect(await focused(page)).toBe("Commenta la riga tolta 9");
+	await press(page, "Chiudi le modifiche");
+	await page.waitForFunction((region) => !document.querySelector(region), {}, REGION);
+	expect(await focused(page)).toContain("Guarda le modifiche");
+	await page.done();
+}, 30_000);
+
+test("a press that has no answer yet is not asked twice by closing and opening", async () => {
+	const page = await looking();
+	await press(page, "Porta nel progetto");
+	await press(page, "Chiudi le modifiche");
+	await page.click(CHIP);
+	await page.waitForSelector(`${REGION} button[aria-busy]`);
+	await page.$eval(`${REGION} button[aria-busy]`, (e) => (e as HTMLElement).click());
+	expect(await calls(page, "merge")).toHaveLength(1);
+	await page.done();
+}, 30_000);
+
+test("a comment on a line like many others says when it can no longer be told which it was", async () => {
+	const braces = {
+		...DIFF,
+		hunks: [{ old: 1, new: 1, lines: [line("same", "}"), line("same", "x"), line("same", "}")] }],
+	};
+	const held = [{ id: "abcd", path: PATH, line: 7, removed: false, quote: ["}"], text: "Questa?" }];
+	const page = await looking(world({ files: { [PATH]: braces }, comments: { c1: JSON.stringify(held) } }));
+	await openFile(page, "disponibilita.ts");
+	await has(page, "La riga è stata cambiata");
+	await page.done();
+}, 30_000);
 
 // ---- Pictures, to be looked at. `VERA_PICTURES=<folder>` writes them.
 

@@ -16,7 +16,7 @@ import {
 	useWords,
 	words,
 } from "@vera/ui";
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Check } from "./checks";
 import { type Comment, commentId } from "./comments";
 import { marksOfLines, type Piece } from "./marks";
@@ -75,12 +75,14 @@ const all = words({
 		changed: "La riga è stata cambiata",
 		send: plural({ one: "Invia {n} commento", other: "Invia {n} commenti" }),
 		notSentFailed: "Non è stato salvato. Riprova.",
-		inCopy: (branch: string) => `Le modifiche sono sul ramo ${branch}, in una copia del progetto.`,
-		notCommitted: "Alcune modifiche non sono ancora in un commit.",
-		merge: (into: string) => `Porta in ${into}`,
-		mergeTip: "Porta nel progetto i commit di questo lavoro",
-		inProject: (into: string) => `I commit sono in ${into}.`,
-		detached: "Il progetto non è su un ramo, quindi i commit restano su quello del lavoro.",
+		inCopy: (branch: string) => `Le modifiche sono in una copia del progetto (ramo ${branch}).`,
+		unsaved: "Non ancora salvate",
+		unsavedMore: "Restano nella copia: non entrano nel progetto finché l'agente non le salva (commit).",
+		orphans: "Commenti su file che non sono più nell'elenco",
+		merge: "Porta nel progetto",
+		mergeTip: (into: string) => `Unisce nel ramo ${into} le versioni salvate (merge)`,
+		inProject: (into: string) => `Il lavoro è nel progetto (ramo ${into}).`,
+		detached: "Il progetto non è su un ramo, quindi il lavoro resta nella copia.",
 		publish: "Apri una pull request",
 		published: "Pubblicato",
 		open: "Apri la pagina",
@@ -137,12 +139,14 @@ const all = words({
 		changed: "The line was changed",
 		send: plural({ one: "Send {n} comment", other: "Send {n} comments" }),
 		notSentFailed: "It was not saved. Try again.",
-		inCopy: (branch: string) => `The changes are on the branch ${branch}, in a copy of the project.`,
-		notCommitted: "Some changes are not committed yet.",
-		merge: (into: string) => `Merge into ${into}`,
-		mergeTip: "Merge this job's commits into the project",
-		inProject: (into: string) => `The commits are in ${into}.`,
-		detached: "The project isn't on a branch, so the commits stay on the job's branch.",
+		inCopy: (branch: string) => `The changes are in a copy of the project (branch ${branch}).`,
+		unsaved: "Not saved yet",
+		unsavedMore: "They stay in the copy, and are not part of the project until the agent saves (commits) them.",
+		orphans: "Comments on files that are no longer listed",
+		merge: "Add to the project",
+		mergeTip: (into: string) => `Merges the saved versions into ${into}`,
+		inProject: (into: string) => `The work is in the project (branch ${into}).`,
+		detached: "The project isn't on a branch, so the work stays in the copy.",
 		publish: "Open a pull request",
 		published: "Published",
 		open: "Open the page",
@@ -159,7 +163,7 @@ export type ReviewProps = {
 	/** The computer is off: what is shown is what it last said. */
 	asleep: boolean;
 	/** The difference of a file; nothing when it cannot be had now. */
-	file(path: string, whole: boolean): Promise<FileDiff | null>;
+	file(path: string, whole: boolean, unsaved: boolean): Promise<FileDiff | null>;
 	checks: readonly Check[];
 	/** Sent already, with the answers. */
 	comments: readonly Comment[];
@@ -194,13 +198,16 @@ export function Review(props: ReviewProps) {
 	const [order, setOrder] = useState<"subject" | "file">("subject");
 	const [sending, setSending] = useState(false);
 	const [notSent, setNotSent] = useState(false);
-	const toggle = useCallback((path: string) => {
+	const toggle = useCallback((entry: string) => {
 		setOpen((was) => {
 			const next = new Set(was);
-			if (!next.delete(path)) next.add(path);
+			if (!next.delete(entry)) next.add(entry);
 			return next;
 		});
 	}, []);
+	// Who opened it reads it from its name on, with the keyboard or without eyes.
+	const heading = useRef<HTMLHeadingElement>(null);
+	useEffect(() => heading.current?.focus(), []);
 	const byPath = useMemo(() => new Map(review?.files.map((one) => [one.path, one])), [review]);
 	const subjects = useMemo(() => {
 		const parts = (review?.described?.parts ?? []).map((part) => ({
@@ -213,25 +220,41 @@ export function Review(props: ReviewProps) {
 	}, [review, byPath]);
 	const grouped = order === "subject" && subjects.parts.length > 0;
 
-	// A comment of a file that is no longer listed is still shown, under the list.
-	const commentsOf = (path: string, all: readonly Comment[]) => all.filter((one) => one.path === path);
-	const rows = (files: readonly ChangedFile[]) =>
-		files.map((one) => (
-			<FileRow
-				key={one.path}
-				file={one}
-				open={open.has(one.path)}
-				onToggle={toggle}
-				version={loaded?.at ?? 0}
-				load={props.file}
-				comments={commentsOf(one.path, props.comments)}
-				drafts={commentsOf(one.path, drafts)}
-				allDrafts={drafts}
-				onDrafts={props.onDrafts}
-				agent={props.agent}
-				face={props.face}
-			/>
-		));
+	/* The entry a comment is shown under: the one it was written on while it is listed, else the other one of its file;
+	   none when the file is in neither list. A file may be both committed and changed since. */
+	const listed = useMemo(
+		() =>
+			new Set([
+				...(review?.files.map((one) => entryOf(one.path, false)) ?? []),
+				...(review?.unsaved.map((one) => entryOf(one.path, true)) ?? []),
+			]),
+		[review],
+	);
+	const homeOf = (comment: Comment) =>
+		[!!comment.unsaved, !comment.unsaved].map((side) => entryOf(comment.path, side)).find((one) => listed.has(one));
+	const commentsOf = (entry: string, all: readonly Comment[]) => all.filter((one) => homeOf(one) === entry);
+	const orphans = loaded ? drafts.filter((one) => !homeOf(one)) : [];
+	const rows = (files: readonly ChangedFile[], unsaved = false) =>
+		files.map((one) => {
+			const entry = entryOf(one.path, unsaved);
+			return (
+				<FileRow
+					key={entry}
+					file={one}
+					unsaved={unsaved}
+					open={open.has(entry)}
+					onToggle={toggle}
+					version={loaded?.at ?? 0}
+					load={props.file}
+					comments={commentsOf(entry, props.comments)}
+					drafts={commentsOf(entry, drafts)}
+					allDrafts={drafts}
+					onDrafts={props.onDrafts}
+					agent={props.agent}
+					face={props.face}
+				/>
+			);
+		});
 
 	const send = () => {
 		setSending(true);
@@ -246,7 +269,9 @@ export function Review(props: ReviewProps) {
 	return (
 		<section className={look.review} aria-label={say.of(props.agent)}>
 			<header className={look.head}>
-				<h2>{say.title}</h2>
+				<h2 ref={heading} tabIndex={-1}>
+					{say.title}
+				</h2>
 				<IconButton icon="close" label={say.close} onClick={props.onClose} />
 			</header>
 			<div className={look.body}>
@@ -258,8 +283,8 @@ export function Review(props: ReviewProps) {
 						{say.failed}
 					</Notice>
 				)}
-				{loaded && !review?.files.length && <p className={look.quiet}>{say.none}</p>}
-				{review && review.files.length > 0 && (
+				{loaded && !listed.size && <p className={look.quiet}>{say.none}</p>}
+				{review && listed.size > 0 && (
 					<>
 						{asleep && loaded?.at != null && (
 							<Notice tone="warning" icon="laptop">
@@ -302,11 +327,43 @@ export function Review(props: ReviewProps) {
 								)}
 							</>
 						) : (
-							<ul className={look.files}>{rows(review.files)}</ul>
+							review.files.length > 0 && <ul className={look.files}>{rows(review.files)}</ul>
 						)}
 						{review.more > 0 && <p className={look.quiet}>{say.more(review.more)}</p>}
 						{review.in_place && <p className={look.quiet}>{say.inPlace}</p>}
+						{review.unsaved.length > 0 && (
+							<section className={look.subject}>
+								<h3>
+									<span>{say.unsaved}</span>
+									<Counts files={review.unsaved} />
+								</h3>
+								<p>{say.unsavedMore}</p>
+								<ul>{rows(review.unsaved, true)}</ul>
+							</section>
+						)}
 					</>
+				)}
+				{orphans.length > 0 && (
+					<section className={look.subject}>
+						<h3>
+							<span>{say.orphans}</span>
+						</h3>
+						{orphans.map((one) => (
+							<div key={one.id} className={look.comment}>
+								<p className={look.whose}>
+									<span>
+										<code>{one.path}</code> {say.lines(one.line, one.last ?? one.line)}
+									</span>
+									<IconButton
+										icon="trash"
+										label={say.drop}
+										onClick={() => props.onDrafts(drafts.filter((other) => other.id !== one.id))}
+									/>
+								</p>
+								<p>{one.text}</p>
+							</div>
+						))}
+					</section>
 				)}
 				{branch && branch.commits > 0 && (
 					<section className={look.branch}>
@@ -314,7 +371,6 @@ export function Review(props: ReviewProps) {
 							{branch.ahead === 0 && branch.into ? say.inProject(branch.into) : say.inCopy(branch.name)}
 							{!branch.into && ` ${say.detached}`}
 						</p>
-						{branch.uncommitted && <p className={look.quiet}>{say.notCommitted}</p>}
 						{branch.published != null && (
 							<p className={look.published}>
 								<Icon name="check" /> {say.published}
@@ -328,9 +384,15 @@ export function Review(props: ReviewProps) {
 						)}
 						{props.yours && (
 							<div className={look.actions}>
-								{branch.ahead > 0 && branch.into && (
-									<Button kind="main" busy={props.merging} disabled={asleep} tip={say.mergeTip} onClick={props.onMerge}>
-										{say.merge(branch.into)}
+								{branch.commit && branch.ahead > 0 && branch.into && (
+									<Button
+										kind="main"
+										busy={props.merging}
+										disabled={asleep}
+										tip={say.mergeTip(branch.into)}
+										onClick={props.onMerge}
+									>
+										{say.merge}
 									</Button>
 								)}
 								{branch.published == null && (
@@ -403,8 +465,10 @@ function Checks({ checks }: { checks: readonly Check[] }) {
 
 type FileProps = {
 	file: ChangedFile;
+	/** Of what no commit holds. */
+	unsaved: boolean;
 	open: boolean;
-	onToggle(path: string): void;
+	onToggle(entry: string): void;
 	/** Grows when the list is said anew: an open difference is read again. */
 	version: number;
 	load: ReviewProps["file"];
@@ -418,13 +482,18 @@ type FileProps = {
 
 /** A file of the list. One that is closed costs a line, however many there are. */
 const FileRow = memo(
-	function FileRow({ file, open, onToggle, version, ...rest }: FileProps) {
+	function FileRow({ file, open, onToggle, ...rest }: FileProps) {
 		const say = useWords(all);
 		const slash = file.path.lastIndexOf("/");
 		const waiting = rest.comments.length + rest.drafts.length;
 		return (
 			<li className={look.file}>
-				<button type="button" className={look.name} aria-expanded={open} onClick={() => onToggle(file.path)}>
+				<button
+					type="button"
+					className={look.name}
+					aria-expanded={open}
+					onClick={() => onToggle(entryOf(file.path, rest.unsaved))}
+				>
 					<Icon name="chevron" />
 					<span>
 						<b>{file.path.slice(slash + 1)}</b>
@@ -440,7 +509,7 @@ const FileRow = memo(
 						<LineCounts added={file.added ?? 0} removed={file.removed ?? 0} />
 					) : null}
 				</button>
-				{open && <FileView key={version} file={file} {...rest} />}
+				{open && <FileView file={file} {...rest} />}
 			</li>
 		);
 	},
@@ -455,24 +524,25 @@ const FileRow = memo(
 		(!a.open || (a.allDrafts === b.allDrafts && a.comments.every((one, at) => one.answer === b.comments[at]?.answer))),
 );
 
-function FileView({ file, load, ...comments }: Omit<FileProps, "open" | "onToggle" | "version">) {
+/** The difference of one file. What was there stays on the screen while a newer one is asked for. */
+function FileView({ file, load, unsaved, version, ...comments }: Omit<FileProps, "open" | "onToggle">) {
 	const say = useWords(all);
 	const formats = useFormats();
 	const [whole, setWhole] = useState(false);
 	const [tries, setTries] = useState(0);
 	/** Nothing while it is asked for, `null` when it cannot be had. */
 	const [diff, setDiff] = useState<FileDiff | null>();
-	// biome-ignore lint/correctness/useExhaustiveDependencies: another try asks again
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another try, and a list said anew, ask again
 	useEffect(() => {
 		let live = true;
-		load(file.path, whole).then(
+		load(file.path, whole, unsaved).then(
 			(found) => live && setDiff(found),
 			() => live && setDiff(null),
 		);
 		return () => {
 			live = false;
 		};
-	}, [load, file.path, whole, tries]);
+	}, [load, file.path, whole, unsaved, tries, version]);
 	const waiting = useWaiting(diff === undefined);
 	const again = () => {
 		setDiff(undefined);
@@ -522,7 +592,7 @@ function FileView({ file, load, ...comments }: Omit<FileProps, "open" | "onToggl
 		return said(diff.cut || (diff.size ?? 0) > 4 * 1024 * 1024 ? `${say.tooLarge}, ${sizes}` : say.unchanged);
 	return (
 		<>
-			<Difference file={file} hunks={diff.hunks} {...comments} />
+			<Difference file={file} unsaved={unsaved} hunks={diff.hunks} {...comments} />
 			{diff.cut && said(say.cut)}
 			{diff.folded && !whole && (
 				<Button
@@ -544,6 +614,7 @@ type Row = { key: string; number: number; removed: boolean; text: string };
 
 function Difference({
 	file,
+	unsaved,
 	hunks,
 	comments,
 	drafts,
@@ -552,9 +623,11 @@ function Difference({
 	agent,
 	face,
 }: Omit<FileProps, "open" | "onToggle" | "version" | "load"> & { hunks: readonly Hunk[] }) {
+	/** The one line number the Tab key reaches: the arrows go to the others. */
+	const [reached, setReached] = useState<string>();
 	const say = useWords(all);
 	/** The comment being written on this file: kept with the drafts, so that closing the app loses nothing of it. */
-	const begun = allDrafts.find((one) => one.begun && one.path === file.path);
+	const begun = drafts.find((one) => one.begun);
 	// Numbered once, with the words that changed marked.
 	const parts = useMemo(
 		() =>
@@ -581,9 +654,9 @@ function Difference({
 		const place = (comment: Comment, draft: boolean) => {
 			const end = comment.last ?? comment.line;
 			const quoted = comment.quote.at(-1);
-			const same = rows
-				.filter((row) => row.removed === comment.removed && row.text === quoted)
-				.sort((a, b) => Math.abs(a.number - end) - Math.abs(b.number - end))[0];
+			// The same words at the same number, or the only ones like them: a line such as "}" is not told apart otherwise.
+			const like = rows.filter((row) => row.removed === comment.removed && row.text === quoted);
+			const same = like.find((row) => row.number === end) ?? (like.length === 1 ? like[0] : undefined);
 			const row = same ?? rows.find((one) => !one.removed && one.number === end);
 			const entry = { comment, changed: !same, draft };
 			if (!row) above.push(entry);
@@ -611,12 +684,29 @@ function Difference({
 				.map((one) => one.text),
 			text: begun?.text ?? "",
 			begun: true,
+			unsaved,
 		});
 	};
-	const cancel = () => keep();
-	const add = () => {
+	/** Closing the box goes back to the number it was opened from. */
+	const back = (from: Element) => from.closest("[data-row]")?.querySelector<HTMLElement>("button[data-line]")?.focus();
+	const cancel = (from: Element) => {
+		back(from);
+		keep();
+	};
+	const add = (from: Element) => {
 		const said = begun?.text.trim();
-		if (begun && said) keep({ ...begun, text: said, begun: undefined });
+		if (!begun || !said) return;
+		back(from);
+		keep({ ...begun, text: said, begun: undefined });
+	};
+	const walk = (event: KeyboardEvent<HTMLButtonElement>) => {
+		const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+		if (!by) return;
+		event.preventDefault();
+		const lines = [
+			...(event.currentTarget.closest(`.${look.difference}`)?.querySelectorAll<HTMLElement>("button[data-line]") ?? []),
+		];
+		lines[lines.indexOf(event.currentTarget) + by]?.focus();
 	};
 
 	const note = ({ comment, changed, draft }: { comment: Comment; changed: boolean; draft: boolean }) => (
@@ -657,7 +747,7 @@ function Difference({
 				className={look.composer}
 				onSubmit={(event) => {
 					event.preventDefault();
-					add();
+					add(event.currentTarget);
 				}}
 			>
 				<label htmlFor={`comment-${file.path}`}>{say.lines(begun.line, begun.last ?? begun.line)}</label>
@@ -672,16 +762,16 @@ function Difference({
 					onKeyDown={(event) => {
 						if (event.key === "Escape") {
 							event.preventDefault();
-							cancel();
+							cancel(event.currentTarget);
 						} else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
 							event.preventDefault();
-							add();
+							add(event.currentTarget);
 						}
 					}}
 				/>
 				<small>{say.extend}</small>
 				<div className={look.actions}>
-					<Button kind="quiet" onClick={cancel}>
+					<Button kind="quiet" onClick={(event) => cancel(event.currentTarget)}>
 						{say.cancel}
 					</Button>
 					<Button kind="main" type="submit">
@@ -700,10 +790,14 @@ function Difference({
 						const chosen =
 							begun?.removed === row.removed && row.number >= begun.line && row.number <= (begun.last ?? begun.line);
 						return (
-							<div key={row.key}>
+							<div key={row.key} data-row="">
 								<div className={look.line} data-kind={line.kind} data-chosen={chosen || undefined}>
 									<button
 										type="button"
+										data-line=""
+										tabIndex={row.key === (reached ?? rows[0]?.key) ? 0 : -1}
+										onFocus={() => setReached(row.key)}
+										onKeyDown={walk}
 										aria-label={row.removed ? say.commentOld(row.number) : say.comment(row.number)}
 										onClick={() => tap(row)}
 									>
@@ -728,6 +822,9 @@ function Difference({
 		</div>
 	);
 }
+
+/** What tells a file of one list from the same file of the other. */
+const entryOf = (path: string, unsaved: boolean) => `${unsaved ? "+" : "-"}${path}`;
 
 const Marked = ({ pieces }: { pieces: readonly Piece[] }) =>
 	pieces.map((piece, at) =>

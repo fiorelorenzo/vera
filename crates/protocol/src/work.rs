@@ -519,6 +519,16 @@ pub enum Grounds {
     Harmless,
     /// A message, a payment or a publication.
     Leaves { kind: Leaving },
+    /// A branch of the job is pushed to a remote of the project, and a pull request opened there.
+    Publishes {
+        /// Where git sends it, without what signs in.
+        address: String,
+        branch: String,
+        /// The repository on GitHub the pull request is opened on; none when the person opens it there.
+        repository: Option<String>,
+        /// The commit that is sent.
+        commit: String,
+    },
     /// The model that looked at it, with its reason in a few words.
     Model { why: String },
     /// No model could be reached, and the rules do not know the call.

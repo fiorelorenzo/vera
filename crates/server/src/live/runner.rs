@@ -356,6 +356,7 @@ impl Link {
                         lease,
                         path,
                         whole,
+                        unsaved,
                     };
                     self.send(&look).await?;
                 }
@@ -753,6 +754,7 @@ impl Link {
                 lease,
                 path,
                 whole,
+                unsaved,
                 file,
             } => {
                 turn!(
@@ -761,7 +763,7 @@ impl Link {
                         self.runner,
                         conversation,
                         lease,
-                        (&path, whole),
+                        (&path, whole, unsaved),
                         file.as_deref()
                     )
                 )?;

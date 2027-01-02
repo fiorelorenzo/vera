@@ -6,7 +6,15 @@ import type { Described } from "./Described";
 /**
  * What a job changed as its computer last saw it: names and counts, never the content of a file.
  */
-export type Review = { files: Array<ChangedFile>, 
+export type Review = { 
+/**
+ * Of a copy: what the commits of the job change, which is what is brought into the project or published.
+ */
+files: Array<ChangedFile>, 
+/**
+ * Of a copy: what its folder holds and no commit does. It is not part of the work until the agent commits it.
+ */
+unsaved: Array<ChangedFile>, 
 /**
  * How many more there are than are listed.
  */

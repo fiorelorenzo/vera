@@ -26,6 +26,10 @@ const moved = (one: Work) =>
 	one.did === "changed" ||
 	(one.did === "notice" && ["merged", "not_merged", "published", "committed"].includes(one.notice.notice));
 
+type Asking = { what: "merge" | "publish"; at: number };
+/** What was pressed of the two and has no answer yet: closing the changes and opening them does not ask it twice. */
+const onTheirWay = new Map<ConversationId, Asking>();
+
 export function Changes({
 	conversation,
 	messages,
@@ -48,6 +52,14 @@ export function Changes({
 	onClose(): void;
 }) {
 	const say = useWords(all);
+	// Closing gives the keyboard back to what opened them.
+	const [opener] = useState(() => document.activeElement);
+	useEffect(
+		() => () => {
+			if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+		},
+		[opener],
+	);
 	const [loaded, setLoaded] = useState<Reviewed>();
 	const [failed, setFailed] = useState(false);
 	const [tries, setTries] = useState(0);
@@ -95,7 +107,10 @@ export function Changes({
 		},
 		[conversation],
 	);
-	const file = useCallback((path: string, whole: boolean) => reviewFile(conversation, path, whole), [conversation]);
+	const file = useCallback(
+		(path: string, whole: boolean, unsaved: boolean) => reviewFile(conversation, path, whole, unsaved),
+		[conversation],
+	);
 	const checks = useMemo(() => checksOf(work), [work]);
 	const comments = useMemo(() => sentComments(messages, work), [messages, work]);
 	// Those that have left are not drafts any more, also when the app was closed before it could say so.
@@ -105,7 +120,15 @@ export function Changes({
 	);
 
 	// What was asked of the commits is on its way until the conversation says what came of it.
-	const [asked, setAsked] = useState<{ what: "merge" | "publish"; at: number }>();
+	const [asked, setAskedHere] = useState(() => onTheirWay.get(conversation));
+	const setAsked = useCallback(
+		(next: Asking | undefined) => {
+			if (next) onTheirWay.set(conversation, next);
+			else onTheirWay.delete(conversation);
+			setAskedHere(next);
+		},
+		[conversation],
+	);
 	const [unasked, setUnasked] = useState(false);
 	const last = work.at(-1)?.n ?? 0;
 	useEffect(() => {
@@ -118,7 +141,7 @@ export function Changes({
 					: one.did === "request" || one.did === "turn"),
 		);
 		if (answered) setAsked(undefined);
-	}, [work, asked]);
+	}, [work, asked, setAsked]);
 	const ask = (what: "merge" | "publish", doing: Promise<unknown>) => {
 		setAsked({ what, at: last });
 		setUnasked(false);
@@ -148,7 +171,10 @@ export function Changes({
 			}}
 			yours
 			merging={asked?.what === "merge"}
-			onMerge={() => ask("merge", merge(conversation))}
+			onMerge={() => {
+				const branch = loaded?.review?.branch;
+				if (branch?.commit && branch.into) ask("merge", merge(conversation, branch.commit, branch.into));
+			}}
 			publishing={asked?.what === "publish"}
 			onPublish={() => ask("publish", retry(conversation, say.publish))}
 			unasked={unasked}

@@ -31,7 +31,7 @@ draft: Piece | null, more: boolean, } | { "is": "piece", conversation: Conversat
 /**
  * When the computer said it. Milliseconds since 1970.
  */
-at: number | null, } | { "is": "review_file", conversation: ConversationId, path: string, whole: boolean, file: FileDiff | null, } | { "is": "now", conversation: ConversationId, now: Now, } | { "is": "team", agents: Array<Agent>, computers: Array<Computer>, 
+at: number | null, } | { "is": "review_file", conversation: ConversationId, path: string, whole: boolean, unsaved: boolean, file: FileDiff | null, } | { "is": "now", conversation: ConversationId, now: Now, } | { "is": "team", agents: Array<Agent>, computers: Array<Computer>, 
 /**
  * The programs that are signed in as the person.
  */

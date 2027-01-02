@@ -36,6 +36,8 @@ pub(crate) enum Source {
     Copy {
         repository: PathBuf,
         base: String,
+        /// The last commit of the job in the repository, which the committed files are read from.
+        at: String,
         copy: PathBuf,
     },
     /// A folder worked in as it is: before is what was kept of it, after is the folder.
@@ -47,6 +49,9 @@ pub(crate) enum Source {
 pub(crate) struct Record {
     pub source: Source,
     pub files: Vec<ChangedFile>,
+    /// Of a copy: what no commit holds.
+    #[serde(default)]
+    pub unsaved: Vec<ChangedFile>,
     pub more: u32,
 }
 
@@ -322,14 +327,15 @@ pub(crate) fn of_folder(conversation: &Path, folder: &Path) -> (Vec<ChangedFile>
     (files, more)
 }
 
-/// The files of a copy: `diff` is what `git diff -z --raw --numstat` says against its first commit, and `untracked`
-/// the files git does not know. Both come from inside the wall and are read as what a job could have written.
-pub(crate) fn of_copy(copy: &Path, diff: &[u8], untracked: &[u8]) -> (Vec<ChangedFile>, u32) {
+/// What `git diff -z --raw --numstat` says, by path: what became of each file, its name before, and its lines.
+type Told = BTreeMap<String, (FileState, Option<String>, Option<u32>, Option<u32>)>;
+
+fn told(diff: &[u8]) -> Told {
     let text = |bytes: &[u8]| std::str::from_utf8(bytes).ok().map(str::to_owned);
     let mut parts = diff
         .split(|byte| *byte == 0)
         .filter(|part| !part.is_empty());
-    let mut files = BTreeMap::new();
+    let mut files = Told::new();
     while let Some(part) = parts.next() {
         if part.starts_with(b":") {
             let letter = part
@@ -376,69 +382,124 @@ pub(crate) fn of_copy(copy: &Path, diff: &[u8], untracked: &[u8]) -> (Vec<Change
             file.3 = removed;
         }
     }
-    for path in untracked
-        .split(|byte| *byte == 0)
-        .filter(|part| !part.is_empty())
-        .filter_map(text)
-    {
-        files
-            .entry(path)
-            .or_insert((FileState::Added, None, None, Some(0)));
-    }
+    files
+}
+
+/// The first [`MOST_FILES`] of them that stay in the folder, as `named` makes each, and how many more there are.
+fn listed(
+    files: Told,
+    named: impl Fn(String, FileState, Option<String>, Option<u32>, Option<u32>) -> ChangedFile,
+) -> (Vec<ChangedFile>, u32) {
     let more = u32::try_from(files.len().saturating_sub(MOST_FILES)).unwrap_or(u32::MAX);
     let files = files
         .into_iter()
         .filter(|(path, _)| inside(path).is_some())
         .take(MOST_FILES)
-        .map(|(path, (state, from, mut added, removed))| {
-            let binary = added.is_none() && removed.is_none();
-            // One git does not know yet is counted here.
-            let side = (added.is_none() && !binary || binary)
-                .then(|| inside(&path).and_then(|at| Side::read(copy, at)))
-                .flatten();
-            if added.is_none() && state == FileState::Added {
-                added = side
-                    .as_ref()
-                    .filter(|side| !side.binary())
-                    .map(|side| counted(&String::from_utf8_lossy(&side.bytes)));
-            }
-            let content = match picture(&path) {
-                Some(_) => Content::Picture,
-                None if binary && state != FileState::Added => Content::Binary,
-                None => content(&path, side.as_ref()),
-            };
-            ChangedFile {
-                path,
-                from,
-                state,
-                added,
-                removed,
-                content,
-            }
-        })
+        .map(|(path, (state, from, added, removed))| named(path, state, from, added, removed))
         .collect();
     (files, more)
 }
 
-/// The difference of one file of the list of `conversation`. Nothing for a path that is not in it.
-pub(crate) async fn file(conversation: &Path, path: &str, whole: bool) -> Option<FileDiff> {
+/// The files that the commits of a job change, from what git says of them: git counts no lines of a binary.
+pub(crate) fn of_commits(diff: &[u8]) -> (Vec<ChangedFile>, u32) {
+    listed(told(diff), |path, state, from, added, removed| {
+        let content = match picture(&path) {
+            Some(_) => Content::Picture,
+            None if added.is_none() && removed.is_none() => Content::Binary,
+            None => Content::Text,
+        };
+        ChangedFile {
+            path,
+            from,
+            state,
+            added,
+            removed,
+            content,
+        }
+    })
+}
+
+/// The files of a copy that no commit holds: `diff` is what git says of them against the last commit, and `untracked`
+/// the files git does not know. Both come from inside the wall and are read as what a job could have written.
+pub(crate) fn of_copy(copy: &Path, diff: &[u8], untracked: &[u8]) -> (Vec<ChangedFile>, u32) {
+    let mut files = told(diff);
+    for path in untracked
+        .split(|byte| *byte == 0)
+        .filter(|part| !part.is_empty())
+        .filter_map(|bytes| std::str::from_utf8(bytes).ok().map(str::to_owned))
+    {
+        files
+            .entry(path)
+            .or_insert((FileState::Added, None, None, Some(0)));
+    }
+    listed(files, |path, state, from, mut added, removed| {
+        let binary = added.is_none() && removed.is_none();
+        // One git does not know yet is counted here.
+        let side = (added.is_none() && !binary || binary)
+            .then(|| inside(&path).and_then(|at| Side::read(copy, at)))
+            .flatten();
+        if added.is_none() && state == FileState::Added {
+            added = side
+                .as_ref()
+                .filter(|side| !side.binary())
+                .map(|side| counted(&String::from_utf8_lossy(&side.bytes)));
+        }
+        let content = match picture(&path) {
+            Some(_) => Content::Picture,
+            None if binary && state != FileState::Added => Content::Binary,
+            None => content(&path, side.as_ref()),
+        };
+        ChangedFile {
+            path,
+            from,
+            state,
+            added,
+            removed,
+            content,
+        }
+    })
+}
+
+/// The difference of one file of the list of `conversation`, of what is committed or of what is not. Nothing for a
+/// path that is not in it.
+pub(crate) async fn file(
+    conversation: &Path,
+    path: &str,
+    whole: bool,
+    unsaved: bool,
+) -> Option<FileDiff> {
     let record = Record::read(conversation)?;
-    let file = record.files.iter().find(|file| file.path == path)?;
+    let files = match unsaved {
+        true => &record.unsaved,
+        false => &record.files,
+    };
+    let file = files.iter().find(|file| file.path == path)?;
     let at = inside(path)?;
     let was_at = file.from.as_deref().unwrap_or(path);
     let (was, is) = match &record.source {
         Source::Copy {
             repository,
             base,
+            at: last,
             copy,
         } => {
+            let stored = async |rev: &str, named: &str| {
+                wall::blob(repository, rev, named, LARGEST)
+                    .await
+                    .map(|(bytes, size)| Side { bytes, size })
+            };
+            // What no commit holds is against the last one; what the commits change is against the start.
+            let from = if unsaved { last } else { base };
             let was = match file.state {
                 FileState::Added => None,
-                _ => wall::blob(repository, base, was_at, LARGEST)
-                    .await
-                    .map(|(bytes, size)| Side { bytes, size }),
+                _ => stored(from, was_at).await,
             };
-            (was, Side::read(copy, at))
+            let is = match (unsaved, file.state) {
+                (true, _) => Side::read(copy, at),
+                (false, FileState::Removed) => None,
+                (false, _) => stored(last, path).await,
+            };
+            (was, is)
         }
         Source::Folder { folder } => (
             Side::read(&conversation.join(BEFORE), at),
@@ -536,10 +597,11 @@ mod tests {
                 folder: folder.clone(),
             },
             files,
+            unsaved: Vec::new(),
             more,
         };
         record.write(&conversation).unwrap();
-        let diff = file(&conversation, "list.txt", false).await.unwrap();
+        let diff = file(&conversation, "list.txt", false, false).await.unwrap();
         let lines: Vec<_> = diff.hunks[0]
             .lines
             .iter()
@@ -553,8 +615,12 @@ mod tests {
                 (LineKind::Added, "Paolo")
             ]
         );
-        assert!(file(&conversation, "../secret", false).await.is_none());
-        assert!(file(&conversation, "out", false).await.is_none());
+        assert!(
+            file(&conversation, "../secret", false, false)
+                .await
+                .is_none()
+        );
+        assert!(file(&conversation, "out", false, false).await.is_none());
         std::fs::remove_dir_all(root).unwrap();
     }
 

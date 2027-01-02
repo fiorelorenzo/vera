@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vera_domain::conversation::Did;
-use vera_protocol::{Ask, ConversationId, Decision, FileState, LineKind, Notice, Review};
+use vera_protocol::{Ask, ConversationId, Decision, FileState, Grounds, LineKind, Notice, Review};
 
 fn call(tool: &str, arguments: serde_json::Value) -> String {
     format!("@@{tool} {arguments}")
@@ -174,22 +174,21 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
         .collect();
     assert_eq!(
         files,
-        [
-            ("note.txt", FileState::Added, Some(1), Some(0)),
-            ("prenota.sh", FileState::Changed, Some(1), Some(1)),
-        ]
+        [("prenota.sh", FileState::Changed, Some(1), Some(1)),]
     );
+    // What no commit holds is apart, and not part of what is brought in.
+    let unsaved: Vec<_> = review
+        .unsaved
+        .iter()
+        .map(|f| (f.path.as_str(), f.state, f.added))
+        .collect();
+    assert_eq!(unsaved, [("note.txt", FileState::Added, Some(1))]);
     let described = review.described.as_ref().unwrap();
     assert_eq!(described.parts[0].files, ["prenota.sh"]);
     let branch = review.branch.clone().unwrap();
     assert_eq!(
-        (
-            branch.commits,
-            branch.ahead,
-            branch.into.as_deref(),
-            branch.uncommitted
-        ),
-        (1, 1, Some("main"), true)
+        (branch.commits, branch.ahead, branch.into.as_deref()),
+        (1, 1, Some("main"))
     );
     let shown = desk.shown(talk);
     assert!(
@@ -212,7 +211,7 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
     // A file is looked at: the difference comes from the computer.
     let diff = desk
         .app
-        .review_file(talk, "prenota.sh".into(), false)
+        .review_file(talk, "prenota.sh".into(), false, false)
         .await
         .unwrap()
         .expect("the computer is on");
@@ -231,7 +230,7 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
     );
     assert!(
         desk.app
-            .review_file(talk, "check.sh".into(), false)
+            .review_file(talk, "check.sh".into(), false, false)
             .await
             .unwrap()
             .is_none(),
@@ -269,10 +268,11 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
         r.branch.as_ref().is_some_and(|b| b.commits == 2)
     })
     .await;
+    let seen = review.branch.clone().unwrap();
     // The difference of before is not shown for the one of now.
     let diff = desk
         .app
-        .review_file(talk, "prenota.sh".into(), true)
+        .review_file(talk, "prenota.sh".into(), true, false)
         .await
         .unwrap()
         .unwrap();
@@ -285,7 +285,10 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
     assert_eq!(review.branch.unwrap().ahead, 2);
 
     // Brought into the project: the person's branch holds the commits.
-    desk.app.merge(talk).await.unwrap();
+    desk.app
+        .merge(talk, seen.commit.unwrap(), "main".into())
+        .await
+        .unwrap();
     desk.until(talk, "merged", |s| {
         notice(
             s,
@@ -322,6 +325,12 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
         &w.did,
         Did::Request { ask: Ask::Permission { input, .. }, .. } if input.contains("Orario di Roma")
     )));
+    // The card says where it goes.
+    assert!(shown.work.iter().any(|w| matches!(
+        &w.did,
+        Did::Request { ask: Ask::Permission { why: Some(Grounds::Publishes { address, repository: None, .. }), .. }, .. }
+            if *address == remote.0.display().to_string()
+    )));
     desk.app
         .decide(talk, request, Decision::Allow)
         .await
@@ -347,7 +356,7 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
     tokio::time::sleep(Duration::from_secs(70)).await;
     assert!(
         desk.app
-            .review_file(talk, "prenota.sh".into(), false)
+            .review_file(talk, "prenota.sh".into(), false, false)
             .await
             .unwrap()
             .is_none()

@@ -18,9 +18,10 @@ ahead: number,
  */
 commits: number, 
 /**
- * The job has changes it did not commit: they stay in its copy.
+ * The last commit of the job in the person's repository, which the list is of: what is merged or published is
+ * exactly it.
  */
-uncommitted: boolean, 
+commit: string | null, 
 /**
  * The address of the pull request, or of the branch pushed, once published.
  */

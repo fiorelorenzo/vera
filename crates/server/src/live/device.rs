@@ -175,6 +175,7 @@ fn asked(request: &FromDevice) -> Asked {
         | FromDevice::Merge {
             conversation,
             action,
+            ..
         }
         | FromDevice::Seen {
             conversation,
@@ -207,7 +208,7 @@ struct Device {
     /// The person was told of an agent or a computer, and is told when there is none any more.
     team_told: bool,
     /// The differences asked of a computer and not here yet.
-    looking: HashSet<(ConversationId, String, bool)>,
+    looking: HashSet<(ConversationId, String, bool, bool)>,
 }
 
 pub async fn serve(
@@ -612,6 +613,7 @@ impl Device {
                 conversation,
                 path,
                 whole,
+                unsaved,
             } => {
                 let held = self.held().await?;
                 let found = {
@@ -624,7 +626,7 @@ impl Device {
                 let file = match found {
                     // More than a person opens at once: what is over is answered as not to be had, and asked again.
                     Ok(Look::Asked) if self.looking.len() < LOOKING => {
-                        self.looking.insert((conversation, path, whole));
+                        self.looking.insert((conversation, path, whole, unsaved));
                         return Ok(());
                     }
                     Ok(Look::Here(file)) => file,
@@ -635,6 +637,7 @@ impl Device {
                     conversation,
                     path,
                     whole,
+                    unsaved,
                     file,
                 })
                 .await
@@ -797,7 +800,7 @@ impl Device {
             }
             Job::Devices => self.send(&ToDevice::Devices).await,
             Job::Looked(conversation) => {
-                let wanted: Vec<(ConversationId, String, bool)> = self
+                let wanted: Vec<(ConversationId, String, bool, bool)> = self
                     .looking
                     .iter()
                     .filter(|(of, ..)| *of == conversation)
@@ -817,11 +820,12 @@ impl Device {
                         Err(error) => return Err(error.into()),
                     };
                     self.looking.remove(&one);
-                    let (conversation, path, whole) = one;
+                    let (conversation, path, whole, unsaved) = one;
                     self.send(&ToDevice::ReviewFile {
                         conversation,
                         path,
                         whole,
+                        unsaved,
                         file,
                     })
                     .await?;
@@ -1019,7 +1023,9 @@ async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(),
         FromDevice::Merge {
             conversation,
             action,
-        } => db.merge(me, conversation, action).await,
+            commit,
+            into,
+        } => db.merge(me, conversation, action, (commit, into)).await,
         FromDevice::SetMode {
             conversation,
             action,

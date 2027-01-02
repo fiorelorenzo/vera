@@ -9,6 +9,10 @@ const grounds = words({
 		message: "Manda un messaggio ad altri",
 		payment: "Spende soldi",
 		publication: "Pubblica qualcosa",
+		publishes: (branch: string, address: string, repository: string | null) =>
+			repository
+				? `Invia il ramo ${branch} a ${address} e apre la pull request su ${repository}.`
+				: `Invia il ramo ${branch} a ${address}.`,
 		no_model: "Nessun modello per controllarla",
 		// The runner waits this long for the model that looks.
 		slow: "Il controllo non ha risposto in 10 secondi",
@@ -25,6 +29,10 @@ const grounds = words({
 		message: "Sends a message to other people",
 		payment: "Spends money",
 		publication: "Publishes something",
+		publishes: (branch: string, address: string, repository: string | null) =>
+			repository
+				? `Sends the branch ${branch} to ${address} and opens the pull request on ${repository}.`
+				: `Sends the branch ${branch} to ${address}.`,
 		no_model: "No model to check it",
 		slow: "The check did not answer within 10 seconds",
 		broken: "The check did not answer as it should",
@@ -39,7 +47,18 @@ const grounds = words({
 /** Why a call went on or is asked about, in a line: the model's own words when it was the one that looked. */
 export function useGrounds(): (why: Grounds) => string {
 	const say = useWords(grounds);
-	return (why) => (why.by === "model" ? why.why : why.by === "leaves" ? say[why.kind] : say[why.by]);
+	return (why) => {
+		switch (why.by) {
+			case "model":
+				return why.why;
+			case "leaves":
+				return say[why.kind];
+			case "publishes":
+				return say.publishes(why.branch, why.address, why.repository);
+			default:
+				return say[why.by];
+		}
+	};
 }
 
 export const modeWords = words({

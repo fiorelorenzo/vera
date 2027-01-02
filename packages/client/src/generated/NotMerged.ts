@@ -3,4 +3,4 @@
 /**
  * Why the commits of a job were not brought into the project.
  */
-export type NotMerged = { "why": "conflict" } | { "why": "dirty" } | { "why": "detached" } | { "why": "failed", "error": string };
+export type NotMerged = { "why": "conflict" } | { "why": "dirty" } | { "why": "detached" } | { "why": "moved" } | { "why": "switched" } | { "why": "busy" } | { "why": "lfs" } | { "why": "runs", "error": string } | { "why": "failed", "error": string };

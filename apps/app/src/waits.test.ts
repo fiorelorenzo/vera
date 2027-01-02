@@ -116,6 +116,7 @@ const changes = {
 			c1: {
 				review: {
 					files: [{ path: "a.ts", from: null, state: "changed", added: 1, removed: 0, content: "text" }],
+					unsaved: [],
 					more: 0,
 					described: null,
 					branch: {
@@ -123,7 +124,7 @@ const changes = {
 						into: "main",
 						ahead: 1,
 						commits: 1,
-						uncommitted: false,
+						commit: "4f2a9c1e",
 						published: null,
 					},
 					in_place: false,
@@ -381,7 +382,7 @@ const STATES: Record<string, State> = {
 		seed: { state: changes.state },
 		go: async (page) => {
 			await changes.open(page);
-			await press(page, "Porta in main");
+			await press(page, "Porta nel progetto");
 		},
 		mark: `${changes.region} button[aria-busy] > [data-wait]`,
 	},
@@ -674,7 +675,7 @@ const FAILURES: Record<string, Failing> = {
 		seed: failing(changes.state, "merge"),
 		go: async (page) => {
 			await changes.open(page);
-			await press(page, "Porta in main");
+			await press(page, "Porta nel progetto");
 		},
 		mark: `${changes.region} [data-wait]`,
 		says: "Non è stato salvato. Riprova.",

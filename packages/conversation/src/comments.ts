@@ -17,6 +17,8 @@ export type Comment = {
 	answer?: string | undefined;
 	/** Still being written in its box: it does not leave with the others. */
 	begun?: boolean | undefined;
+	/** Written on what no commit holds, as the list showed it: where it is put back. */
+	unsaved?: boolean | undefined;
 };
 
 const HEAD = /^(.+):(-?)(\d+)(?:-(\d+))? \[#([a-z0-9]{4,8})\]$/;

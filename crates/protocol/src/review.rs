@@ -17,7 +17,10 @@ pub const LARGEST_PICTURE: u64 = 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Review {
+    /// Of a copy: what the commits of the job change, which is what is brought into the project or published.
     pub files: Vec<ChangedFile>,
+    /// Of a copy: what its folder holds and no commit does. It is not part of the work until the agent commits it.
+    pub unsaved: Vec<ChangedFile>,
     /// How many more there are than are listed.
     pub more: u32,
     /// What the agent says of it, when it has.
@@ -89,8 +92,9 @@ pub struct Branch {
     pub ahead: u32,
     /// All of its commits.
     pub commits: u32,
-    /// The job has changes it did not commit: they stay in its copy.
-    pub uncommitted: bool,
+    /// The last commit of the job in the person's repository, which the list is of: what is merged or published is
+    /// exactly it.
+    pub commit: Option<String>,
     /// The address of the pull request, or of the branch pushed, once published.
     pub published: Option<String>,
 }
@@ -161,5 +165,15 @@ pub enum NotMerged {
     Dirty,
     /// No branch is checked out in the project.
     Detached,
+    /// The job committed more since the list was shown: look again.
+    Moved,
+    /// The project is on another branch than when the person looked.
+    Switched,
+    /// A merge of the person's own is under way.
+    Busy,
+    /// The project keeps large files with Git LFS, which this does not move.
+    Lfs,
+    /// A setting of the project's git runs a program of the project, named here: merging would run the job's version.
+    Runs(String),
     Failed(String),
 }

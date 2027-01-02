@@ -617,6 +617,7 @@ async fn a_draft_survives_the_app_and_goes_with_its_conversation() {
         .set_draft(None, "nuova richiesta".into())
         .await
         .unwrap();
+    device.set_comments(talk, "[comment]".into()).await.unwrap();
     device.close().await;
     let held = "SELECT COUNT(*) FROM draft WHERE conversation = ?";
     assert_eq!(rows(&folder, held, talk), 1);
@@ -634,6 +635,7 @@ async fn a_draft_survives_the_app_and_goes_with_its_conversation() {
         shown,
         [(None, "nuova richiesta"), (Some(talk), "mezza frase")]
     );
+    assert_eq!(device.comments(talk).await.unwrap(), "[comment]");
     // It is never sent.
     assert!(says(&stand).is_empty());
 
@@ -644,7 +646,10 @@ async fn a_draft_survives_the_app_and_goes_with_its_conversation() {
     })
     .await;
     assert!(device.drafts().await.unwrap().is_empty());
+    assert_eq!(device.comments(talk).await.unwrap(), "");
     let late = device.set_draft(Some(talk), "troppo tardi".into()).await;
+    assert!(matches!(late, Err(Error::Unknown)));
+    let late = device.set_comments(talk, "troppo tardi".into()).await;
     assert!(matches!(late, Err(Error::Unknown)));
 }
 

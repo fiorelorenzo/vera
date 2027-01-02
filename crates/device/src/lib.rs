@@ -496,19 +496,34 @@ impl Device {
         conversation: ConversationId,
         path: String,
         whole: bool,
+        unsaved: bool,
     ) -> Result<Option<FileDiff>, Error> {
         let (reply, answer) = oneshot::channel();
         self.commands
-            .send(Command::ReviewFile(conversation, path, whole, reply))
+            .send(Command::ReviewFile(
+                conversation,
+                path,
+                whole,
+                unsaved,
+                reply,
+            ))
             .map_err(|_| Error::Closed)?;
         answer.await.map_err(|_| Error::Closed)
     }
 
-    /// Brings the commits of the job into the branch checked out in the person's project, on its computer.
-    pub async fn merge(&self, conversation: ConversationId) -> Result<(), Error> {
+    /// Brings the commits of the job, up to the one looked at, into that branch of the person's project, on its
+    /// computer.
+    pub async fn merge(
+        &self,
+        conversation: ConversationId,
+        commit: String,
+        into: String,
+    ) -> Result<(), Error> {
         self.act(conversation, |conversation, action| FromDevice::Merge {
             conversation,
             action,
+            commit,
+            into,
         })
         .await
     }

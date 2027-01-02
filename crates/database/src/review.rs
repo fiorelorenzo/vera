@@ -79,13 +79,14 @@ impl Database {
         conversation: ConversationId,
         path: &str,
         whole: bool,
+        unsaved: bool,
     ) -> Result<Look> {
         if path.len() > LONGEST_PATH || path.contains('\0') {
             return Err(Error::No(Refusal::TooLong));
         }
         let mut tx = self.seen_by(me).await?;
         author(&mut tx, conversation).await?;
-        if let Some(file) = held(&mut tx, conversation, path, whole).await? {
+        if let Some(file) = held(&mut tx, conversation, path, whole, unsaved).await? {
             return Ok(Look::Here(file));
         }
         let on: Option<bool> = sqlx::query_scalar("select there from computer_of($1)")
@@ -96,18 +97,22 @@ impl Database {
             return Ok(Look::Off);
         }
         // Asked again when it was not answered: the computer may have lost its line.
-        sqlx::query("delete from look where conversation_id = $1 and path = $2 and whole = $3")
+        sqlx::query("delete from look where conversation_id = $1 and path = $2 and whole = $3 and unsaved = $4")
             .bind(conversation.0)
             .bind(path)
             .bind(whole)
+            .bind(unsaved)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("insert into look (conversation_id, path, whole) values ($1, $2, $3)")
-            .bind(conversation.0)
-            .bind(path)
-            .bind(whole)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "insert into look (conversation_id, path, whole, unsaved) values ($1, $2, $3, $4)",
+        )
+        .bind(conversation.0)
+        .bind(path)
+        .bind(whole)
+        .bind(unsaved)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(Look::Asked)
     }
@@ -119,10 +124,11 @@ impl Database {
         conversation: ConversationId,
         path: &str,
         whole: bool,
+        unsaved: bool,
     ) -> Result<Option<Option<Box<FileDiff>>>> {
         let mut tx = self.seen_by(me).await?;
         author(&mut tx, conversation).await?;
-        held(&mut tx, conversation, path, whole).await
+        held(&mut tx, conversation, path, whole, unsaved).await
     }
 
     /// What the computer is asked to show and has not, with the lease each is asked under.
@@ -130,10 +136,10 @@ impl Database {
         &self,
         runner: Runner,
         conversation: ConversationId,
-    ) -> Result<Vec<(i64, String, bool)>> {
+    ) -> Result<Vec<(i64, String, bool, bool)>> {
         let mut tx = self.seen_by(runner.account).await?;
         let wanted = sqlx::query_as(
-            "select c.lease, l.path, l.whole from look l join conversation c on c.id = l.conversation_id
+            "select c.lease, l.path, l.whole, l.unsaved from look l join conversation c on c.id = l.conversation_id
              where c.id = $1 and c.computer_id = $2 and c.author_id = me() and l.file is null
              order by l.asked_at limit 100",
         )
@@ -150,7 +156,7 @@ impl Database {
         runner: Runner,
         conversation: ConversationId,
         lease: i64,
-        (path, whole): (&str, bool),
+        (path, whole, unsaved): (&str, bool, bool),
         file: Option<&FileDiff>,
     ) -> Result<()> {
         let mut tx = self.seen_by(runner.account).await?;
@@ -160,7 +166,7 @@ impl Database {
         }
         sqlx::query(
             "update look set file = $5
-             where conversation_id = $1 and path = $3 and whole = $4 and file is null and exists (
+             where conversation_id = $1 and path = $3 and whole = $4 and unsaved = $7 and file is null and exists (
                  select from conversation c where c.id = $1 and c.computer_id = $2 and c.lease = $6
                      and c.author_id = me()
              )",
@@ -171,6 +177,7 @@ impl Database {
         .bind(whole)
         .bind(file)
         .bind(lease)
+        .bind(unsaved)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -192,13 +199,15 @@ async fn held(
     conversation: ConversationId,
     path: &str,
     whole: bool,
+    unsaved: bool,
 ) -> Result<Option<Option<Box<FileDiff>>>> {
     let found: Option<String> = sqlx::query_scalar(
-        "select file from look where conversation_id = $1 and path = $2 and whole = $3 and file is not null",
+        "select file from look where conversation_id = $1 and path = $2 and whole = $3 and unsaved = $4 and file is not null",
     )
     .bind(conversation.0)
     .bind(path)
     .bind(whole)
+    .bind(unsaved)
     .fetch_optional(tx)
     .await?;
     found.map(|file| parsed(&file)).transpose()

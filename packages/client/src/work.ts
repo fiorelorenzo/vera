@@ -185,8 +185,9 @@ export const review = (conversation: ConversationId) => invoke<Reviewed | null>(
  * The difference of one file of it, from the computer: `null` without a line or when the computer cannot give it now.
  * With no answer it waits.
  */
-export const reviewFile = (conversation: ConversationId, path: string, whole: boolean) =>
-	invoke<FileDiff | null>("review_file", { conversation, path, whole });
+export const reviewFile = (conversation: ConversationId, path: string, whole: boolean, unsaved: boolean) =>
+	invoke<FileDiff | null>("review_file", { conversation, path, whole, unsaved });
 
 /** Brings the commits of the job into the branch checked out in the person's project: what came of it is a notice. */
-export const merge = (conversation: ConversationId) => invoke<void>("merge", { conversation });
+export const merge = (conversation: ConversationId, commit: string, into: string) =>
+	invoke<void>("merge", { conversation, commit, into });

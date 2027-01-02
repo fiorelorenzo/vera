@@ -35,7 +35,8 @@ use vera_omp::{
     Unchecked, Written,
 };
 use vera_protocol::{
-    AccountId, ConversationId, FileDiff, NotMerged, Permissions, Review, runner::Chains,
+    AccountId, ChangedFile, ConversationId, FileDiff, NotMerged, Permissions, Review,
+    runner::Chains,
 };
 
 /// How often the connections of a job are told between the ends of its turns.
@@ -1344,6 +1345,30 @@ impl Engine {
         }
     }
 
+    /// Brings the commits of the turn so far into the person's repository and says what is there now: what publishing
+    /// would send, and what the person is to see before saying yes. Then where it would go.
+    async fn plan_publish(
+        &self,
+        conversation: &Conversation,
+        place: &Place,
+    ) -> Result<crate::wall::Plan, Error> {
+        self.gather(conversation, place).await?;
+        crate::wall::plan(&conversation.folder).await
+    }
+
+    /// The commits the job has made are taken into the person's repository, and the list is said anew.
+    async fn gather(&self, conversation: &Conversation, place: &Place) -> Result<(), Error> {
+        let (returned, _) = place.returned().await?;
+        if let Some(returned) = returned {
+            self.tell(conversation, Event::Returned(returned)).await;
+        }
+        if let Some(review) = listed(conversation, place).await? {
+            self.tell(conversation, Event::Review(Box::new(review)))
+                .await;
+        }
+        Ok(())
+    }
+
     /// Publishes what the person said yes to, and says to the agent what came of it.
     async fn publish(
         &self,
@@ -1351,18 +1376,22 @@ impl Engine {
         place: &Place,
         session: &Weak<Session>,
         id: &str,
-        approved: Option<(String, String)>,
+        approved: Option<Result<gate::Approved, String>>,
     ) {
         let answer = match approved {
             None => "It was not allowed.".to_owned(),
-            Some((title, body)) => {
-                // What was committed in this turn is in their repository first.
-                let published = match place.returned().await {
-                    Ok((returned, _)) => {
-                        if let Some(returned) = returned {
-                            self.tell(conversation, Event::Returned(returned)).await;
-                        }
-                        crate::wall::publish(&conversation.folder, &title, &body).await
+            Some(Err(why)) => format!("It could not be published: {why}"),
+            Some(Ok(approved)) => {
+                // What was committed since the person was asked shows, and is refused.
+                let published = match self.gather(conversation, place).await {
+                    Ok(()) => {
+                        crate::wall::publish(
+                            &conversation.folder,
+                            &approved.plan,
+                            &approved.title,
+                            &approved.body,
+                        )
+                        .await
                     }
                     Err(error) => Err(error),
                 };
@@ -1396,22 +1425,25 @@ impl Engine {
         conversation: ConversationId,
         path: &str,
         whole: bool,
+        unsaved: bool,
     ) -> Result<Option<FileDiff>, Error> {
         Ok(match self.find(person, conversation)? {
-            Some(found) => crate::review::file(&found.folder, path, whole).await,
+            Some(found) => crate::review::file(&found.folder, path, whole, unsaved).await,
             None => None,
         })
     }
 
-    /// Brings the commits of the job into the branch checked out in the person's project. Gives the two branches, and
-    /// where the commits are after.
+    /// Brings the commits of the job up to `commit`, which the person looked at, into the branch `into` of their
+    /// project. Gives the two branches.
     pub async fn merge(
         &self,
         person: AccountId,
         conversation: ConversationId,
+        commit: &str,
+        into: &str,
     ) -> Result<Result<(String, String), NotMerged>, Error> {
         Ok(match self.find(person, conversation)? {
-            Some(found) => crate::wall::merge(&found.folder).await,
+            Some(found) => crate::wall::merge(&found.folder, commit, into).await,
             None => Err(NotMerged::Failed("the work is not on this computer".into())),
         })
     }
@@ -1435,6 +1467,7 @@ impl Engine {
         };
         Ok(Some(Review {
             files: record.files,
+            unsaved: record.unsaved,
             more: record.more,
             described: None,
             branch,
@@ -1698,17 +1731,19 @@ impl Engine {
 async fn listed(conversation: &Conversation, place: &Place) -> Result<Option<Review>, Error> {
     let record = place.changes().await?;
     let had = crate::review::Record::read(&conversation.folder);
-    let mut branch = crate::wall::branch(&conversation.folder).await;
-    if let Some(branch) = &mut branch {
-        branch.uncommitted = place.uncommitted().await;
-    }
-    if record.files.is_empty() && had.is_none_or(|had| had.files.is_empty()) {
+    let branch = crate::wall::branch(&conversation.folder).await;
+    let nothing =
+        |files: &[ChangedFile], unsaved: &[ChangedFile]| files.is_empty() && unsaved.is_empty();
+    if nothing(&record.files, &record.unsaved)
+        && had.is_none_or(|had| nothing(&had.files, &had.unsaved))
+    {
         return Ok(None);
     }
     record.write(&conversation.folder)?;
     let in_place = matches!(record.source, crate::review::Source::Folder { .. });
     Ok(Some(Review {
         files: record.files,
+        unsaved: record.unsaved,
         more: record.more,
         described: None,
         branch: branch.filter(|_| !in_place),

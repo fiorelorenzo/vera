@@ -223,6 +223,7 @@
 		comments: ({ conversation }) => state.comments?.[conversation] ?? "",
 		set_comments: ({ conversation, text }) => {
 			state.comments = { ...state.comments, [conversation]: text };
+			save();
 		},
 		set_draft: ({ conversation, text }) => {
 			if (text) state.drafts[conversation ?? ""] = text;

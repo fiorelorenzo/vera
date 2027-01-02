@@ -70,6 +70,7 @@ pub enum FromRunner {
         lease: i64,
         path: String,
         whole: bool,
+        unsaved: bool,
         /// Nothing when the file is not of the changes or cannot be read.
         file: Option<Box<FileDiff>>,
     },
@@ -155,6 +156,7 @@ pub enum ToRunner {
         lease: i64,
         path: String,
         whole: bool,
+        unsaved: bool,
     },
     /// Not yours, or not yours any more: stop it and forget it.
     Lost { conversation: ConversationId },
@@ -278,8 +280,11 @@ pub enum Order {
     },
     /// The work that stopped because no model could answer goes on: one can now.
     Resume,
-    /// The commits of the job are brought into the branch checked out in the person's project.
-    Merge,
+    /// The commits of the job, up to the one the person looked at, are brought into that branch of their project.
+    Merge {
+        commit: String,
+        into: String,
+    },
 }
 
 /// One thing that happened in a conversation, in order.

@@ -35,12 +35,18 @@ const all = words({
 		tooLarge: "Qualcosa di troppo grande è stato lasciato fuori.",
 		committed: "Le modifiche sono sul ramo",
 		upTo: "fino a",
-		merged: (branch: string, into: string) => `I commit di ${branch} sono in ${into}.`,
+		merged: (branch: string, into: string) => `Le modifiche sono nel progetto: ramo ${branch} unito in ${into}.`,
 		notMerged: "Il progetto è rimasto com'era:",
 		conflict: "ha modifiche sulle stesse righe. Chiedi all'agente di aggiornare il suo lavoro.",
 		dirty: "ci sono modifiche tue che si sarebbero perse.",
 		detached: "non è su un ramo.",
-		published: (branch: string) => `Il ramo ${branch} è pubblicato.`,
+		moved: "l'agente ha salvato altro dopo. Guarda di nuovo le modifiche.",
+		switched: "è passato a un altro ramo. Guarda di nuovo le modifiche.",
+		busy: "hai un'unione (merge) cominciata e non finita.",
+		lfs: "usa Git LFS per i file grandi: portale dentro con il tuo git.",
+		runs: (program: string) =>
+			`il tuo git esegue da sé un programma del progetto (${program}): dopo averlo guardato, unisci con il tuo git.`,
+		published: (branch: string) => `Le modifiche sono pubblicate (ramo ${branch}).`,
 		openPage: "Apri la pagina",
 		fileCount: plural({ one: "{n} file", other: "{n} file" }),
 		seeChanges: "Guarda le modifiche",
@@ -127,12 +133,18 @@ const all = words({
 		tooLarge: "Something too large was left out.",
 		committed: "The changes are on the branch",
 		upTo: "up to",
-		merged: (branch: string, into: string) => `The commits of ${branch} are in ${into}.`,
+		merged: (branch: string, into: string) => `The changes are in the project: branch ${branch} merged into ${into}.`,
 		notMerged: "The project was left as it was:",
 		conflict: "it changed the same lines. Ask the agent to update its work.",
 		dirty: "you have changes there that would be overwritten.",
 		detached: "it isn't on a branch.",
-		published: (branch: string) => `The branch ${branch} is published.`,
+		moved: "the agent saved more since. Look at the changes again.",
+		switched: "it is on another branch now. Look at the changes again.",
+		busy: "you have a merge under way.",
+		lfs: "it keeps large files with Git LFS: merge them with your own git.",
+		runs: (program: string) =>
+			`your git runs a program of the project on its own (${program}): look at it, then merge with your own git.`,
+		published: (branch: string) => `The changes are published (branch ${branch}).`,
 		openPage: "Open the page",
 		fileCount: plural({ one: "{n} file", other: "{n} files" }),
 		seeChanges: "Look at the changes",
@@ -277,8 +289,9 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 			case "merged":
 				return say.merged(notice.branch, notice.into);
 			case "not_merged": {
-				const { why } = notice.why;
-				return `${say.notMerged} ${why === "failed" ? notice.why.error : say[why]}`;
+				const why = notice.why;
+				const said = why.why === "failed" ? why.error : why.why === "runs" ? say.runs(why.error) : say[why.why];
+				return `${say.notMerged} ${said}`;
 			}
 			case "published": {
 				const { url } = notice;

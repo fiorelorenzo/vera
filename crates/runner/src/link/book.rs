@@ -54,9 +54,6 @@ pub(crate) struct Book {
     /// The hashes of the files and of the whole of the list of changes last reported.
     #[serde(default)]
     pub reviewed: (String, String),
-    /// The copy held changes no commit of it has, when last looked at.
-    #[serde(default)]
-    pub uncommitted: bool,
 }
 
 /// The last things of a kind, oldest forgotten first.

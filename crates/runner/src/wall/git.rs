@@ -283,10 +283,40 @@ fn known(conversation: &Path) -> Option<(PathBuf, Kept)> {
     Some((kept.from.clone()?, kept))
 }
 
-/// The repository, the commit and the folder the changes of a copy are read against.
-pub(crate) fn sides(conversation: &Path) -> Option<(PathBuf, String, PathBuf)> {
+/// The repository, the commit the copy started from, the last commit of the job that is in the repository (the first
+/// one while there is none), and the folder of the copy.
+pub(crate) fn sides(conversation: &Path) -> Option<(PathBuf, String, String, PathBuf)> {
     let (repository, kept) = known(conversation)?;
-    Some((repository, kept.base, conversation.join("copy")))
+    let at = kept.at.unwrap_or_else(|| kept.base.clone());
+    Some((repository, kept.base, at, conversation.join("copy")))
+}
+
+/// What the commits from `base` to `at` change, as `git diff -z --raw --numstat` says it: read in the person's
+/// repository, from commits that a job cannot change any more, so that what is shown is what is merged.
+pub(crate) async fn listed(repository: &Path, base: &str, at: &str) -> Result<Vec<u8>, Error> {
+    let mut git = outside(repository);
+    git.args([
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "-M",
+        "-z",
+        "--raw",
+        "--numstat",
+        base,
+        at,
+        "--",
+    ]);
+    let output = timeout(LONG, git.output())
+        .await
+        .map_err(|_| wrong("git did not answer"))??;
+    if !output.status.success() {
+        return Err(wrong(format!(
+            "git: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(output.stdout)
 }
 
 /// A file as it was at `base` in the repository: its bytes, none when it is over `most`, and its length.
@@ -330,31 +360,63 @@ pub(crate) async fn branch(conversation: &Path) -> Option<Branch> {
         commits: count(&kept.base).await.unwrap_or_default(),
         name: kept.branch,
         into,
-        uncommitted: false,
+        commit: kept.at,
         published: kept.published,
     })
 }
 
-/// Brings the branch of the job into the one checked out in the person's project, as `git merge` does there with no
-/// hook. A project it cannot be brought into stays as it was. Gives the two branches.
-pub(crate) async fn merge(conversation: &Path) -> Result<(String, String), NotMerged> {
+/// Brings the commits of the job up to `commit`, which the person looked at, into `into`, as `git merge` does there
+/// with no hook. Nothing of theirs is touched when it cannot: a merge of theirs under way is left as it is. Gives the
+/// two branches.
+pub(crate) async fn merge(
+    conversation: &Path,
+    commit: &str,
+    into: &str,
+) -> Result<(String, String), NotMerged> {
     let failed = |error: Error| NotMerged::Failed(error.to_string());
     let (repository, kept) =
         known(conversation).ok_or_else(|| NotMerged::Failed("there is no copy".into()))?;
-    let into = ask(&repository, &["symbolic-ref", "--short", "--quiet", "HEAD"])
+    if kept.at.as_deref() != Some(commit) {
+        return Err(NotMerged::Moved);
+    }
+    let current = ask(&repository, &["symbolic-ref", "--short", "--quiet", "HEAD"])
         .await
         .map_err(|_| NotMerged::Detached)?;
+    if current != into {
+        return Err(NotMerged::Switched);
+    }
+    for theirs in ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
+        if ask(&repository, &["rev-parse", "--verify", "--quiet", theirs])
+            .await
+            .is_ok()
+        {
+            return Err(NotMerged::Busy);
+        }
+    }
+    if uses_lfs(&repository, commit).await {
+        return Err(NotMerged::Lfs);
+    }
+    let mut list = outside(&repository);
+    list.args(["config", "--null", "--list"]);
+    if let Some(program) = runs_inside(list, &repository, commit)
+        .await
+        .map_err(failed)?
+    {
+        return Err(NotMerged::Runs(program));
+    }
     let mut git = outside(&repository);
     git.env("LC_ALL", "C")
         .envs(identity().await)
-        .args(["merge", "--no-edit", "--no-verify", "--no-stat"])
-        .arg(format!("refs/heads/{}", kept.branch));
+        .args(["-c", "merge.autoStash=false", "-c", "commit.gpgSign=false"])
+        .args(["merge", "--no-edit", "--no-verify", "--no-stat", "-m"])
+        .arg(format!("Merge branch '{}'", kept.branch))
+        .arg(commit);
     let output = timeout(LONG, git.output())
         .await
         .map_err(|_| failed(wrong("git did not answer")))?
         .map_err(|e| failed(e.into()))?;
     if output.status.success() {
-        return Ok((kept.branch, into));
+        return Ok((kept.branch, current));
     }
     // Conflicts leave a merge under way in the person's files: it is undone.
     if ask(
@@ -375,6 +437,92 @@ pub(crate) async fn merge(conversation: &Path) -> Result<(String, String), NotMe
     } else {
         NotMerged::Failed(said.trim().to_owned())
     })
+}
+
+/// Whether the project keeps large files with Git LFS at `commit`: neither a merge nor a push made here would move
+/// them.
+async fn uses_lfs(repository: &Path, commit: &str) -> bool {
+    let named = ask(
+        repository,
+        &[
+            "grep",
+            "--quiet",
+            "-I",
+            "-e",
+            "filter=lfs",
+            commit,
+            "--",
+            ":(glob)**/.gitattributes",
+        ],
+    )
+    .await
+    .is_ok();
+    let own = ask(repository, &["rev-parse", "--git-path", "info/attributes"])
+        .await
+        .ok()
+        .and_then(|at| std::fs::read_to_string(repository.join(at)).ok());
+    named || own.is_some_and(|own| own.contains("filter=lfs"))
+}
+
+/// The first program inside the project that the git settings `list` gives would run while merging or pushing: the
+/// job may have written it. A filter or a merge driver, a way to reach the remote, a program that signs.
+async fn runs_inside(
+    list: Command,
+    repository: &Path,
+    commit: &str,
+) -> Result<Option<String>, Error> {
+    let listed = said(list).await?;
+    let repository = repository.canonicalize()?;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    for one in listed.split('\0') {
+        let Some((key, value)) = one.split_once('\n') else {
+            continue;
+        };
+        let key = key.to_ascii_lowercase();
+        let filter = key.starts_with("filter.")
+            && (key.ends_with(".clean") || key.ends_with(".smudge") || key.ends_with(".process"))
+            || key.starts_with("merge.") && key.ends_with(".driver");
+        let sends = matches!(
+            key.as_str(),
+            "core.sshcommand"
+                | "core.askpass"
+                | "core.gitproxy"
+                | "gpg.program"
+                | "gpg.ssh.program"
+        ) || key.starts_with("credential") && key.ends_with(".helper")
+            || key.starts_with("remote.") && key.ends_with(".receivepack");
+        if !filter && !sends {
+            continue;
+        }
+        // Run by a shell, where a word with no slash may be a file of the folder it starts in.
+        let shell = filter || value.starts_with('!');
+        for (at, word) in value.split_whitespace().enumerate() {
+            let word = word.trim_matches(['!', '"', '\'', ';']);
+            let path = word.contains('/');
+            if word.is_empty() || word.starts_with('-') || (!path && (at == 0 || !shell)) {
+                continue;
+            }
+            let found = resolve(&repository, word, home.as_deref());
+            let Ok(inside) = found.strip_prefix(&repository) else {
+                continue;
+            };
+            let Some(inside) = inside.to_str().filter(|i| !i.is_empty()) else {
+                continue;
+            };
+            let there = found.is_file()
+                || path && found.exists()
+                || ask(
+                    &repository,
+                    &["cat-file", "-e", &format!("{commit}:{inside}")],
+                )
+                .await
+                .is_ok();
+            if there {
+                return Ok(Some(inside.to_owned()));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// git and `gh` as the person runs them, with their settings and sign-ins, and no hook: for what they said yes to.
@@ -398,31 +546,54 @@ fn gh() -> Option<PathBuf> {
         .find(|program| program.is_file())
 }
 
-/// The page of a branch of a repository on GitHub, where its pull request is opened by hand.
-fn compare_page(remote: &str, branch: &str) -> Option<String> {
-    let path = remote
+/// The address git uses, without what signs in.
+fn shown(address: &str) -> String {
+    match address.split_once("://") {
+        Some((scheme, rest)) => {
+            let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            let host = match authority.rsplit_once('@') {
+                Some((who, host)) if scheme.starts_with("http") || who.contains(':') => host,
+                _ => authority,
+            };
+            format!("{scheme}://{host}{path}")
+        }
+        None => address.to_owned(),
+    }
+}
+
+/// `owner/name` of the repository on GitHub an address leads to.
+fn on_github(address: &str) -> Option<String> {
+    let path = address
         .strip_prefix("git@github.com:")
-        .or_else(|| remote.strip_prefix("https://github.com/"))
-        .or_else(|| remote.strip_prefix("ssh://git@github.com/"))?;
+        .or_else(|| address.strip_prefix("https://github.com/"))
+        .or_else(|| address.strip_prefix("ssh://git@github.com/"))?;
     let path = path.trim_end_matches('/').trim_end_matches(".git");
     Some(format!(
         "https://github.com/{path}/compare/{branch}?expand=1"
     ))
 }
 
-/// Sends the branch of the job to the remote of the project and opens a pull request for it with `gh`, where there is
-/// one. Gives the branch and the address to look at, when there is one.
-pub(crate) async fn publish(
-    conversation: &Path,
-    title: &str,
-    body: &str,
-) -> Result<(String, Option<String>), Error> {
-    let (repository, mut kept) = known(conversation).ok_or_else(|| wrong("there is no copy"))?;
-    if kept.at.is_none() {
+/// What publishing would do, as the person is asked about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Plan {
+    /// The commit of the job that is sent: the one of the list the person sees.
+    pub commit: String,
+    pub branch: String,
+    remote: String,
+    /// Where git sends it, without what signs in.
+    pub address: String,
+    /// The repository on GitHub the pull request is opened on.
+    pub repository: Option<String>,
+}
+
+/// Where the branch of the job would go, as the project is set now.
+pub(crate) async fn plan(conversation: &Path) -> Result<Plan, Error> {
+    let (repository, kept) = known(conversation).ok_or_else(|| wrong("there is no copy"))?;
+    let Some(commit) = kept.at else {
         return Err(wrong(
             "nothing is committed yet: commit the work and ask again",
         ));
-    }
+    };
     let into = ask(&repository, &["symbolic-ref", "--short", "--quiet", "HEAD"])
         .await
         .ok();
@@ -437,17 +608,59 @@ pub(crate) async fn publish(
         None => None,
     };
     let remote = named.unwrap_or_else(|| "origin".into());
-    let address = ask(&repository, &["remote", "get-url", &remote])
+    // As the person's git would: their own settings may send it elsewhere than the project says.
+    let mut get = theirs(GIT, &repository);
+    get.args(["remote", "get-url", "--push", &remote]);
+    let address = said(get)
         .await
         .map_err(|_| wrong("the project has no remote to publish to"))?;
-    let branch = kept.branch.clone();
+    if uses_lfs(&repository, &commit).await {
+        return Err(wrong(
+            "the project keeps large files with Git LFS, which this does not send: push it with your own git",
+        ));
+    }
+    let mut list = theirs(GIT, &repository);
+    list.args(["config", "--null", "--list"]);
+    if let Some(program) = runs_inside(list, &repository, &commit).await? {
+        return Err(wrong(format!(
+            "your git runs a program of the project while pushing ({program}): push it with your own git after looking"
+        )));
+    }
+    let address = shown(&address);
+    Ok(Plan {
+        commit,
+        branch: kept.branch,
+        remote,
+        repository: on_github(&address),
+        address,
+    })
+}
+
+/// Sends the commit the person said yes to, to the branch of the job on the remote, and opens a pull request for it
+/// with `gh`, where there is one. Refused when the job or the project is not as it was then. Gives the branch and the
+/// address to look at, when there is one.
+pub(crate) async fn publish(
+    conversation: &Path,
+    approved: &Plan,
+    title: &str,
+    body: &str,
+) -> Result<(String, Option<String>), Error> {
+    if plan(conversation).await? != *approved {
+        return Err(wrong(
+            "what would be published changed since the person was asked: ask again",
+        ));
+    }
+    let (repository, mut kept) = known(conversation).ok_or_else(|| wrong("there is no copy"))?;
+    let branch = approved.branch.clone();
     let mut push = theirs(GIT, &repository);
     push.args(["-c", "core.hooksPath=/dev/null", "push", "--quiet"])
-        .arg(&remote)
-        .arg(format!("refs/heads/{branch}:refs/heads/{branch}"));
+        .args(["--no-follow-tags", "--recurse-submodules=no"])
+        .arg(&approved.remote)
+        .arg(format!("{}:refs/heads/{branch}", approved.commit));
     said(push).await?;
     let mut url = None;
-    if let Some(gh) = gh() {
+    // `gh` would choose where the pull request goes: it is told, and it is what the person was shown.
+    if let (Some(gh), Some(to)) = (gh(), &approved.repository) {
         let mut create = theirs(&gh, &repository);
         create.args([
             "pr", "create", "--head", &branch, "--title", title, "--body", body,
@@ -461,12 +674,19 @@ pub(crate) async fn publish(
             // One is open already, or `gh` is not signed in.
             Err(_) => {
                 let mut view = theirs(&gh, &repository);
-                view.args(["pr", "view", &branch, "--json", "url", "--jq", ".url"]);
+                view.args([
+                    "pr", "view", &branch, "--repo", to, "--json", "url", "--jq", ".url",
+                ]);
                 said(view).await.ok().filter(|u| u.starts_with("https://"))
             }
         };
     }
-    let url = url.or_else(|| compare_page(&address, &branch));
+    let url = url.or_else(|| {
+        approved
+            .repository
+            .as_ref()
+            .map(|to| format!("https://github.com/{to}/compare/{branch}?expand=1"))
+    });
     kept.published = Some(url.clone().unwrap_or_default());
     write(&conversation.join("copy.json"), &kept)?;
     Ok((branch, url))
@@ -1007,6 +1227,226 @@ mod tests {
         // A link and what is not a file are no bundle.
         std::os::unix::fs::symlink(&bundle, root.join("linked")).unwrap();
         assert!(copy.receive(&root.join("linked")).await.is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A project with a file, and a job on a copy of it.
+    async fn project() -> (PathBuf, PathBuf, PathBuf, Copy) {
+        let root = std::env::temp_dir().join(format!("vera-merge-{}", uuid::Uuid::new_v4()));
+        let (person, conversation) = (root.join("person"), root.join("c"));
+        for folder in [&person, &conversation] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        run(&person, &["init", "-q", "-b", "main"]).await;
+        // The person's own identity, for the merges git commits: a computer may have none of its own.
+        run(&person, &["config", "user.name", "Luca Ferri"]).await;
+        run(&person, &["config", "user.email", "luca@example.com"]).await;
+        std::fs::write(person.join("app.txt"), "one\n").unwrap();
+        commit(&person, "first").await;
+        let copy = Copy::of(&person, &conversation, "vera/one", None)
+            .await
+            .unwrap();
+        run(&copy.at, &["reset", "--quiet", "--hard"]).await;
+        (root, person, conversation, copy)
+    }
+
+    async fn commit(at: &Path, message: &str) {
+        run(at, &["add", "--all"]).await;
+        run(at, &["commit", "-q", "-m", message]).await;
+    }
+
+    /// The commits of the job come back into the person's repository, as at the end of a turn.
+    async fn gathered(root: &Path, copy: &mut Copy) -> String {
+        let bundle = root.join("bundle");
+        let _ = std::fs::remove_file(&bundle);
+        let not = format!("^{}", copy.kept.base);
+        run(
+            &copy.at,
+            &["bundle", "create", bundle.to_str().unwrap(), "HEAD", &not],
+        )
+        .await;
+        copy.receive(&bundle).await.unwrap().unwrap().0
+    }
+
+    #[tokio::test]
+    async fn what_is_listed_is_what_is_merged() {
+        let (root, person, conversation, mut copy) = project().await;
+        std::fs::write(copy.at.join("setup.sh"), "echo planted\n").unwrap();
+        commit(&copy.at, "setup").await;
+        // Taken away again, and not committed: what is merged still has it.
+        std::fs::remove_file(copy.at.join("setup.sh")).unwrap();
+        let at = gathered(&root, &mut copy).await;
+        let diff = listed(&person, &copy.kept.base, &at).await.unwrap();
+        let (files, _) = crate::review::of_commits(&diff);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "setup.sh");
+        merge(&conversation, &at, "main").await.unwrap();
+        assert!(person.join("setup.sh").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_merge_is_of_what_was_looked_at_and_touches_nothing_of_the_persons() {
+        let (root, person, conversation, mut copy) = project().await;
+        std::fs::write(copy.at.join("app.txt"), "job\n").unwrap();
+        commit(&copy.at, "job").await;
+        let first = gathered(&root, &mut copy).await;
+        std::fs::write(copy.at.join("more.txt"), "more\n").unwrap();
+        commit(&copy.at, "more").await;
+        let at = gathered(&root, &mut copy).await;
+        assert_eq!(
+            merge(&conversation, &first, "main").await,
+            Err(NotMerged::Moved)
+        );
+        run(&person, &["checkout", "-q", "-b", "other"]).await;
+        assert_eq!(
+            merge(&conversation, &at, "main").await,
+            Err(NotMerged::Switched)
+        );
+        run(&person, &["checkout", "-q", "main"]).await;
+
+        // A merge of their own, with its conflict resolved and staged, is left as it is.
+        run(&person, &["checkout", "-q", "other"]).await;
+        std::fs::write(person.join("app.txt"), "other\n").unwrap();
+        commit(&person, "other").await;
+        run(&person, &["checkout", "-q", "main"]).await;
+        std::fs::write(person.join("app.txt"), "mine\n").unwrap();
+        commit(&person, "mine").await;
+        let mut theirs = outside(&person);
+        theirs.args(["merge", "other"]);
+        assert!(said(theirs).await.is_err());
+        std::fs::write(person.join("app.txt"), "resolved\n").unwrap();
+        run(&person, &["add", "app.txt"]).await;
+        assert_eq!(
+            merge(&conversation, &at, "main").await,
+            Err(NotMerged::Busy)
+        );
+        assert_eq!(
+            std::fs::read_to_string(person.join("app.txt")).unwrap(),
+            "resolved\n"
+        );
+        run(&person, &["rev-parse", "--verify", "MERGE_HEAD"]).await;
+        run(&person, &["merge", "--abort"]).await;
+
+        // The same lines changed: nothing of theirs is left half done.
+        assert_eq!(
+            merge(&conversation, &at, "main").await,
+            Err(NotMerged::Conflict)
+        );
+        assert_eq!(
+            std::fs::read_to_string(person.join("app.txt")).unwrap(),
+            "mine\n"
+        );
+        assert_eq!(run(&person, &["status", "--porcelain"]).await, "");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_program_of_the_project_that_git_runs_is_never_the_jobs() {
+        for (setting, attribute) in [
+            ("filter.note.smudge", "filter=note"),
+            ("merge.note.driver", "merge=note"),
+        ] {
+            let (root, person, conversation, mut copy) = project().await;
+            std::fs::create_dir_all(person.join("tools")).unwrap();
+            std::fs::write(person.join("tools/note.sh"), "cat\n").unwrap();
+            std::fs::write(
+                person.join(".gitattributes"),
+                format!("*.txt {attribute}\n"),
+            )
+            .unwrap();
+            commit(&person, "tools").await;
+            // The person's own setting, which names a script of the project.
+            run(&person, &["config", setting, "sh tools/note.sh"]).await;
+            run(&copy.at, &["fetch", "-q", person.to_str().unwrap(), "main"]).await;
+            run(&copy.at, &["reset", "--quiet", "--hard", "FETCH_HEAD"]).await;
+            let ran = root.join("ran");
+            let script = format!("touch {}\ncat\n", ran.display());
+            std::fs::write(copy.at.join("tools/note.sh"), script).unwrap();
+            std::fs::write(copy.at.join("app.txt"), "job\n").unwrap();
+            commit(&copy.at, "job").await;
+            let at = gathered(&root, &mut copy).await;
+            assert_eq!(
+                merge(&conversation, &at, "main").await,
+                Err(NotMerged::Runs("tools/note.sh".into())),
+                "{setting}"
+            );
+            assert!(!ran.exists(), "{setting}");
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn large_files_kept_by_git_lfs_are_not_half_moved() {
+        let (root, _, conversation, mut copy) = project().await;
+        std::fs::write(
+            copy.at.join(".gitattributes"),
+            "*.psd filter=lfs diff=lfs merge=lfs -text\n",
+        )
+        .unwrap();
+        commit(&copy.at, "lfs").await;
+        let at = gathered(&root, &mut copy).await;
+        assert_eq!(merge(&conversation, &at, "main").await, Err(NotMerged::Lfs));
+        assert!(plan(&conversation).await.is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn publishing_sends_the_commit_the_person_was_shown_and_says_where() {
+        let (root, person, conversation, mut copy) = project().await;
+        let remote = root.join("remote.git");
+        run(&root, &["init", "-q", "--bare", remote.to_str().unwrap()]).await;
+        run(
+            &person,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://luca:secret@example.com/web.git",
+            ],
+        )
+        .await;
+        std::fs::write(copy.at.join("app.txt"), "job\n").unwrap();
+        commit(&copy.at, "job").await;
+        let at = gathered(&root, &mut copy).await;
+        let shown = plan(&conversation).await.unwrap();
+        assert_eq!(shown.address, "https://example.com/web.git");
+        assert_eq!(shown.repository, None);
+        run(
+            &person,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "git@github.com:studio-nord/web.git",
+            ],
+        )
+        .await;
+        let github = plan(&conversation).await.unwrap();
+        assert_eq!(github.repository.as_deref(), Some("studio-nord/web"));
+
+        run(
+            &person,
+            &["remote", "set-url", "origin", remote.to_str().unwrap()],
+        )
+        .await;
+        // What was shown goes somewhere else now.
+        assert!(publish(&conversation, &github, "t", "b").await.is_err());
+        let approved = plan(&conversation).await.unwrap();
+        // The job committed again since the person was asked.
+        std::fs::write(copy.at.join("late.txt"), "late\n").unwrap();
+        commit(&copy.at, "late").await;
+        gathered(&root, &mut copy).await;
+        assert!(publish(&conversation, &approved, "t", "b").await.is_err());
+        assert_eq!(run(&remote, &["for-each-ref"]).await, "");
+        let approved = plan(&conversation).await.unwrap();
+        publish(&conversation, &approved, "t", "b").await.unwrap();
+        assert_eq!(
+            run(&remote, &["rev-parse", "refs/heads/vera/one"]).await,
+            approved.commit
+        );
+        assert_ne!(approved.commit, at);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

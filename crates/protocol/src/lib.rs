@@ -873,11 +873,16 @@ pub enum FromDevice {
         conversation: ConversationId,
         path: String,
         whole: bool,
+        /// Of what no commit holds.
+        unsaved: bool,
     },
     /// Brings the commits of the job into the branch checked out in the person's project. Only its author.
     Merge {
         conversation: ConversationId,
         action: ActionId,
+        /// The commit and the branch the person looked at.
+        commit: String,
+        into: String,
     },
     /// This device has shown the conversation up to event `n`: work that ended by then is news no longer, on any
     /// device of the person.
@@ -960,6 +965,7 @@ pub enum ToDevice {
         conversation: ConversationId,
         path: String,
         whole: bool,
+        unsaved: bool,
         file: Option<Box<FileDiff>>,
     },
     /// What is happening now in a conversation with an agent.

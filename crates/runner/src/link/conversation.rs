@@ -9,7 +9,7 @@ use super::{
 use crate::{Approval, Engine, Event, Job, Kept, journal::told_by};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeSet, HashMap, VecDeque},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -729,8 +729,11 @@ impl Conversation {
                     }
                     self.look = Some(Instant::now() + Duration::from_millis(200));
                 }
-                Order::Merge => {
-                    let merged = self.engine.merge(self.person, self.id).await;
+                Order::Merge { commit, into } => {
+                    let merged = self
+                        .engine
+                        .merge(self.person, self.id, &commit, &into)
+                        .await;
                     // The list first: who reads the line then finds it as it says.
                     self.review_again().await;
                     match merged {
@@ -1401,7 +1404,6 @@ impl Conversation {
             // The engine's own to answer.
             Event::Gate(_) | Event::Publish { .. } => {}
             Event::Review(review) => {
-                self.book.uncommitted = review.branch.as_ref().is_some_and(|b| b.uncommitted);
                 if let Some(changed) = self.reviewed(*review) {
                     self.add(changed);
                 }
@@ -1513,7 +1515,7 @@ impl Conversation {
         review.described.clone_from(&self.book.described);
         let print = |json: serde_json::Result<String>| sha256(&json.unwrap_or_default());
         let prints = (
-            print(serde_json::to_string(&review.files)),
+            print(serde_json::to_string(&(&review.files, &review.unsaved))),
             print(serde_json::to_string(&review)),
         );
         let wrote = std::mem::take(&mut self.wrote);
@@ -1522,21 +1524,20 @@ impl Conversation {
             return None;
         }
         self.book.reviewed = prints;
+        // What the job changed, committed or not: a file in both is counted once.
+        let all = || review.files.iter().chain(&review.unsaved);
         let total = |lines: fn(&ChangedFile) -> Option<u32>| {
-            review
-                .files
-                .iter()
-                .filter_map(lines)
-                .fold(0u32, u32::saturating_add)
+            all().filter_map(lines).fold(0u32, u32::saturating_add)
         };
+        let paths: BTreeSet<&str> = all().map(|file| file.path.as_str()).collect();
+        let listed = !paths.is_empty();
         let changed = What::Changed {
-            files: u32::try_from(review.files.len())
+            files: u32::try_from(paths.len())
                 .unwrap_or(u32::MAX)
                 .saturating_add(review.more),
             added: total(|file| file.added),
             removed: total(|file| file.removed),
         };
-        let listed = !review.files.is_empty();
         self.report(Report::Review {
             review: Box::new(review),
         });
@@ -1546,10 +1547,7 @@ impl Conversation {
     /// The list again, after something was done with the commits.
     async fn review_again(&mut self) {
         match self.engine.review(self.person, self.id).await {
-            Ok(Some(mut review)) => {
-                if let Some(branch) = &mut review.branch {
-                    branch.uncommitted = self.book.uncommitted;
-                }
+            Ok(Some(review)) => {
                 self.reviewed(review);
             }
             Ok(None) => {}

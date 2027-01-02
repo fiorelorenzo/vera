@@ -207,12 +207,13 @@ const REVIEW: Listed = {
 		},
 		{ path: "dati.bin", from: null, state: "removed", added: null, removed: null, content: "binary" },
 	],
+	unsaved: [{ path: "appunti.txt", from: null, state: "added", added: 2, removed: 0, content: "text" }],
 	more: 3,
 	described: {
 		summary: "Le visite ora si salvano con l'ora di Roma.",
 		parts: [{ title: "Orari", why: "Le 15 venivano salvate come 14.", files: ["src/prenota/disponibilita.ts"] }],
 	},
-	branch: { name: "vera/visite", into: "main", ahead: 2, commits: 2, uncommitted: true, published: null },
+	branch: { name: "vera/visite", into: "main", ahead: 2, commits: 2, commit: "4f2a9c1e", published: null },
 	in_place: false,
 };
 

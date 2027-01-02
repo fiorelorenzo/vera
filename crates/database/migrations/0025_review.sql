@@ -14,10 +14,11 @@ create table look (
 	conversation_id uuid not null references conversation on delete cascade,
 	path text not null check (char_length(path) <= 4096),
 	whole boolean not null,
+	unsaved boolean not null,
 	-- As the protocol writes a `FileDiff`, or `null` of JSON when the computer has none to give. Nothing while asked.
 	file text check (octet_length(file) <= 8388608),
 	asked_at timestamptz not null default now(),
-	primary key (conversation_id, path, whole)
+	primary key (conversation_id, path, whole, unsaved)
 );
 
 alter table review enable row level security;
