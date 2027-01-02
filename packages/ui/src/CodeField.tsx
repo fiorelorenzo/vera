@@ -32,7 +32,7 @@ export function CodeField({
 			<label htmlFor={id} className="unseen">
 				{label}
 			</label>
-			<div className={look.places} data-busy={busy || undefined} data-wrong={error ? "" : undefined}>
+			<div className={look.places} aria-busy={busy || undefined} data-wrong={error ? "" : undefined}>
 				<input
 					id={id}
 					value={value}
@@ -42,7 +42,6 @@ export function CodeField({
 					// biome-ignore lint/a11y/noAutofocus: asked for where it is the one field of the screen
 					autoFocus={autoFocus}
 					readOnly={busy}
-					aria-busy={busy || undefined}
 					aria-invalid={!!error}
 					aria-describedby={error ? wrong : undefined}
 					onChange={(event) => onChange(event.target.value.replace(/\D/g, "").slice(0, LENGTH))}

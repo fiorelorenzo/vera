@@ -79,6 +79,9 @@ const all = words({
 		ended:
 			"L'accesso è terminato da un altro dispositivo o è scaduto, e la copia su questo dispositivo è stata cancellata.",
 		kept: "L'accesso di questo dispositivo è terminato, ma alcuni messaggi non erano partiti: restano qui. Entra con lo stesso account per inviarli.",
+		offline:
+			"Il server non ha risposto al ritorno dal browser. Controlla la connessione, poi apri di nuovo il browser.",
+		expired: "Il ritorno dal browser non era più valido. Apri di nuovo il browser.",
 	},
 	en: {
 		title: "Create your account",
@@ -119,6 +122,8 @@ const all = words({
 		retry: "Retry",
 		ended: "Your access was ended from another device or ran out, and the copy on this device was erased.",
 		kept: "This device is no longer signed in, but some messages had not left: they stay here. Get in with the same account to send them.",
+		offline: "The server did not answer on the way back from the browser. Check your connection, then open it again.",
+		expired: "The way back from the browser was no longer valid. Open the browser again.",
 	},
 });
 
@@ -260,7 +265,9 @@ export function SignIn({
 	};
 
 	const note = access.is === "signed_out" || access.is === "waiting" ? access.note : null;
-	const noted = note === "ended" || note === "kept" ? say[note] : note ? said[note] : undefined;
+	// What the browser brought back is said with what to do about the browser.
+	const own = note === "ended" || note === "kept" || note === "offline" || note === "expired";
+	const noted = own ? say[note] : note ? said[note] : undefined;
 	const why = failed ? said[failed] : noted;
 	useEffect(() => {
 		if (why) announce(why);

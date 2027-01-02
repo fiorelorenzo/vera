@@ -1,7 +1,7 @@
 .way {
 	position: relative;
 	display: grid;
-	align-content: center;
+	align-content: safe center;
 	justify-items: center;
 	gap: var(--space-4);
 	min-height: 100dvh;
@@ -117,6 +117,10 @@
 }
 .way > p.invited {
 	margin-bottom: calc(-1 * var(--space-2));
+}
+/* Room for the way back over the face, however large the text. */
+.way:has(> .back) {
+	padding-block-start: calc(var(--touch) + var(--space-6) + env(safe-area-inset-top));
 }
 .back {
 	position: absolute;
