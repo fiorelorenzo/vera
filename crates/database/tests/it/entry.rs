@@ -27,7 +27,12 @@ async fn numbers_are_typed_only_by_who_asked_a_few_times_and_not_for_long() {
     let email = "sara@example.com";
     let right = Typed::Right(email.into());
 
-    let code = db.new_numbers("app of Sara", email, None).await.unwrap();
+    let code = db
+        .new_numbers("app of Sara", email, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .code;
     // Read by somebody else, they open nothing of theirs: not even the right ones.
     let stranger = db.type_numbers("another app", &code).await.unwrap();
     assert_eq!(stranger, Typed::Over);
@@ -41,8 +46,18 @@ async fn numbers_are_typed_only_by_who_asked_a_few_times_and_not_for_long() {
     );
 
     // New ones take the place of the old.
-    let old = db.new_numbers("app of Sara", email, None).await.unwrap();
-    let code = db.new_numbers("app of Sara", email, None).await.unwrap();
+    let old = db
+        .new_numbers("app of Sara", email, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .code;
+    let code = db
+        .new_numbers("app of Sara", email, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .code;
     if old != code {
         assert_eq!(
             db.type_numbers("app of Sara", &old).await.unwrap(),
@@ -51,12 +66,22 @@ async fn numbers_are_typed_only_by_who_asked_a_few_times_and_not_for_long() {
     }
     assert_eq!(db.type_numbers("app of Sara", &code).await.unwrap(), right);
 
-    let code = db.new_numbers("late", email, None).await.unwrap();
+    let code = db
+        .new_numbers("late", email, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .code;
     sql(&t, "update numbers set expires_at = now()").await;
     assert_eq!(db.type_numbers("late", &code).await.unwrap(), Typed::Over);
 
     // Five wrong ones, also typed at once, and they are gone: the right ones too.
-    let code = db.new_numbers("guessing", email, None).await.unwrap();
+    let code = db
+        .new_numbers("guessing", email, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .code;
     let mut guesses = tokio::task::JoinSet::new();
     for _ in 0..20 {
         let (db, guess) = (db.clone(), not(&code));

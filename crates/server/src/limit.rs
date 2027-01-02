@@ -1,8 +1,9 @@
 //! How often something may be done. Each process counts for itself.
 //!
 //! A limit is on whoever does the thing: an address on the network for who is not signed in, an account for who is.
-//! Never on what they name, or anybody could use it up to keep somebody else out. The one exception is a mailbox that
-//! numbers are sent to: without it, anybody could fill it with mails and guess at them for ever.
+//! Never on what they name, or anybody could use it up to keep somebody else out. The one exception is what a mailbox
+//! is sent, or anybody could fill it with mails and guess at their numbers for ever: that one is counted by the
+//! database (`vera_database::SETS_A_DAY`), the same for every process.
 
 use std::{
     collections::HashMap,
@@ -90,8 +91,6 @@ pub enum Doing {
     ComingBack(IpAddr),
     /// Numbers asked for by mail: each request is a mail to somebody.
     AskingNumbers(IpAddr),
-    /// Numbers sent to one mailbox, whoever asks: each set may be guessed at a few times.
-    NumbersTo(String),
 }
 
 impl Doing {
@@ -103,7 +102,6 @@ impl Doing {
                 | Self::Waiting(_)
                 | Self::ComingBack(_)
                 | Self::AskingNumbers(_)
-                | Self::NumbersTo(_)
         )
     }
 
@@ -119,9 +117,6 @@ impl Doing {
             Self::SigningIn(_) => (10.0, 2.0),
             Self::ComingBack(_) => (10.0, 1.0),
             Self::AskingNumbers(_) => (10.0, 0.5),
-            // Five at once for a mail that is slow or lost, then one every twenty minutes: with five tries each, at
-            // most 360 guesses a day at one mailbox, of a million.
-            Self::NumbersTo(_) => (5.0, 0.05),
         };
         Rate {
             burst,

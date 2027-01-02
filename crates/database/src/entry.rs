@@ -14,6 +14,16 @@ use vera_protocol::{AccountId, DeviceKind, SessionId};
 pub const HELD_DAYS: i32 = 7;
 /// Wrong numbers that may be typed before the ones mailed are gone.
 const TRIES: i32 = 5;
+/// Sets of numbers one address is sent in a day, whoever asks and whichever server is asked: the most mails a
+/// stranger can put there, and with [`TRIES`] each at most fifty guesses a day at one mailbox, of a million.
+pub const SETS_A_DAY: i64 = 10;
+
+/// Numbers to be mailed, counted already.
+#[derive(Debug)]
+pub struct Numbers {
+    pub code: String,
+    sent: Uuid,
+}
 
 /// What typing six numbers came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,16 +67,42 @@ fn six() -> String {
 
 impl Database {
     /// Six new numbers for `email`, that only `asked_by` may type, in the place of any it asked for before. `session`
-    /// is the device they go with, when a person who is in asked for them.
+    /// is the device they go with, when a person who is in asked for them. Nothing once the day's mails are used up.
     pub async fn new_numbers(
         &self,
         asked_by: &str,
         email: &str,
         session: Option<SessionId>,
-    ) -> Result<String> {
+    ) -> Result<Option<Numbers>> {
         let code = six();
         sqlx::query("delete from numbers where expires_at < now()")
             .execute(&self.gate)
+            .await?;
+        sqlx::query("delete from numbers_sent where sent_at <= now() - interval '1 day'")
+            .execute(&self.gate)
+            .await?;
+        let counted = secret::hash(&format!("mail {}", email.to_lowercase()));
+        let mut tx = self.gate.begin().await?;
+        // Of several at once, each counts those before it.
+        sqlx::query("select pg_advisory_xact_lock(hashtextextended(encode($1, 'hex'), 0))")
+            .bind(counted.as_slice())
+            .execute(&mut *tx)
+            .await?;
+        let today: i64 = sqlx::query_scalar(
+            "select count(*) from numbers_sent
+             where counted = $1 and sent_at > now() - interval '1 day'",
+        )
+        .bind(counted.as_slice())
+        .fetch_one(&mut *tx)
+        .await?;
+        if today >= SETS_A_DAY {
+            return Ok(None);
+        }
+        let sent = Uuid::now_v7();
+        sqlx::query("insert into numbers_sent (id, counted) values ($1, $2)")
+            .bind(sent)
+            .bind(counted.as_slice())
+            .execute(&mut *tx)
             .await?;
         sqlx::query(
             "insert into numbers (asked_by, email, code, tries, session_id) values ($1, $2, $3, $4, $5)
@@ -78,9 +114,19 @@ impl Database {
         .bind(hash(asked_by, &code).as_slice())
         .bind(TRIES)
         .bind(session.map(|session| session.0))
-        .execute(&self.gate)
+        .execute(&mut *tx)
         .await?;
-        Ok(code)
+        tx.commit().await?;
+        Ok(Some(Numbers { code, sent }))
+    }
+
+    /// The mail did not leave: it does not count against the day.
+    pub async fn not_sent(&self, numbers: Numbers) -> Result<()> {
+        sqlx::query("delete from numbers_sent where id = $1")
+            .bind(numbers.sent)
+            .execute(&self.gate)
+            .await?;
+        Ok(())
     }
 
     /// What `typed` by `asked_by` comes to. Each wrong one counts, also when two arrive at once.

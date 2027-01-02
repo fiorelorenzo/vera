@@ -5,6 +5,7 @@ use crate::{
     kit,
     world::{World, secret, signed_in},
 };
+use futures_util::future::join_all;
 use serde_json::{Value, json};
 use sqlx::ConnectOptions;
 use std::time::Duration;
@@ -294,6 +295,48 @@ async fn six_numbers_are_not_guessed_and_open_only_the_app_that_asked() {
     world.end().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn one_mailbox_is_sent_ten_sets_of_numbers_a_day_whichever_server_is_asked() {
+    let behind = [("VERA_BEHIND_PROXY", "true")];
+    let world = World::with(&behind).await;
+    let beside = world.another_server(&behind);
+    // From a place of its own each time: only the mailbox is the same.
+    let ask = async |server: &str, n: usize| {
+        let from = format!("198.51.100.{n}");
+        let body = json!({
+            "email": "paolo@example.com", "challenge": crate::world::challenge("x"), "language": "en",
+        });
+        let headers = [("x-forwarded-for", from.as_str())];
+        let path = "/api/entry/numbers";
+        world
+            .request_at(server, "POST", path, &headers, Some(body))
+            .await
+            .0
+    };
+    let servers = [&*world.server.address, &*beside.address];
+    let statuses = join_all((0..24).map(|n| ask(servers[n % 2], n))).await;
+    let sent = statuses.iter().filter(|status| **status == 202).count();
+    assert_eq!(sent, 10, "{statuses:?}");
+    assert!(
+        statuses.iter().all(|status| [202, 429].contains(status)),
+        "{statuses:?}"
+    );
+    // One started since knows it: a restart gives nothing back.
+    let since = world.another_server(&behind);
+    assert_eq!(ask(&since.address, 99).await, 429);
+    // However the address is written.
+    let body = json!({
+        "email": "PAOLO@Example.com", "challenge": crate::world::challenge("x"), "language": "en",
+    });
+    let headers = [("x-forwarded-for", "203.0.113.9")];
+    let (status, ..) = world
+        .request("POST", "/api/entry/numbers", &headers, Some(body))
+        .await;
+    assert_eq!(status, 429);
+    drop((beside, since));
+    world.end().await;
+}
+
 #[tokio::test]
 async fn numbers_are_sent_so_often_and_no_more_to_any_address_or_from_anywhere() {
     // Behind a proxy, which writes who is asking.
@@ -323,13 +366,6 @@ async fn numbers_are_sent_so_often_and_no_more_to_any_address_or_from_anywhere()
         .await;
     sent.numbers();
 
-    // One mailbox, from many places.
-    let mut statuses = Vec::new();
-    for n in 0..6 {
-        statuses.push(ask("paolo@example.com", &format!("198.51.100.{n}")).await.0);
-    }
-    assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
-    assert_eq!(statuses[..4], [202; 4], "{statuses:?}");
     // One place, many mailboxes.
     let mut statuses = Vec::new();
     for n in 0..14 {

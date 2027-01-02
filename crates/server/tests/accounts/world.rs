@@ -113,6 +113,16 @@ impl World {
         }
     }
 
+    /// Another process of the same server, beside the first or started since: the same database, nothing in memory.
+    pub fn another_server(&self, environment: &[(&str, &str)]) -> Server {
+        let mut command = program(&self.t);
+        configure(&mut command, &self.origin, &self.mail, &self.provider);
+        command
+            .envs(environment.iter().copied())
+            .args(["serve", "--listen", "127.0.0.1:0"]);
+        Server::try_spawn(command).expect("the server did not start")
+    }
+
     pub async fn end(self) {
         drop(self.server);
         self.t.end().await;
@@ -307,7 +317,20 @@ impl World {
         headers: &[(&str, &str)],
         body: Option<Value>,
     ) -> (u16, reqwest::header::HeaderMap, String) {
-        let url = format!("http://{}{path}", self.server.address);
+        self.request_at(&self.server.address, method, path, headers, body)
+            .await
+    }
+
+    /// The same, asked to the process that listens at `server`.
+    pub async fn request_at(
+        &self,
+        server: &str,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Option<Value>,
+    ) -> (u16, reqwest::header::HeaderMap, String) {
+        let url = format!("http://{server}{path}");
         let mut request = self.http.request(method.parse().unwrap(), url);
         for (name, value) in headers {
             request = request.header(*name, *value);

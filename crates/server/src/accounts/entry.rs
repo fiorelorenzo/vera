@@ -3,9 +3,9 @@
 //! there is behind one is said only to whoever typed them.
 
 use super::{
-    Client, Fail, GONE, Happened, MAIL_FAILED, NAME_NEEDED, NO_MAIL, NOT_AN_ADDRESS, NOT_INVITED,
-    NUMBERS_OVER, OTHER_ADDRESS, OUTSIDE_UNVERIFIED, Trusted, UNKNOWN, WRONG_NUMBERS, entering,
-    is_challenge, is_token, may, outside::Vouched, tell,
+    Client, Fail, GONE, Happened, LATER, MAIL_FAILED, NAME_NEEDED, NO_MAIL, NOT_AN_ADDRESS,
+    NOT_INVITED, NUMBERS_OVER, OTHER_ADDRESS, OUTSIDE_UNVERIFIED, Trusted, UNKNOWN, WRONG_NUMBERS,
+    entering, is_challenge, is_token, may, outside::Vouched, tell,
 };
 use crate::{App, limit::Doing, mail, words::Language};
 use axum::{
@@ -47,14 +47,15 @@ pub async fn ask_numbers(
         return Err(GONE);
     }
     let mail = app.mail.as_ref().ok_or(NO_MAIL)?;
-    may(&app, Doing::NumbersTo(email.to_lowercase()))?;
     let language = Language::from_code(&body.language).unwrap_or(Language::English);
-    let code = app
+    let numbers = app
         .db
         .new_numbers(&asked_by(&body.challenge), email, None)
-        .await?;
-    if let Err(error) = mail.numbers(email, language, &code).await {
+        .await?
+        .ok_or(LATER)?;
+    if let Err(error) = mail.numbers(email, language, &numbers.code).await {
         tracing::warn!("the numbers of a sign-in were not sent: {error:#}");
+        app.db.not_sent(numbers).await?;
         return Err(MAIL_FAILED);
     }
     Ok(StatusCode::ACCEPTED)

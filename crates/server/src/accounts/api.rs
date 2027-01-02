@@ -1,9 +1,9 @@
 //! What the app asks, with the token of its session in `Authorization` as on `/live`.
 
 use super::{
-    Client, Fail, ForDevice, GONE, HELD, Happened, MAIL_FAILED, NAME_NEEDED, NO_MAIL, NOT_ALLOWED,
-    NOT_AN_ADDRESS, NUMBERS_OVER, Returning, SIGNED_OUT, UNKNOWN, WRONG_NUMBERS, entering, may,
-    passkey::Made, tell,
+    Client, Fail, ForDevice, GONE, HELD, Happened, LATER, MAIL_FAILED, NAME_NEEDED, NO_MAIL,
+    NOT_ALLOWED, NOT_AN_ADDRESS, NUMBERS_OVER, Returning, SIGNED_OUT, UNKNOWN, WRONG_NUMBERS,
+    entering, may, passkey::Made, tell,
 };
 use crate::{App, limit::Doing, mail, words::Language};
 use anyhow::Context;
@@ -262,14 +262,15 @@ pub async fn ask_codes(State(app): State<App>, Trusted(me): Trusted) -> Result<S
     if info.email.is_empty() {
         return Err(NO_MAIL);
     }
-    may(&app, Doing::NumbersTo(info.email.to_lowercase()))?;
-    let code = app
+    let numbers = app
         .db
         .new_numbers(&codes_asked_by(me.id), &info.email, Some(me.id))
-        .await?;
+        .await?
+        .ok_or(LATER)?;
     let language = Language::from_code(&info.language).unwrap_or(Language::English);
-    if let Err(error) = mail.numbers(&info.email, language, &code).await {
+    if let Err(error) = mail.numbers(&info.email, language, &numbers.code).await {
         tracing::warn!("the numbers for new codes were not sent: {error:#}");
+        app.db.not_sent(numbers).await?;
         return Err(MAIL_FAILED);
     }
     Ok(StatusCode::ACCEPTED)

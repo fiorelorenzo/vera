@@ -20,6 +20,16 @@ create table numbers (
 create index numbers_expired on numbers (expires_at);
 create index numbers_session on numbers (session_id);
 
+-- Every set of numbers mailed in the last day: what one mailbox is sent is counted here, by every server process and
+-- after a restart.
+create table numbers_sent (
+	id uuid primary key,
+	-- Who is counted, by a hash.
+	counted bytea not null check (octet_length(counted) = 32),
+	sent_at timestamptz not null default now()
+);
+create index numbers_sent_counted on numbers_sent (counted, sent_at);
+
 -- A device that signed itself out, so that coming back it is not a new one: it comes back as it left, held or not.
 create table known_device (
 	token bytea primary key,
@@ -31,9 +41,11 @@ create index known_device_account on known_device (account_id);
 
 alter table numbers enable row level security;
 alter table known_device enable row level security;
+alter table numbers_sent enable row level security;
 create policy gate_all on numbers to vera_gate using (true) with check (true);
+create policy gate_all on numbers_sent to vera_gate using (true) with check (true);
 create policy gate_all on known_device to vera_gate using (true) with check (true);
-grant select, insert, update, delete on numbers, known_device to vera_gate;
+grant select, insert, update, delete on numbers, numbers_sent, known_device to vera_gate;
 
 -- A device that is held gets no token for a computer: what it asks for is held with it.
 create or replace function hold_session(asked uuid) returns boolean language plpgsql security definer
