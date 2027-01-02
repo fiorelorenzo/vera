@@ -227,8 +227,96 @@ describe("connecting", () => {
 		await page.done();
 	}, 60_000);
 
-	test("shows the other kinds of account only to who cannot get in, and starts the one they say", async () => {
+	test("shows a code large with one button, which copies it and opens the browser", async () => {
+		const page = await onModels();
+		await holding(page, "Copilot");
+		const id = await begun(page);
+		const show = { url: "https://example.com/device", instructions: null, code: "VERA-0042", returns_to: null };
+		await page.evaluate((s) => window.core.signIns([s]), signing({ id, provider: "github-copilot", show }));
+		await has(page, "VERA-0042");
+		await settle(page);
+		// The code is read first: nothing covers it, and nothing says to go on where nothing was opened.
+		expect(await calls(page, "open_link")).toEqual([]);
+		expect(await text(page)).not.toMatch(/Continua nel browser|Apri di nuovo/);
+		await press(page, "Copia il codice e apri il browser");
+		await has(page, "Continua nel browser");
+		expect(await calls(page, "open_link")).toEqual([{ address: show.url }]);
+		await page.done();
+	}, 60_000);
+
+	test("says what to bring back before it covers the app with the page for a key", async () => {
+		const page = await onModels();
+		await holding(page, "Chiave API");
+		await holding(page, "DeepSeek");
+		const id = await begun(page);
+		const show = { url: "https://example.com/keys", instructions: null, code: null, returns_to: null };
+		const key = signing({ ...SIGN_INS.key.sign_in, id, show });
+		await page.evaluate((s) => window.core.signIns([s]), key);
+		await has(page, "Copia la chiave dalla pagina nel browser");
+		await settle(page);
+		expect(await calls(page, "open_link")).toEqual([]);
+		expect(await page.$("[data-status] input")).toBeNull();
+		await press(page, "Apri il browser");
+		await page.waitForSelector("[data-status] input[type=password]");
+		expect(await calls(page, "open_link")).toEqual([{ address: show.url }]);
+		await page.done();
+	}, 60_000);
+
+	test("keeps the place to paste when the way back stops being heard", async () => {
+		const page = await onModels();
+		await holding(page, "ChatGPT");
+		const id = await begun(page);
+		const heard = signing({ ...HEARD, id, way: "openai-codex", provider: "openai-codex" }, { listening: true });
+		await page.evaluate((s) => window.core.signIns([s]), heard);
+		await has(page, "Continua nel browser");
+		// The browser came back and the server was not reached.
+		await page.evaluate((s) => window.core.signIns([s]), { ...heard, listening: false });
+		await page.waitForSelector("[data-status] input");
+		await has(page, "copia il suo indirizzo");
+		expect(await page.$("dialog[open]")).toBeNull();
+		await page.done();
+	}, 60_000);
+
+	test("opens by itself only a page that comes encrypted", async () => {
+		const page = await onModels();
+		await holding(page, "Copilot");
+		const id = await begun(page);
+		const show = { url: "http://127.0.0.1:8080/authorize", instructions: null, code: null, returns_to: null };
+		await page.evaluate((s) => window.core.signIns([s]), signing({ id, provider: "github-copilot", show }));
+		await page.waitForFunction(() => document.body.innerText.includes("Apri il browser"));
+		await settle(page);
+		expect(await calls(page, "open_link")).toEqual([]);
+		await press(page, "Apri il browser");
+		expect(await calls(page, "open_link")).toEqual([{ address: show.url }]);
+		await page.done();
+	}, 60_000);
+
+	test("names the account to sign in with again, and where to leave the other one", async () => {
+		const page = await onModels({ state: models({ signIns: [SIGN_INS["other-account"]] }) });
+		await has(page, "Esci da Claude nel browser e riprova con luca@example.com.");
+		await page.done();
+	}, 60_000);
+
+	test("says connected only once the list holds the account", async () => {
+		const page = await onModels();
+		await page.evaluate((s) => window.core.signIns([s]), signing({ status: "connected", account: "a9" }));
+		await page.waitForSelector("[data-status=connected]");
+		await settle(page);
+		expect(await text(page)).not.toContain("Collegato.");
+		await page.evaluate(() => {
+			const state = window.core.state as unknown as { accounts: { id: string }[] };
+			state.accounts = [...state.accounts, { ...(state.accounts[0] as object), id: "a9" }];
+			window.dispatchEvent(new Event("focus"));
+		});
+		await has(page, "Collegato.");
+		await page.done();
+	}, 60_000);
+
+	test("shows the other kinds of account before a page that takes only one kind, and folds them after", async () => {
 		const page = await onModels({ state: models({ signIns: [SIGN_INS.kiro] }) });
+		await has(page, "Entro con GitHub");
+		expect(await text(page)).not.toContain("Non riesci?");
+		await press(page, "Copia il codice e apri il browser");
 		await has(page, "Non riesci?");
 		expect(await text(page)).not.toContain("GitHub");
 		await press(page, "Non riesci?");

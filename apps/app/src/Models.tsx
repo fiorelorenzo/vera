@@ -356,6 +356,11 @@ export function Models({
 		if (way) choose(way, account.id);
 		else void start({ way: account.way, replaces: account.id });
 	};
+	/** What the person does in a sign-in under way. */
+	const doing = ({ sign_in: signIn }: SigningIn) => {
+		const provider = providers?.find((p) => p.provider === signIn.provider);
+		return provider && [...provider.ways, ...provider.others].find((w) => w.id === signIn.way)?.way;
+	};
 	/** The other kinds of account of a provider that has several, without the one being tried. */
 	const otherKinds = ({ sign_in: signIn }: SigningIn) => {
 		const provider = providers?.find((p) => p.provider === signIn.provider);
@@ -431,6 +436,10 @@ export function Models({
 								signing.sign_in.provider,
 								providers?.find((p) => p.provider === signing.sign_in.provider)?.name ?? signing.sign_in.provider,
 							)}
+							way={doing(signing)}
+							previous={accounts?.find((a) => a.id === signing.sign_in.replaces)?.who ?? undefined}
+							// With no list to hold it, there is nothing to wait for.
+							listed={!accounts || !!failed || accounts.some((a) => a.id === signing.sign_in.account)}
 							others={otherKinds(signing)}
 							started={signing.sign_in.id === started}
 							onInstead={instead(signing)}

@@ -14,7 +14,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::{self, Instant, sleep, sleep_until};
 use uuid::Uuid;
-use vera_protocol::{ModelSignIn, SignInStatus, SignInTyped};
+use vera_protocol::{ModelSignIn, SignInPage, SignInStatus, SignInTyped};
 
 use crate::account::Api;
 use crate::gate::{Gate, Session, lock};
@@ -35,14 +35,20 @@ const GRACE: Duration = Duration::from_secs(10);
 /// from the one before, which may still be there to tell a late browser what happened.
 pub(crate) type Listening = Mutex<HashMap<u16, JoinHandle<()>>>;
 
-/// Listens for the browser coming back to `address`, and answers it until the sign-in is long over. False for an
-/// address that is not on this device, or whose port another program holds, and on a phone, which puts the app to
-/// sleep while its browser is in front: the sign-in then goes another way, or the person pastes the address.
-pub(crate) async fn listen(gate: &Arc<Gate>, session: &Session, id: Uuid, address: &str) -> bool {
+/// Listens for the browser coming back from `page` to `back`, and answers it until the sign-in is long over. False
+/// for an address that is not on this device, or whose port another program holds, and on a phone, which puts the app
+/// to sleep while its browser is in front: the sign-in then goes another way, or the person pastes the address.
+pub(crate) async fn listen(
+    gate: &Arc<Gate>,
+    session: &Session,
+    id: Uuid,
+    page: &SignInPage,
+    back: &str,
+) -> bool {
     if cfg!(any(target_os = "ios", target_os = "android")) {
         return false;
     }
-    let Some(address) = Url::parse(address).ok().filter(|address| {
+    let Some(address) = Url::parse(back).ok().filter(|address| {
         address.scheme() == "http" && matches!(address.host_str(), Some("localhost" | "127.0.0.1"))
     }) else {
         return false;
@@ -61,6 +67,7 @@ pub(crate) async fn listen(gate: &Arc<Gate>, session: &Session, id: Uuid, addres
     };
     let returns = Return {
         address,
+        state: Url::parse(&page.url).ok().and_then(|page| state_of(&page)),
         listeners,
         api,
         token: session.token.clone(),
@@ -86,6 +93,9 @@ async fn bind(port: u16) -> Option<Vec<TcpListener>> {
 
 struct Return {
     address: Url,
+    /// What the page was sent with, and a return of this sign-in comes back with. A provider that keeps none is bound
+    /// to its sign-in by the code alone.
+    state: Option<String>,
     listeners: Vec<TcpListener>,
     api: Api,
     token: String,
@@ -166,11 +176,11 @@ impl Outcome {
             Self::OtherAccount => (
                 (
                     "Hai usato un altro account",
-                    "Torna in Vera e riprova con quello di prima.",
+                    "Esci dal sito del fornitore, poi riprova da Vera con quello di prima.",
                 ),
                 (
                     "You used a different account",
-                    "Go back to Vera and try again with the one from before.",
+                    "Sign out on the provider's site, then try again from Vera with the one from before.",
                 ),
             ),
             Self::Failed => (
@@ -341,7 +351,12 @@ impl Return {
             write(&mut stream, "404 Not Found", "text/plain", b"").await?;
             return Ok(None);
         };
-        let outcome = self.hand(arrived).await;
+        // Any page on the web can call this address: what is not of this sign-in ends nothing, and is not passed on.
+        let outcome = if of_sign_in(&arrived, self.state.as_deref()) {
+            self.hand(arrived).await
+        } else {
+            Outcome::Stranger
+        };
         let italian =
             vera_domain::person::language(header(&request, "accept-language")) == Some("it");
         let page = page(outcome, italian);
@@ -432,6 +447,16 @@ fn header<'a>(request: &'a [u8], name: &str) -> Option<&'a str> {
     })
 }
 
+fn state_of(address: &Url) -> Option<String> {
+    address
+        .query_pairs()
+        .find_map(|(name, value)| (name == "state").then(|| value.into_owned()))
+}
+
+fn of_sign_in(arrived: &Url, state: Option<&str>) -> bool {
+    state.is_none_or(|state| state_of(arrived).as_deref() == Some(state))
+}
+
 /// The address the browser was sent to, when the request is a return to `address`.
 fn returned(address: &Url, request: &[u8]) -> Option<Url> {
     let arrived = address.join(target(request)?).ok()?;
@@ -466,6 +491,27 @@ mod tests {
         ] {
             assert_eq!(of(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn a_return_with_another_state_than_the_pages_is_not_of_the_sign_in() {
+        let url = |text: &str| Url::parse(text).unwrap_or_else(|e| panic!("{e}"));
+        let state = state_of(&url(
+            "https://example.com/authorize?client_id=vera&state=s1",
+        ));
+        let of = |query: &str| {
+            let arrived = url(&format!("http://localhost:1455/callback?{query}"));
+            of_sign_in(&arrived, state.as_deref())
+        };
+        assert!(of("code=a&state=s1"));
+        for other in ["code=a", "code=a&state=s2", "error=access_denied"] {
+            assert!(!of(other), "{other}");
+        }
+        // A provider that sends none is asked for none.
+        assert!(of_sign_in(
+            &url("http://localhost:54549/callback?code=a"),
+            None
+        ));
     }
 
     #[test]

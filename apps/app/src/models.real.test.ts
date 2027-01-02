@@ -40,6 +40,8 @@ const WORDS = {
 		other: "Altro fornitore",
 		apiKey: "Chiave API",
 		inBrowser: "Continua nel browser",
+		open: "Apri il browser",
+		copyAndOpen: "Copia il codice e apri il browser",
 		go: "Continua",
 		setting: "Sicurezza e accesso",
 		done: "Fatto. Torna in Vera.",
@@ -64,6 +66,8 @@ const WORDS = {
 		other: "Another provider",
 		apiKey: "API key",
 		inBrowser: "Go on in your browser",
+		open: "Open the browser",
+		copyAndOpen: "Copy the code and open the browser",
 		go: "Continue",
 		setting: "Security and login",
 		done: "Done. Go back to Vera.",
@@ -307,12 +311,14 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await press(page, say.go, "dialog button");
 		await page.waitForSelector("output");
 		await w.accessible("code");
+		await w.holding(say.copyAndOpen);
 		await w.approve("sara");
 		await w.connected("connected-code");
 		holder.close();
 
 		// A return to another program: only pasting works.
 		await w.provider("GitLab Duo Agent");
+		await w.holding(say.open);
 		await w.typed(await w.signedIn("sara"));
 		await w.connected("connected-gitlab");
 
@@ -355,6 +361,8 @@ test.runIf(BRIDGE).each(VIEWS)(
 		// A key.
 		await w.holding(say.apiKey);
 		await w.holding("DeepSeek");
+		await w.accessible("key-first");
+		await w.holding(say.open);
 		await page.waitForSelector("input[type=password]");
 		await w.accessible("key");
 		await w.typed("key-sara");
@@ -362,6 +370,7 @@ test.runIf(BRIDGE).each(VIEWS)(
 
 		// Refused.
 		await w.provider("DeepSeek");
+		await w.holding(say.open);
 		await w.typed("key-bad");
 		await w.status("failed");
 		await has(page, say.refused);
@@ -371,6 +380,7 @@ test.runIf(BRIDGE).each(VIEWS)(
 		// A code on the provider's page, with nothing asked before it.
 		await w.holding("Copilot");
 		await page.waitForSelector("output");
+		await w.holding(say.copyAndOpen);
 		await w.approve("sara");
 		await w.connected("connected-copilot");
 
@@ -400,7 +410,8 @@ test.runIf(BRIDGE).each(VIEWS)(
 		const url = await w.opened();
 		await has(page, say.inBrowser);
 		await w.restart();
-		await has(page, say.inBrowser);
+		// Loaded again, the card has opened nothing: it offers to.
+		await has(page, say.open);
 		await w.accessible("after-restart");
 		await w.comesBack((await standIn({ browse: { url, account: "sara" } })).back);
 		await w.connected("connected-after-restart");

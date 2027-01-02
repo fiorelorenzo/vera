@@ -175,7 +175,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2027-01-02 | The whole experience | Fluid and intuitive. Waiting is always shown by motion, in one way everywhere |
 | 2027-01-02 | A new agent | It comes ready, with a name and a look: the first is Vera, and one press makes it |
 | 2027-01-02 | The repository | It presents itself well, and its documents follow every product choice |
-| 2027-01-02 | Connecting a model account | Vera chooses how to sign in to each provider and shows no choice. The browser opens at the press on the provider, and the page it ends on is ours |
+| 2027-01-02 | Connecting a model account | Vera chooses how to sign in to each provider and shows no choice. The browser opens at the press on the provider, unless there is something to read first, and the page it ends on is ours |
 | 2027-01-02 | A program that gets in | Today says at once that a program signed in as the person, with one act to send it away and one to say it is theirs |
 
 ## Mini apps
@@ -231,13 +231,15 @@ No question about the account opens by itself: an invitation and the offer of th
 
 ## Connecting a model account
 
-**One press.** The person presses the provider. There is one way to sign in to each, chosen by Vera ([the choices and why](../services/accounts/README.md)); a subscription and a key of the same company are two different things and both are offered. The browser opens by itself, and the app keeps one line that says to go on there, moving, with a small "Open the browser again" under it and a cross to give up. A warning, or something to switch on at the provider first, is said before, with one yes.
+**One press.** The person presses the provider. There is one way to sign in to each, chosen by Vera ([the choices and why](../services/accounts/README.md)); a subscription and a key of the same company are two different things and both are offered. Where there is nothing to read first, the browser opens by itself, and the app keeps one line that says to go on there, moving, with a small "Open the browser again" under it and a cross to give up. A warning, or something to switch on at the provider first, is said before, with one yes.
 
-**Nobody is shut out.** Where a provider's accounts are of several kinds that its page cannot tell apart (Kiro, Devin with Windsurf), the sign-in has a small "Can't get in?" that says the others in the person's words. A region is asked by name, never by number, the one of where the device is first.
+**What has to be read is never covered.** With a code, the code is large with one button that copies it and opens the browser. Where something is brought back (a key, the address of the page), Vera says what before the browser opens, on one button. Only an encrypted page opens by itself, and nothing says "again" of a browser that was never opened.
+
+**Nobody is shut out.** Where a provider's accounts are of several kinds that its page cannot tell apart, the others are said in the person's words: Devin's Windsurf seats under a small "Can't get in?", and Kiro's before the browser opens, since Kiro's page takes only the kind it was opened for. A region is asked by name, never by number, the one of where the device is first.
 
 **Where a way cannot work,** the app takes the next one by itself: ChatGPT normally comes back to the computer in front of the person, and where Vera cannot hear it there (a phone, or another program holding the place) it gives a code to type, after saying that ChatGPT must have that switched on.
 
-**The way back.** The browser ends on a page of Vera's, in its look, in the person's language, light or dark: done, refused, too late, another account than the one signing in again, or not reached, each with what to do. It tries to close itself, and the app comes in front with the account there. Signing in again with another mail never takes the place of the account that was there.
+**The way back.** The browser ends on a page of Vera's, in its look, in the person's language, light or dark: done, refused, too late, another account than the one signing in again, or not reached, each with what to do. It tries to close itself, and the app comes in front with the account there, said connected once the list holds it. Signing in again with another mail never takes the place of the account that was there: Vera names the one to use and says to sign out on the provider's site. A return that is not of the sign-in under way is not passed on.
 
 An account connected in a way no longer offered goes on working.
 

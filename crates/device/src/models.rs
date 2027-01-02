@@ -344,11 +344,11 @@ async fn follow(gate: Arc<Gate>, session: Session, first: ModelSignIn) {
             let back = sign_in
                 .show
                 .as_ref()
-                .and_then(|show| show.returns_to.as_deref());
+                .and_then(|page| Some((page, page.returns_to.as_deref()?)));
             let listening = match back {
-                Some(back) if !tried && status == SignInStatus::Working => {
+                Some((page, back)) if !tried && status == SignInStatus::Working => {
                     tried = true;
-                    heard = returned::listen(&gate, &session, id, back).await;
+                    heard = returned::listen(&gate, &session, id, page, back).await;
                     Some(heard)
                 }
                 _ => None,
