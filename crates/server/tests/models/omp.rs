@@ -691,10 +691,27 @@ async fn a_job_stopped_at_a_limit_goes_on_by_itself_when_the_plan_restarts() {
     world.server = world.service.server_at(&world.t, &[], &address);
     world.set(limit(false)).await;
     hours_pass(&world).await;
+    let calls = async || {
+        let told = world.stand_in(serde_json::json!({})).await;
+        let calls = told["calls"].as_array().unwrap().iter();
+        calls
+            .map(|call| call["body"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let before = calls().await.len();
     computer.wake();
-    let again = |events: &[What]| turns(events) == 2 && limits(events) == 2;
+    let again = |events: &[What]| turns(events) >= 2 && limits(events) == 2;
     until(&world, &sara, conversation, again).await;
     assert!(waits(&world, &sara, conversation).await);
+    // The words that waited go with the work: one request has both. Given after it they cost a second request, and a
+    // second turn when the first was over by then.
+    time::sleep(Duration::from_secs(3)).await;
+    let since = calls().await.split_off(before);
+    assert_eq!(since.len(), 1, "{since:#?}");
+    assert!(since[0].contains("Add the date"), "{since:?}");
+    assert!(since[0].contains("go on with the work"), "{since:?}");
+    let events = until(&world, &sara, conversation, |_| true).await;
+    assert_eq!(turns(&events), 2, "{events:#?}");
 
     // At the next hour the plan answers.
     world.set(serde_json::json!({ "failing": {} })).await;
@@ -711,9 +728,7 @@ async fn a_job_stopped_at_a_limit_goes_on_by_itself_when_the_plan_restarts() {
     let steps = events.iter().filter(|e| matches!(e, What::Step { .. }));
     assert_eq!(steps.count(), 1, "the file was read again: {events:#?}");
     assert!(!waits(&world, &sara, conversation).await);
-    let calls = world.stand_in(serde_json::json!({})).await;
-    let last = calls["calls"].as_array().unwrap().last().unwrap()["body"].clone();
-    let last = last.as_str().unwrap();
+    let last = calls().await.pop().unwrap();
     assert!(last.contains("Add the date"), "{last}");
     assert!(last.contains("go on with the work"), "{last}");
 

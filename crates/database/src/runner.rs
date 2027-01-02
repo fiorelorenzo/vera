@@ -252,7 +252,7 @@ impl Database {
         )
         .bind(runner.computer.0)
         // What was left goes on before the words that waited for it are read.
-        .bind(json(&Order::Resume)?)
+        .bind(json(&Order::Resume { words: Vec::new() })?)
         .fetch_all(&mut *tx)
         .await?;
         let mut orders = Vec::new();
@@ -279,6 +279,21 @@ impl Database {
             }
         }
         tx.commit().await?;
+        // A job that goes on is told which words come with it. They leave in this same answer, after it.
+        for at in 0..orders.len() {
+            let (first, rest) = orders.split_at_mut(at + 1);
+            let (conversation, .., order) = &mut first[at];
+            if let Order::Resume { words } = order {
+                words.extend(
+                    rest.iter()
+                        .filter(|(of, .., what)| {
+                            of == conversation
+                                && matches!(what, Order::Say { .. } | Order::Queue { .. })
+                        })
+                        .map(|(_, _, id, ..)| *id),
+                );
+            }
+        }
         Ok(orders)
     }
 

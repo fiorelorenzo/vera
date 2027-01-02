@@ -294,7 +294,9 @@ async fn a_piece_is_read_once_for_all_who_watch() {
     let mut all = devices(&t, &server, luca, 3).await;
     all.extend(devices(&t, &server, sara, 2).await);
     let chat = all[0].start(north, Reach::Space).await;
-    for device in &mut all[1..] {
+    // The one that started it too: told of it only once the answer has begun, it would learn where it stands and be
+    // sent nothing by itself.
+    for device in &mut all {
         device
             .until(|m| matches!(m, ToDevice::Changed { .. }).then_some(()))
             .await;

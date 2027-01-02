@@ -260,7 +260,11 @@ pub enum Order {
         running: String,
     },
     /// The work that stopped because no model could answer goes on: one can now.
-    Resume,
+    Resume {
+        /// The orders of the words that waited for it and follow this one: the work goes on with them, in one turn.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        words: Vec<ActionId>,
+    },
 }
 
 /// One thing that happened in a conversation, in order.

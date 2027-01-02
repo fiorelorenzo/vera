@@ -228,10 +228,40 @@ async fn a_person_removed_loses_the_conversations_at_once() {
     // Entering again is told the same way: by closing, and a `Welcome` with what is so now.
     t.db.join(north, sara, Role::Member).await.unwrap();
     back.closed().await;
-    // The other process hears of it a moment apart, and would close a connection made in between once more.
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // The other process may hear of it a moment later: a connection made in between is welcomed with it already.
     let back = Device::connect(&one, &sara_token).await;
     assert_eq!(back.listed(), [shared]);
+    t.end().await;
+}
+
+/// What the database says can arrive after a device connected: of an account made a moment ago, or, to another
+/// process, of a team just joined. Only a change of what the person is in a space ends the connection.
+#[tokio::test]
+async fn a_late_word_of_a_membership_that_did_not_change_closes_nothing() {
+    let t = Fresh::new().await;
+    let (luca, _) = person(&t, "Luca").await;
+    let (sara, token) = person(&t, "Sara").await;
+    let north = t.db.make_team(luca, "Studio Nord").await.unwrap();
+    let server = Server::start(&t);
+    let mut device = Device::connect(&server, &token).await;
+    let own = device.spaces[0].id;
+    let chat = device.start(own, Reach::Private).await;
+    // The word as the database says it, arriving late.
+    let mut db = t.place.connect().await.unwrap();
+    sqlx::query("select pg_notify('vera', 'membership ' || $1)")
+        .bind(sara.0.to_string())
+        .execute(&mut db)
+        .await
+        .unwrap();
+    // What is said after it arrives after it.
+    t.db.say(sara, chat, MessageId::new(), "Ancora qui")
+        .await
+        .unwrap();
+    let mut held = Held::default();
+    held.follow(&mut device, chat, |c| c.last() == 1).await;
+    // A real change still ends it.
+    t.db.join(north, sara, Role::Member).await.unwrap();
+    assert_eq!(device.closed_with().await, Some(1012));
     t.end().await;
 }
 

@@ -331,9 +331,21 @@ impl Session {
         self.words(text, Some("followUp")).await
     }
 
+    /// Says something, queued or not, with something of the runner's own that the agent reads before it. The two are
+    /// given as one: what is told starts no turn by itself, and the turn the words start takes both.
+    pub async fn say_after(&self, told: &str, text: &str, queued: bool) -> Result<(), Error> {
+        let delivery = queued.then_some("followUp");
+        self.give(json!({ "text": text, "deliverAs": delivery, "told": told }))
+            .await
+    }
+
     async fn words(&self, text: &str, delivery: Option<&str>) -> Result<(), Error> {
+        self.give(json!({ "text": text, "deliverAs": delivery }))
+            .await
+    }
+
+    async fn give(&self, words: Value) -> Result<(), Error> {
         self.shared.stopped.store(false, Ordering::Relaxed);
-        let words = json!({ "text": text, "deliverAs": delivery });
         self.rpc.run(format!("/vera-say {words}")).await
     }
 

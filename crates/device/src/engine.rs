@@ -677,11 +677,7 @@ impl Engine {
                 self.out = Some(out);
                 self.unfinished = self.answers.keys().map(|(of, _)| *of).collect();
                 self.welcoming = Some(Welcoming::default());
-                // Online only once the list is taken in: whoever reads it then, as `vera-line` does before it acts,
-                // must not be shown the one of before, however slow the disk.
-                let taken = self.welcome(spaces, conversations, more);
-                self.connection.send_replace(Connection::Online);
-                taken
+                self.welcomed(spaces, conversations, more)
             }
             FromLink::Said(said) => match said {
                 ToDevice::Welcome {
@@ -689,7 +685,7 @@ impl Engine {
                     conversations,
                     more,
                     ..
-                } => self.welcome(spaces, conversations, more),
+                } => self.welcomed(spaces, conversations, more),
                 ToDevice::Events {
                     conversation,
                     events,
@@ -791,6 +787,22 @@ impl Engine {
         if let Some(welcoming) = &mut self.welcoming {
             welcoming.seen.insert(conversation);
         }
+    }
+
+    /// Takes in a part of the `Welcome`, and after the last one says that the device is online. Whoever reads that, as
+    /// `vera-line` does before it acts, already has the whole list: it is published first, not with the next frame.
+    fn welcomed(
+        &mut self,
+        spaces: Vec<Space>,
+        conversations: Vec<Summary>,
+        more: bool,
+    ) -> Result<(), Error> {
+        let taken = self.welcome(spaces, conversations, more);
+        if !more {
+            self.draw();
+            self.connection.send_replace(Connection::Online);
+        }
+        taken
     }
 
     /// One part of everything the person may see. What was in none is forgotten after the last.

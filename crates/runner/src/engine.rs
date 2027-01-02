@@ -281,11 +281,22 @@ enum How {
 }
 
 impl How {
-    async fn send(self, session: &Session, text: &str) -> Result<(), vera_omp::Error> {
-        match self {
-            Self::Say => session.say(text).await,
-            Self::Steer => session.steer(text).await,
-            Self::Queue => session.queue(text).await,
+    /// `told` goes with words that are said or queued, never with words that steer.
+    async fn send(
+        self,
+        session: &Session,
+        told: Option<&str>,
+        text: &str,
+    ) -> Result<(), vera_omp::Error> {
+        match (self, told) {
+            (Self::Steer, _) => session.steer(text).await,
+            (how, Some(told)) => {
+                session
+                    .say_after(told, text, matches!(how, Self::Queue))
+                    .await
+            }
+            (Self::Say, None) => session.say(text).await,
+            (Self::Queue, None) => session.queue(text).await,
         }
     }
 }
@@ -453,12 +464,13 @@ impl Engine {
         job: &Job,
         text: &str,
     ) -> Result<(), Error> {
-        self.words(person, conversation, job, text, None, How::Say)
+        self.words(person, conversation, job, text, None, None, How::Say)
             .await
     }
 
     /// Says something that carries an id, or queues it: the same id again changes nothing, whatever happened to the
-    /// runner in between.
+    /// runner in between. `told` is something of the runner's own that the agent reads before it, in the same turn.
+    #[expect(clippy::too_many_arguments, reason = "one message and where it goes")]
     pub async fn deliver(
         &self,
         person: AccountId,
@@ -467,9 +479,10 @@ impl Engine {
         id: Uuid,
         text: &str,
         queued: bool,
+        told: Option<&str>,
     ) -> Result<(), Error> {
         let how = if queued { How::Queue } else { How::Say };
-        self.words(person, conversation, job, text, Some(id), how)
+        self.words(person, conversation, job, text, Some(id), told, how)
             .await
     }
 
@@ -481,7 +494,7 @@ impl Engine {
         job: &Job,
         text: &str,
     ) -> Result<(), Error> {
-        self.words(person, conversation, job, text, None, How::Steer)
+        self.words(person, conversation, job, text, None, None, How::Steer)
             .await
     }
 
@@ -493,10 +506,11 @@ impl Engine {
         job: &Job,
         text: &str,
     ) -> Result<(), Error> {
-        self.words(person, conversation, job, text, None, How::Queue)
+        self.words(person, conversation, job, text, None, None, How::Queue)
             .await
     }
 
+    #[expect(clippy::too_many_arguments, reason = "one message and where it goes")]
     async fn words(
         &self,
         person: AccountId,
@@ -504,6 +518,7 @@ impl Engine {
         job: &Job,
         text: &str,
         words: Option<Uuid>,
+        told: Option<&str>,
         how: How,
     ) -> Result<(), Error> {
         let conversation = self.conversation(person, id, job)?;
@@ -518,7 +533,7 @@ impl Engine {
             j.said(text, &saved, words);
         })?;
         let sent = match self.open(&conversation, &mut live, job).await {
-            Ok((session, _)) => how.send(&session, text).await.map_err(Error::from),
+            Ok((session, _)) => how.send(&session, told, text).await.map_err(Error::from),
             Err(error) => Err(error),
         };
         match sent {

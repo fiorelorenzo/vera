@@ -1315,6 +1315,21 @@ async fn a_token_of_another_account_does_not_touch_the_copy() {
     assert_eq!(*device.connection().borrow(), Connection::SignedOut);
 }
 
+/// A command of `vera-line` acts on what is listed as soon as the device says it is online: "there is no such
+/// conversation" for one that the list had not been given yet.
+#[tokio::test(start_paused = true)]
+async fn a_device_that_says_it_is_online_has_listed_every_conversation() {
+    let stand = Stand::new(1);
+    for title in ["Uno", "Due", "Tre", "Quattro", "Cinque"] {
+        stand.talk(title);
+    }
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    let mut list = List::of(&device);
+    online(&device).await;
+    assert_eq!(list.read().conversations.len(), 5);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_server_that_welcomes_and_drops_is_not_hammered() {
     let stand = Stand::new(1);

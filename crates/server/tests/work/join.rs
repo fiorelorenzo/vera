@@ -949,11 +949,11 @@ async fn stand_in(status: &'static str, body: &'static str) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_join_that_cannot_happen_says_why_and_changes_nothing() {
     let computer = Laptop::new(Path::new("/nowhere/omp"));
-    let free = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
-    let nothing = format!("http://{free}");
+    // Bound and never listening: whoever calls is turned away, and the port stays ours. One looked up and let go was
+    // given again to a stand-in below.
+    let silent = tokio::net::TcpSocket::new_v4().unwrap();
+    silent.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let nothing = format!("http://{}", silent.local_addr().unwrap());
     let other = stand_in("404 Not Found", "").await;
     let newer = stand_in("200 OK", r#"{"version":"9.0.0","protocol":999}"#).await;
     for (server, exit, said) in [
