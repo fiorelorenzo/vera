@@ -238,10 +238,10 @@ test("that the files could not be got back is said until something is sent", asy
 	await openTalk(page, "Visita al cantiere");
 	await press(page, "Modifica", "main button");
 	const line = "Per riprendere i file serve la connessione.";
-	// Also read to who does not see it, and the page keeps what it said last: the line is looked for in the screen.
 	await announced(page, line);
 	await page.type(field, "Intanto ciao");
 	await page.keyboard.press("Enter");
+	// What is read aloud keeps the last thing it said: the line is looked for in the screen.
 	await page.waitForFunction((line) => !document.querySelector("main")?.innerText.includes(line), {}, line);
 	expect(await calls(page, "say")).toMatchObject([{ text: "Intanto ciao" }]);
 	await page.done();
