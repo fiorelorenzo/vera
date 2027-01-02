@@ -226,10 +226,7 @@ pub struct SignIn {
 }
 
 /// Signing in with a fingerprint: the app opened the browser on it, and the window of the system asks at once.
-pub async fn sign_in(
-    Query(query): Query<SignIn>,
-    headers: HeaderMap,
-) -> Response {
+pub async fn sign_in(Query(query): Query<SignIn>, headers: HeaderMap) -> Response {
     let language = language(&headers);
     let words = language.words();
     let Some(challenge) = query.challenge.filter(|c| is_challenge(c)) else {
