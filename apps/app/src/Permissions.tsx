@@ -47,7 +47,7 @@ export function Permissions() {
 	useEffect(load, [load]);
 	const reading = useWaiting(!defaults && !problem);
 
-// The line that says why is there before it has anything to say, so that it is heard when it does. The shape stays
+	// The line that says why is there before it has anything to say, so that it is heard when it does. The shape stays
 	// its least time also when the choices arrive a moment after it came up.
 	if (reading || !defaults)
 		return (
