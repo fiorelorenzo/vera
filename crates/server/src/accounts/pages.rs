@@ -5,7 +5,6 @@
 use super::{Fail, is_challenge, is_token, owner, proven, waiting};
 use crate::{
     App,
-    config::{self, Public},
     words::{Language, Words},
 };
 use axum::{
@@ -16,11 +15,8 @@ use axum::{
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use std::fmt::Write;
-use std::net::IpAddr;
 use vera_database::{AccountInfo, Invitation, Standing, Ways};
-use vera_domain::person;
 use vera_protocol::{APP_SCHEME, Role};
-use webauthn_rs::prelude::Url;
 
 const TOKENS: &str = include_str!("../../../../packages/ui/src/tokens.css");
 const STYLE: &str = include_str!("../../assets/page.css");
@@ -371,28 +367,6 @@ fn invited(words: &Words, invitation: &Invitation, outside: Option<&str>) -> (St
 #[derive(Deserialize)]
 pub struct SignIn {
     challenge: Option<String>,
-    back: Option<String>,
-    /// What the program at `back` calls itself.
-    name: Option<String>,
-}
-
-/// `back`, as it was understood, when a code may be sent there instead of to the app: a program on the same machine
-/// as its person listens there (RFC 8252). Only on a server on loopback that was started for development, and only to
-/// a loopback address written as a number, so that no name can be made to point elsewhere.
-fn may_send_back(public: &Public, back: &str) -> Option<Url> {
-    let url = Url::parse(back).ok()?;
-    let host = url.host_str().unwrap_or_default();
-    let number = host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .parse::<IpAddr>()
-        .is_ok_and(|address| address.is_loopback());
-    let bare = url.username().is_empty()
-        && url.password().is_none()
-        && url.query().is_none()
-        && url.fragment().is_none();
-    let may = public.programs_sign_in && config::local(&public.url);
-    (may && url.scheme() == "http" && number && bare && url.port().is_some()).then_some(url)
 }
 
 pub async fn sign_in(
@@ -413,16 +387,8 @@ pub async fn sign_in(
             Some(&link),
         );
     };
-    // A program that is not the app gets the sign-in only if the person is told so before they touch anything.
-    let program = query.back.zip(query.name).and_then(|(back, name)| {
-        may_send_back(&app.public, &back).zip(person::name(&name).map(str::to_owned))
-    });
-    let detail = match &program {
-        Some((_, name)) => words.program_asks.replace("{name}", name),
-        None => words.sign_in_detail.into(),
-    };
     let mut main = String::from("<section id=\"start\">\n");
-    heading(&mut main, words.sign_in_title, Some(&detail));
+    heading(&mut main, words.sign_in_title, Some(words.sign_in_detail));
     main.push_str("<div class=\"actions\">\n");
     button(&mut main, "enter", true, words.with_passkey);
     if let Some(outside) = &app.outside {
@@ -433,16 +399,9 @@ pub async fn sign_in(
     way_back_way(&mut main, words, Some(&challenge));
     main.push_str("</section>\n");
     outcomes(&mut main, words, Said::BackToApp);
-    let mut data = attribute("challenge", &challenge);
-    if let Some((back, _)) = &program {
-        data.push_str(&attribute("back", back.as_str()));
-    }
+    let data = attribute("challenge", &challenge);
     let shown = page(language, StatusCode::OK, words.sign_in_title, &data, &main);
-    // A program asks for its own code: only the app is waited for in the other tabs of this browser.
-    match program {
-        Some(_) => shown,
-        None => ([waiting(&app.public, &challenge)], shown).into_response(),
-    }
+    ([waiting(&app.public, &challenge)], shown).into_response()
 }
 
 #[derive(Deserialize)]
@@ -849,45 +808,4 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     ([(header::CONTENT_TYPE, kind)], body).into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_code_goes_back_only_to_loopback_from_a_server_for_development_on_loopback() {
-        let of = |url, programs_sign_in| Public {
-            programs_sign_in,
-            ..Public::of(url, Some(false)).unwrap_or_else(|e| panic!("{e}"))
-        };
-        let local = of("http://localhost:8740", true);
-        let unswitched = of("http://localhost:8740", false);
-        let public = of("https://vera.example.com", true);
-        for yes in ["http://127.0.0.1:4711/a1", "http://[::1]:4711/a1"] {
-            assert!(may_send_back(&local, yes).is_some(), "{yes}");
-            assert!(may_send_back(&unswitched, yes).is_none(), "{yes}");
-            assert!(may_send_back(&public, yes).is_none(), "{yes}");
-        }
-        // Read as a path of the page's own server by a browser: it gets what was understood.
-        let bare = may_send_back(&local, "http:127.0.0.1:4711/a1");
-        assert_eq!(
-            bare.as_ref().map(Url::as_str),
-            Some("http://127.0.0.1:4711/a1")
-        );
-        for no in [
-            "http://localhost:4711/a1",
-            "http://127.0.0.1/a1",
-            "https://127.0.0.1:4711/a1",
-            "http://192.168.1.2:4711/a1",
-            "http://127.0.0.1.example.com:4711/a1",
-            "http://127.0.0.1:4711@example.com/a1",
-            "http://user@127.0.0.1:4711/a1",
-            "http://127.0.0.1:4711/a1?x=1",
-            "http://127.0.0.1:4711/a1#x",
-            "com.example://x",
-        ] {
-            assert!(may_send_back(&local, no).is_none(), "{no}");
-        }
-    }
 }

@@ -5,7 +5,7 @@ use ts_rs::TS;
 use vera_domain::conversation::{Did, Message, Pending, State, Work};
 use vera_protocol::{
     AccountId, Agent, Ask, Asked, Computer, ComputerId, ConversationId, FromDevice, MessageId, Now,
-    Refusal, Running, Space, Summary,
+    ProgramDevice, Refusal, Running, Space, Summary,
 };
 
 use crate::Error;
@@ -114,12 +114,15 @@ pub enum Change {
     Unreadable,
 }
 
-/// The agents the person can give work to, and their computers.
+/// The agents the person can give work to, their computers, and the programs that are signed in as them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Team {
     pub agents: Vec<Agent>,
     pub computers: Vec<Computer>,
+    // A copy written before there were any has none.
+    #[serde(default)]
+    pub programs: Vec<ProgramDevice>,
 }
 
 /// How what an agent does in a conversation changed. Applied in order to what the page holds.

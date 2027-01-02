@@ -697,7 +697,6 @@ mod tests {
     #[test]
     fn a_cookie_is_secure_over_https_and_plain_over_http() {
         let at = |url: &str| Public {
-            programs_sign_in: false,
             url: url.parse().unwrap(),
             origin: url.into(),
             behind_proxy: false,

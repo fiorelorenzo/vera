@@ -97,8 +97,6 @@ const WORDS = {
 		copiesHold:
 			"le copie si aprono con secrets/master.keys, che sta nella stessa cartella: chi ha la cartella ha tutto",
 		copied: (file) => `Copia del database: ${file}`,
-		development:
-			"accesso per lo sviluppo: ACCESO — la pagina di accesso manda il codice anche a un programma di questo Mac che lo chiede",
 		restoredFrom: (file) => `Database ripristinato da ${file}.`,
 		report: (file) => `Log raccolti in ${file}. Guardali prima di mandarli.`,
 	},
@@ -145,7 +143,6 @@ const WORDS = {
 		copyFailed: "Today's copy of the database did not work.",
 		copiesHold: "the copies open with secrets/master.keys, kept in the same folder: whoever has the folder has all",
 		copied: (file) => `Copy of the database: ${file}`,
-		development: "development sign-in: ON — the sign-in page also sends its code to a program of this Mac that asks",
 		restoredFrom: (file) => `Database restored from ${file}.`,
 		report: (file) => `Logs gathered in ${file}. Read them before you send them.`,
 	},
@@ -238,10 +235,6 @@ function config(options) {
 		),
 		lang: kept?.lang ?? language(),
 		sign: options.sign ?? kept?.sign,
-		// Off unless asked for, and then kept by the updates until it is taken back.
-		developmentSignIn: options["no-development-sign-in"]
-			? false
-			: (options["development-sign-in"] ?? kept?.developmentSignIn ?? false),
 		// The address of the person of this Mac, for their account, when they gave one.
 		ownerEmail: kept?.ownerEmail,
 		// Made since an install lets its person in with no account.
@@ -253,8 +246,8 @@ function config(options) {
 }
 
 function keepConfig(cfg, more = {}) {
-	const { data, programs, id, port, source, lang, sign, developmentSignIn, door, ownerEmail } = cfg;
-	const kept = { data, programs, id, port, source, lang, sign, developmentSignIn, door, ownerEmail };
+	const { data, programs, id, port, source, lang, sign, door, ownerEmail } = cfg;
+	const kept = { data, programs, id, port, source, lang, sign, door, ownerEmail };
 	write(path.join(data, "install.json"), `${JSON.stringify({ ...kept, ...more }, null, "\t")}\n`);
 }
 
@@ -282,7 +275,6 @@ function serverEnv(cfg) {
 		VERA_MASTER_KEYS: path.join(cfg.data, "secrets/master.keys"),
 		VERA_OWNER_SOCKET: ownerSocket(cfg),
 		...(cfg.ownerEmail && { VERA_OWNER_EMAIL: cfg.ownerEmail }),
-		...(cfg.developmentSignIn && { VERA_DEVELOPMENT_SIGN_IN: "true" }),
 	};
 }
 
@@ -1122,7 +1114,6 @@ async function report(cfg, logs) {
 		const wrong = JSON.parse(fs.readFileSync(path.join(control(cfg), "upkeep.json"), "utf8"));
 		if (wrong.copy_failed) said.push(say.copyFailed);
 	}
-	if (cfg.developmentSignIn) said.push(say.development);
 	if (exists(marker(cfg))) said.push(say.half);
 	if (!logs) return said;
 	const files = [
@@ -1195,9 +1186,6 @@ const HELP = `node scripts/mac/vera.mjs <command>
   backup                                      copies the database now (it is copied every day by itself)
   restore <backup.dump>                       puts the database back from a copy
 
-  --development-sign-in                       for who develops Vera, with install or update: a program of this Mac, as
-                                              vera-line, may be sent a sign-in. Updates keep it;
-  --no-development-sign-in                    takes it back
   --data, --programs, --id, --port            another place, name and ports (18740 and the two after)
   --sign <hash>|auto                          signs with your Developer ID Application certificate, by its hash, or
                                               with the one that ends last; without it the app is signed ad hoc
@@ -1228,8 +1216,6 @@ async function main() {
 			email: { type: "string" },
 			out: { type: "string" },
 			sign: { type: "string" },
-			"development-sign-in": { type: "boolean" },
-			"no-development-sign-in": { type: "boolean" },
 			yes: { type: "boolean" },
 			"no-open": { type: "boolean" },
 			"keep-conversations": { type: "boolean" },

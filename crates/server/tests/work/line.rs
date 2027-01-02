@@ -87,10 +87,9 @@ async fn ended((mut child, mut lines): (Child, Lines<BufReader<ChildStdout>>)) -
 }
 
 /// The sign-in by hand: the address the command prints, a yes in the browser, the link brought back with `--link`.
-/// A server for development also brings it back by itself, which is tried with the pages, in a browser.
+/// An install on this machine has a door of its own, which is tried with the accounts.
 async fn sign_in(t: &Fresh, line: &Line, server: &str, account: AccountId) {
     let address = format!("http://{server}");
-    // This server was not started for development: the command says to bring the link, and does not wait.
     let asked = line.ok(&["sign-in", &address]).await;
     assert!(
         asked["then"].as_str().unwrap().contains("--link"),
@@ -108,7 +107,7 @@ async fn sign_in(t: &Fresh, line: &Line, server: &str, account: AccountId) {
     let code = t.db.keep("return", &state, None).await.unwrap();
     let link = format!("com.letsrebase.vera://signin?code={code}");
     let done = line.ok(&["sign-in", &address, "--link", &link]).await;
-    assert_eq!(done["signed_in"], "luca@example.com");
+    assert_eq!(done["email"], "luca@example.com");
 }
 
 /// The message of `text` among the lines.

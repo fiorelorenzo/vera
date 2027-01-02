@@ -541,6 +541,7 @@ impl World {
                 }
                 if !agents.is_empty() {
                     reply(ToDevice::Team {
+                        programs: Vec::new(),
                         agents,
                         computers: Vec::new(),
                     });

@@ -85,6 +85,14 @@ pub enum DeviceKind {
     Program,
 }
 
+/// A device that is a program and not the app: the person is told of it where they work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProgramDevice {
+    pub id: SessionId,
+    pub name: String,
+}
+
 /// One of the devices where a person is signed in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -183,6 +191,8 @@ pub struct Owner {
 pub struct EnterAsOwner {
     pub name: Option<String>,
     pub device: String,
+    /// What the device is. A program never makes the account.
+    pub kind: DeviceKind,
     /// Of the mails, `it` or `en`.
     pub language: String,
 }
@@ -804,6 +814,9 @@ pub enum ToDevice {
     Team {
         agents: Vec<Agent>,
         computers: Vec<Computer>,
+        /// The programs that are signed in as the person.
+        #[serde(default)]
+        programs: Vec<ProgramDevice>,
     },
     /// Something this app is too old to understand. It is ignored.
     #[serde(other)]

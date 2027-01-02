@@ -4,11 +4,13 @@ import {
 	type ConversationId,
 	type Listed,
 	type Listing,
+	type ProgramDevice,
 	type SpaceId,
+	signOutDevice,
 	type Upkeep,
 	upkeep,
 } from "@vera/client";
-import { announce, Button, Face, List, Notice, plural, Row, useWords, words } from "@vera/ui";
+import { announce, Button, Face, IconButton, List, Notice, plural, Row, useWords, words } from "@vera/ui";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Asked } from "./Asked";
 import { FACE } from "./Jobs";
@@ -27,6 +29,10 @@ const all = words({
 		agent: "Agente",
 		unsent: "Non inviati",
 		show: "Mostra",
+		programs: "Programmi entrati",
+		entered: "Un programma è entrato e usa Vera a tuo nome",
+		mine: "È mio",
+		away: "Mandalo via",
 		copyFailed: "La copia di oggi dei tuoi dati non è riuscita. Vera riprova da sola.",
 		diskLow: "Il disco di questo computer è quasi pieno: Vera può smettere di salvare. Libera spazio.",
 	},
@@ -42,6 +48,10 @@ const all = words({
 		agent: "Agent",
 		unsent: "Not sent",
 		show: "Show",
+		programs: "Programs that got in",
+		entered: "A program got in and uses Vera as you",
+		mine: "It is mine",
+		away: "Send it away",
 		copyFailed: "Today's copy of your data did not work. Vera tries again by itself.",
 		diskLow: "The disk of this computer is almost full: Vera may stop saving. Free some room.",
 	},
@@ -63,6 +73,49 @@ function useUpkeep() {
 	return wrong;
 }
 
+/** The programs signed in as the person that they have not said are theirs, each with the act that sends it away. */
+function Programs({ programs, account }: { programs: readonly ProgramDevice[]; account: string }) {
+	const say = useWords(all);
+	const key = `vera.programs.${account}`;
+	const [mine, setMine] = useState<string[]>([]);
+	// Being sent away: the row goes when the server says it is gone, and waits until then.
+	const [leaving, setLeaving] = useState<string>();
+	const known = [...mine, ...(JSON.parse(localStorage.getItem(key) ?? "[]") as string[])];
+	const strangers = programs.filter((program) => !known.includes(program.id));
+	const keep = (id: string) => {
+		localStorage.setItem(key, JSON.stringify([...known, id]));
+		setMine([...mine, id]);
+	};
+	if (!strangers.length) return null;
+	return (
+		<List label={say.programs}>
+			{strangers.map((program) => (
+				<Row
+					key={program.id}
+					title={program.name}
+					detail={say.entered}
+					tone="waiting"
+					trailing={
+						<>
+							<IconButton icon="check" label={say.mine} onClick={() => keep(program.id)} />
+							<IconButton
+								icon="leave"
+								label={say.away}
+								busy={leaving === program.id}
+								onClick={() => {
+									setLeaving(program.id);
+									const again = () => setLeaving(undefined);
+									void signOutDevice(program.id, program.name).then((done) => done || again(), again);
+								}}
+							/>
+						</>
+					}
+				/>
+			))}
+		</List>
+	);
+}
+
 /**
  * What waits for the person, over every agent, then what stopped and what finished today. Only what the server knows:
  * nothing is proposed.
@@ -76,6 +129,7 @@ export function Today({
 	onModels,
 	first: setup,
 	offer,
+	programs = [],
 }: {
 	list: Listing;
 	agents: readonly Agent[];
@@ -88,6 +142,8 @@ export function Today({
 	first?: { requests: number; cards: ReactNode };
 	/** What is proposed without asking for anything, under all the rest. */
 	offer?: ReactNode;
+	/** Signed in as the person and not the app: they are told at once, and stay told until they say. */
+	programs?: readonly ProgramDevice[];
 }) {
 	const say = useWords(all);
 	const wrong = useUpkeep();
@@ -157,6 +213,7 @@ export function Today({
 						{wrong}
 					</Notice>
 				))}
+				<Programs programs={programs} account={list.account ?? ""} />
 				{unsent && (
 					<p className={look.unsent}>
 						{say.unsent}
