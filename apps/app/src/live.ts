@@ -39,6 +39,8 @@ export function useLive(
 		offline,
 		yours,
 		openModels,
+		openChanges,
+		openLink,
 		resumesAt,
 	}: {
 		/** The name of the agent, and how it looks when it is still there. */
@@ -50,6 +52,8 @@ export function useLive(
 		yours: boolean;
 		/** To the person's model accounts. */
 		openModels: Live["openModels"];
+		openChanges?: Live["openChanges"] | undefined;
+		openLink?: Live["openLink"] | undefined;
 		/** When the plan the work waits for restarts. */
 		resumesAt: number | null;
 	},
@@ -92,6 +96,8 @@ export function useLive(
 			),
 			yours,
 			openModels,
+			openChanges,
+			openLink,
 			stopped,
 			resumesAt,
 			helpers: state.now?.helpers ?? [],
@@ -99,5 +105,5 @@ export function useLive(
 			behind: state.behind,
 			stopping: going.running,
 		};
-	}, [actions, name, look, offline, state, tasks, yours, openModels, stopped, resumesAt]);
+	}, [actions, name, look, offline, state, tasks, yours, openModels, openChanges, openLink, stopped, resumesAt]);
 }

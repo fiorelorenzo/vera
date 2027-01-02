@@ -14,6 +14,8 @@ export type Formats = {
 	time(at: number): string;
 	/** A day without its year, and the time. */
 	dateTime(at: number): string;
+	/** A number of bytes, in the unit a person reads it in. */
+	bytes(value: number): string;
 };
 
 function make(language: Language): Formats {
@@ -67,6 +69,12 @@ function make(language: Language): Formats {
 		weekday: (at) => written(weekday, at),
 		time: (at) => time.format(at),
 		dateTime: (at) => written(dateTime, at),
+		bytes: (value) =>
+			value < 1000
+				? `${value} B`
+				: value < 1_000_000
+					? `${Math.round(value / 1000)} kB`
+					: `${Math.round(value / 1_000_000)} MB`,
 	};
 }
 

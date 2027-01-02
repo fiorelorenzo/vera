@@ -127,6 +127,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 	const route = useRoute();
 	const [searching, setSearching] = useState(false);
 	const { settings, jobs, open, close, openJobs, openSettings, openPage, openModels, closeSettings } = route;
+	const { openReview, closeReview } = route;
 	const computer = useThisComputer(team.computers, connectNow);
 	const newAgent = useCallback(() => open({ making: true }), [open]);
 	const firstUse = useFirstUse({
@@ -552,6 +553,9 @@ export function App({ connectNow }: { connectNow: boolean }) {
 									focus={keyboardAtHand()}
 									onRewriteAsNew={rewriteAsNew}
 									onModels={openModels}
+									reviewing={!!route.review}
+									onReview={openReview}
+									onReviewed={closeReview}
 								/>
 							) : route.making ? (
 								// Its chat takes the place of the form, and back goes to where it was asked.

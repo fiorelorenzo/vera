@@ -85,6 +85,8 @@ const live: Live = {
 	refused: new Map(),
 	yours: true,
 	openModels: () => {},
+	openChanges: () => {},
+	openLink: () => {},
 	helpers: [{ helper: "h1", steps: 4, doing: "read" }],
 	tasks: new Map(),
 	behind: [],

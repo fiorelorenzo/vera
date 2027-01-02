@@ -22,6 +22,9 @@ const FAMILIES = {
 	ask: "ask",
 	todo: "plan",
 	todo_write: "plan",
+	describe_changes: "describe",
+	answer_comment: "reply",
+	open_pull_request: "publish",
 } as const;
 
 export type Family = (typeof FAMILIES)[keyof typeof FAMILIES] | "other";
@@ -41,6 +44,9 @@ export const toolWords = words({
 		wait: "Aspetta",
 		ask: "Fa una domanda",
 		plan: "Aggiorna il piano",
+		describe: "Descrive le modifiche",
+		reply: "Risponde a un commento",
+		publish: "Apre una pull request",
 		other: "Usa uno strumento",
 		ran: {
 			command: "Ha eseguito un comando",
@@ -53,6 +59,9 @@ export const toolWords = words({
 			wait: "Ha aspettato",
 			ask: "Ha fatto una domanda",
 			plan: "Ha aggiornato il piano",
+			describe: "Ha descritto le modifiche",
+			reply: "Ha risposto a un commento",
+			publish: "Ha chiesto di aprire una pull request",
 			other: "Ha usato uno strumento",
 		},
 		steps: plural({ one: "{n} passaggio", other: "{n} passaggi" }),
@@ -69,6 +78,9 @@ export const toolWords = words({
 		wait: "Waiting",
 		ask: "Asking a question",
 		plan: "Updating the plan",
+		describe: "Describing the changes",
+		reply: "Answering a comment",
+		publish: "Opening a pull request",
 		other: "Using a tool",
 		ran: {
 			command: "Ran a command",
@@ -81,6 +93,9 @@ export const toolWords = words({
 			wait: "Waited",
 			ask: "Asked a question",
 			plan: "Updated the plan",
+			describe: "Described the changes",
+			reply: "Answered a comment",
+			publish: "Asked to open a pull request",
 			other: "Used a tool",
 		},
 		steps: plural({ one: "{n} step", other: "{n} steps" }),

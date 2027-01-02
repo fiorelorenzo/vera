@@ -291,6 +291,9 @@
 		dismiss_question: ({ conversation, request }) => act(conversation, { do: "dismiss", request }),
 		stop_running: ({ conversation, running }) => act(conversation, { do: "stop_running", running }),
 		open_step: ({ step }) => (offline() ? null : (state.details?.[step] ?? null)),
+		review: ({ conversation }) => (offline() ? null : (state.reviews?.[conversation] ?? { review: null, at: null })),
+		review_file: ({ path }) => (offline() ? null : (state.files?.[path] ?? null)),
+		merge: ({ conversation }) => act(conversation, { do: "merge" }),
 		unwatch: ({ id }) => void watches.delete(id),
 		start: ({ space, title, reach }) => {
 			const id = `c${Date.now()}-${next++}`;

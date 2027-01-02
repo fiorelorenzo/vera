@@ -730,12 +730,14 @@ impl Conversation {
                     self.look = Some(Instant::now() + Duration::from_millis(200));
                 }
                 Order::Merge => {
-                    match self.engine.merge(self.person, self.id).await {
+                    let merged = self.engine.merge(self.person, self.id).await;
+                    // The list first: who reads the line then finds it as it says.
+                    self.review_again().await;
+                    match merged {
                         Ok(Ok((branch, into))) => self.notice(Notice::Merged { branch, into }),
                         Ok(Err(why)) => self.notice(Notice::NotMerged { why }),
                         Err(error) => self.failed(&error),
                     }
-                    self.review_again().await;
                 }
             }
             self.book.done.insert(order);
@@ -1405,8 +1407,8 @@ impl Conversation {
                 }
             }
             Event::Published { branch, url } => {
-                self.notice(Notice::Published { url, branch });
                 self.review_again().await;
+                self.notice(Notice::Published { url, branch });
             }
             Event::Outside(outside) => {
                 let print = format!("{}\n{}", outside.tool, outside.reaches.join("\n"));

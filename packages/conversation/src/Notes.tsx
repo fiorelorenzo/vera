@@ -3,6 +3,7 @@ import { Button, Icon, Panel, plural, useFormats, useWaiting, useWords, Waiting,
 import { useContext, useState } from "react";
 import { type Live, LiveContext } from "./context";
 import { called, useRestarts } from "./providers";
+import { LineCounts } from "./Review";
 import look from "./Work.module.css";
 
 const all = words({
@@ -34,6 +35,15 @@ const all = words({
 		tooLarge: "Qualcosa di troppo grande è stato lasciato fuori.",
 		committed: "Le modifiche sono sul ramo",
 		upTo: "fino a",
+		merged: (branch: string, into: string) => `I commit di ${branch} sono in ${into}.`,
+		notMerged: "Non sono stati portati nel progetto, che è rimasto com'era:",
+		conflict: "il progetto ha cambiato le stesse righe. Chiedi all'agente di allinearsi.",
+		dirty: "nel progetto ci sono modifiche tue che verrebbero sovrascritte.",
+		detached: "il progetto non è su un ramo.",
+		published: (branch: string) => `Il ramo ${branch} è pubblicato.`,
+		openPage: "Apri la pagina",
+		fileCount: plural({ one: "{n} file", other: "{n} file" }),
+		seeChanges: "Guarda le modifiche",
 		unchecked: "Il lavoro è fermato: parte della cartella non si è potuta controllare. Guarda lì prima di usare git.",
 		replaced: "al suo posto c'è un'altra cartella",
 		tooDeep: "troppo in profondità",
@@ -117,6 +127,15 @@ const all = words({
 		tooLarge: "Something too large was left out.",
 		committed: "The changes are on the branch",
 		upTo: "up to",
+		merged: (branch: string, into: string) => `The commits of ${branch} are in ${into}.`,
+		notMerged: "They were not brought into the project, which is as it was:",
+		conflict: "the project changed the same lines. Ask the agent to catch up.",
+		dirty: "the project has changes of yours that would be written over.",
+		detached: "the project is on no branch.",
+		published: (branch: string) => `The branch ${branch} is published.`,
+		openPage: "Open the page",
+		fileCount: plural({ one: "{n} file", other: "{n} files" }),
+		seeChanges: "Look at the changes",
 		unchecked: "The work is stopped: part of the folder could not be checked. Look there before using git.",
 		replaced: "another folder is at its place",
 		tooDeep: "too deep",
@@ -173,14 +192,6 @@ const all = words({
 		under: "under",
 	},
 });
-
-/** Bytes as a person reads them. */
-const size = (bytes: number) =>
-	bytes < 1000
-		? `${bytes} B`
-		: bytes < 1_000_000
-			? `${Math.round(bytes / 1000)} kB`
-			: `${Math.round(bytes / 1_000_000)} MB`;
 
 type Of<D extends Work["did"]> = Extract<Work, { did: D }>;
 
@@ -263,6 +274,25 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 				return say.tooLarge;
 			case "committed":
 				return `${say.committed} ${notice.branch}, ${say.upTo} ${notice.commit.slice(0, 12)}.`;
+			case "merged":
+				return say.merged(notice.branch, notice.into);
+			case "not_merged": {
+				const { why } = notice.why;
+				return `${say.notMerged} ${why === "failed" ? notice.why.error : say[why]}`;
+			}
+			case "published": {
+				const { url } = notice;
+				return (
+					<>
+						{say.published(notice.branch)} {url && <code>{url}</code>}{" "}
+						{url && live?.openLink && (
+							<Button kind="quiet" onClick={() => live.openLink?.(url)}>
+								{say.openPage}
+							</Button>
+						)}
+					</>
+				);
+			}
 			case "unchecked":
 				return (
 					<>
@@ -290,7 +320,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 							{notice.to.map((one) => (
 								<li key={`${one.host}:${one.port}`}>
 									<code>{`${one.host}:${one.port}`}</code>
-									{`: ${size(one.sent)} ${say.sent}, ${size(one.received)} ${say.received}`}
+									{`: ${format.bytes(one.sent)} ${say.sent}, ${format.bytes(one.received)} ${say.received}`}
 								</li>
 							))}
 						</ul>
@@ -335,6 +365,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 		notice.notice === "not_delivered" ||
 		notice.notice === "failed" ||
 		notice.notice === "unchecked" ||
+		notice.notice === "not_merged" ||
 		notice.notice === "job_stopped" ||
 		notice.notice === "disk_full" ||
 		(notice.notice === "said" && notice.error);
@@ -342,6 +373,20 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 		<div className={look.note} data-bad={bad || undefined} data-notice={notice.notice}>
 			{bad && <Icon name="warning" />}
 			<div>{text()}</div>
+		</div>
+	);
+}
+
+/** What the job changed up to here: the way to look at it. */
+export function ChangedLine({ work }: { work: Of<"changed"> }) {
+	const say = useWords(all);
+	const live = useContext(LiveContext);
+	return (
+		<div className={look.changed}>
+			<Button aria-label={`${say.seeChanges}: ${say.fileCount(work.files)}`} onClick={live?.openChanges}>
+				<LineCounts added={work.added} removed={work.removed} />
+				{say.fileCount(work.files)}
+			</Button>
 		</div>
 	);
 }

@@ -21,6 +21,7 @@ const all = words({
 		web: ["vuole aprire un indirizzo web", "Apri", "Non aprire"],
 		helper: ["vuole avviare un aiutante", "Avvia", "Non avviare"],
 		other: ["vuole usare lo strumento", "Consenti", "Non consentire"],
+		publish: ["vuole aprire una pull request", "Pubblica", "Non pubblicare"],
 		on: "Sul computer",
 		reaches: "Arriva fuori dalla cartella del lavoro:",
 		once: "Il sì vale solo per questa chiamata.",
@@ -51,6 +52,7 @@ const all = words({
 		web: ["wants to open a web address", "Open", "Don't open"],
 		helper: ["wants to start a helper", "Start", "Don't start"],
 		other: ["wants to use the tool", "Allow", "Don't allow"],
+		publish: ["wants to open a pull request", "Publish", "Don't publish"],
 		on: "On the computer",
 		reaches: "It reaches outside the folder of the work:",
 		once: "A yes covers this call only.",
@@ -76,6 +78,19 @@ const all = words({
 
 type Permission = Extract<Ask, { kind: "permission" }>;
 
+/** The title and the text of a pull request, when the call is whole enough to be read. */
+function said(input: string): { title: string; body: string } | undefined {
+	let call: unknown;
+	try {
+		call = JSON.parse(input);
+	} catch {
+		return undefined;
+	}
+	if (!call || typeof call !== "object" || !("title" in call) || !("body" in call)) return undefined;
+	const { title, body } = call;
+	return typeof title === "string" && typeof body === "string" ? { title, body } : undefined;
+}
+
 const verbs = (say: (typeof all)["en"], family: Family) =>
 	(family === "command" ||
 	family === "write" ||
@@ -83,7 +98,8 @@ const verbs = (say: (typeof all)["en"], family: Family) =>
 	family === "read" ||
 	family === "search" ||
 	family === "web" ||
-	family === "helper"
+	family === "helper" ||
+	family === "publish"
 		? say[family]
 		: say.other) as [string, string, string];
 
@@ -132,6 +148,8 @@ export function PermissionCard({
 	const family = ask.lasts ? "other" : familyOf(tool);
 	const [title, yes, no] = ask.lasts ? say.network : verbs(say, family);
 	const busy = onWay || pressed;
+	/** What goes out, in the words it goes with: the exact call is below it. */
+	const outgoing = family === "publish" ? said(shown) : undefined;
 
 	const decide = (event: MouseEvent, decision: Decision) => {
 		if (busy || !still.accepts(event) || (decision !== "deny" && why)) return;
@@ -212,6 +230,14 @@ export function PermissionCard({
 						</p>
 					)}
 					{ask.why && <p className={look.why}>{grounds(ask.why)}</p>}
+					{outgoing && (
+						<blockquote className={look.outgoing}>
+							<p>
+								<strong>{outgoing.title}</strong>
+							</p>
+							<p>{outgoing.body}</p>
+						</blockquote>
+					)}
 					{ask.reaches.length > 0 && (
 						<div className={look.reaches}>
 							<p>
