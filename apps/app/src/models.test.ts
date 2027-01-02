@@ -318,7 +318,7 @@ describe("connecting", () => {
 	test("says the same of a new sign-in that takes the place of a nameless one", async () => {
 		const nameless = { ...ACCOUNTS[0], id: "a9", who: null };
 		const page = await onModels({ state: models({ accounts: [nameless] }) });
-		await holding(page, "Claude");
+		await onAccount(page, "a9", "Aggiungi un altro account");
 		const id = await begun(page);
 		await page.evaluate((s) => window.core.signIns([s]), signing({ ...HEARD, id }, { listening: true }));
 		await has(page, "Entrando sostituisci l'account Claude di prima");
