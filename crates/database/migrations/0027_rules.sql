@@ -20,6 +20,8 @@ create table permission_rule (
 	key text not null check (char_length(key) between 1 and 200),
 	-- The act as it is shown to its person.
 	act text not null check (char_length(act) between 1 and 2000),
+	-- What the code of the folder held at the person's last yes: the rule passes while it holds that.
+	seen text not null default '' check (char_length(seen) <= 200),
 	yeses int not null default 0 check (yeses >= 0),
 	-- Nothing while it is no rule and no refusal of one.
 	until timestamptz,
@@ -59,8 +61,9 @@ begin
 	return null;
 end $$;
 revoke execute on function tell_rules() from public;
-create trigger tell_given after update of until on permission_rule for each row
-	when (old.until is distinct from new.until) execute function tell_rules();
+create trigger tell_given after update of until, seen on permission_rule for each row
+	when (new.until is not null and (old.until is distinct from new.until or old.seen <> new.seen))
+	execute function tell_rules();
 create trigger tell_taken after delete on permission_rule for each row
 	when (old.until is not null) execute function tell_rules();
 

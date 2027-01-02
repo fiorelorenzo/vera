@@ -224,11 +224,13 @@ async fn a_yes_to_the_folder_proposed_brings_back_a_commit_there() {
     );
     let (request, ask) = studio.say(talk, words).await.expect("a card");
     let site = studio.site.display().to_string();
+    // The card says where by the last folders alone.
+    let named = studio.site.parent().and_then(Path::file_name).unwrap();
     assert_eq!(
         ask,
         Ask::Folder {
             name: "studio-site".into(),
-            path: Some(site.clone()),
+            path: Some(Path::new(named).join("studio-site").display().to_string()),
             copy: true,
         }
     );

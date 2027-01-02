@@ -547,18 +547,20 @@ async fn apply(
                 return Err(Error::No(Refusal::TooLong));
             }
             let question = matches!(ask, vera_protocol::Ask::Question { .. });
-            let (step, hash, same) = match ask {
+            let proposal = matches!(ask, vera_protocol::Ask::Folder { .. });
+            let mut ask = ask.clone();
+            // What a rule goes by is kept beside the request and in no event: its folder is a path of the computer.
+            let (step, hash, same) = match &mut ask {
                 vera_protocol::Ask::Permission {
                     step, cut, same, ..
-                } => (step.as_deref(), cut.as_deref(), same.as_deref()),
+                } => (step.as_deref(), cut.as_deref(), same.take()),
                 _ => (None, None, None),
             };
             // Of a call that is not all shown, or one too long to keep, no rule is proposed.
             let same = same
                 .filter(|same| hash.is_none() && fits(same))
-                .map(json)
+                .map(|same| json(&*same))
                 .transpose()?;
-            let proposal = matches!(ask, vera_protocol::Ask::Folder { .. });
             let added = sqlx::query(
                 "insert into request (id, conversation_id, question, step, hash, same, proposal)
                  values ($1, $2, $3, $4, $5, $6, $7)
@@ -577,7 +579,7 @@ async fn apply(
                 charge(tx, conversation, bytes).await?;
                 let asked = What::Asked {
                     request: *request,
-                    ask: ask.clone(),
+                    ask,
                 };
                 append(tx, conversation, &asked).await?;
             }
@@ -624,6 +626,7 @@ fn fits(same: &Same) -> bool {
     (1..=1000).contains(&act.len())
         && (1..=200).contains(&same.key.len())
         && (1..=4096).contains(&same.folder.chars().count())
+        && same.seen.len() <= 200
 }
 
 async fn add(

@@ -41,7 +41,9 @@ export type Live = {
 	/** The computer the conversation runs on, when one has it. */
 	computer: string | undefined;
 	/** The folders that computer shares to work in, for a folder that was shared after the agent proposed it. */
-	folders: { computer: ComputerId; paths: readonly string[] } | undefined;
+	folders: { computer: ComputerId; shared: readonly { path: string; copy: boolean }[] } | undefined;
+	/** The system's folder chooser, where this app runs on that computer; `busy` from the press until it answers. */
+	chooser: { pick(take: (folder: JobFolder) => void): void; busy: boolean } | undefined;
 	/** Requests answered here, on their way to the server. */
 	sending: ReadonlySet<RequestId>;
 	/** Requests whose answer the server refused, with the refusal's own id: a second one is news again. */

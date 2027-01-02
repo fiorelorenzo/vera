@@ -13,4 +13,8 @@ folder: string,
 /**
  * Tells this act from every other: two that have the same are the same act.
  */
-key: string, };
+key: string, 
+/**
+ * What the code of the folder holds, for a command: a rule passes while it is what was last said yes to.
+ */
+seen: string, };

@@ -59,7 +59,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
 import { Failed } from "./Failed";
-import { FolderButton, FolderChip, type Folders } from "./Folder";
+import { FolderButton, FolderChip, type Folders, useNewFolder } from "./Folder";
 import { folderChoices, same } from "./folders";
 import { NO_STATE, useLive } from "./live";
 import look from "./Talk.module.css";
@@ -374,6 +374,7 @@ export function Talk({
 	handlers.current = { letGo, sendNow: (message) => act(sendNow(id, message.id)) };
 
 	const judged = work.some((one) => one.did === "judged");
+	const newFolder = useNewFolder(folders);
 	const live = useLive(id, {
 		name: agent?.name ?? say.agent,
 		look: agent?.look,
@@ -383,6 +384,7 @@ export function Talk({
 		yours,
 		openModels: onModels,
 		resumesAt: listed?.resumes_at ?? null,
+		newFolder,
 	});
 	const standing = standingOf(work, state, working);
 	const waitingSteps = work
@@ -490,6 +492,7 @@ export function Talk({
 	);
 	return (
 		<LiveContext value={live}>
+			{newFolder.dialogs}
 			<StatusContext value={status}>
 				<div className={look.talk}>
 					{/* The cards in the conversation have headings of their own, under this one. */}

@@ -162,6 +162,8 @@ pub struct Allowed {
     pub folder: String,
     /// See [`crate::Same::key`].
     pub key: String,
+    /// See [`crate::Same::seen`]: as at the person's last yes.
+    pub seen: String,
     /// Milliseconds since 1970.
     pub until: i64,
 }

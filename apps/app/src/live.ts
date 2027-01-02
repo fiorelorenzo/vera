@@ -17,6 +17,7 @@ import {
 } from "@vera/client";
 import { type Actions, type Live, onWay, tasksOf } from "@vera/conversation";
 import { useMemo } from "react";
+import type { useNewFolder } from "./Folder";
 
 export const NO_STATE: WorkState = {
 	pending: [],
@@ -42,6 +43,7 @@ export function useLive(
 		yours,
 		openModels,
 		resumesAt,
+		newFolder,
 	}: {
 		/** The name of the agent, and how it looks when it is still there. */
 		name: string;
@@ -54,6 +56,8 @@ export function useLive(
 		openModels: Live["openModels"];
 		/** When the plan the work waits for restarts. */
 		resumesAt: number | null;
+		/** The folder picker of the computer the app runs on. */
+		newFolder: Pick<ReturnType<typeof useNewFolder>, "computer" | "pick" | "busy">;
 	},
 ): Live {
 	const actions: Actions = useMemo(
@@ -91,11 +95,19 @@ export function useLive(
 			folders: state.now?.computer
 				? {
 						computer: state.now.computer.id,
-						paths: (state.now.computer.machine?.folders ?? [])
+						shared: (state.now.computer.machine?.folders ?? [])
 							.filter((folder) => folder.work && !folder.missing && !folder.usual)
-							.map((folder) => folder.path),
+							// With no protection there is no copy: a project is written in like any folder.
+							.map((folder) => ({
+								path: folder.path,
+								copy: folder.repository && !state.now?.computer?.missing,
+							})),
 					}
 				: undefined,
+			chooser:
+				newFolder.computer !== undefined && newFolder.computer === state.now?.computer?.id
+					? { pick: newFolder.pick, busy: newFolder.busy }
+					: undefined,
 			sending: going.requests,
 			refused: new Map(
 				state.refused.flatMap(({ send }): [RequestId, string][] =>
@@ -117,5 +129,19 @@ export function useLive(
 			behind: state.behind,
 			stopping: going.running,
 		};
-	}, [actions, name, look, offline, state, tasks, yours, openModels, stopped, resumesAt]);
+	}, [
+		actions,
+		name,
+		look,
+		offline,
+		state,
+		tasks,
+		yours,
+		openModels,
+		stopped,
+		resumesAt,
+		newFolder.computer,
+		newFolder.pick,
+		newFolder.busy,
+	]);
 }

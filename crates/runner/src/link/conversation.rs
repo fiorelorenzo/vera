@@ -315,20 +315,19 @@ impl Conversation {
     }
 
     /// The folder of the conversation from now on. What was asked for in the one it leaves does not hold in another:
-    /// the work that waits for an answer ends there, and its cards are withdrawn. A folder the agent proposed and the
-    /// person just took is the answer to that card, and ends nothing.
+    /// the work that waits for an answer ends there, and its cards are withdrawn. A card that proposes a folder asks
+    /// which one: a change of folder ends nothing of it, and one chosen from it may go by another name.
     async fn take_folder(&mut self, folder: Option<String>) {
         let folder = folder.map(PathBuf::from);
         if folder == self.folder {
             return;
         }
-        let taken = |asking: &Asking| {
-            asking
-                .proposal
-                .as_ref()
-                .is_some_and(|name| folder.as_deref().is_some_and(|folder| called(folder, name)))
-        };
-        if !self.book.requests.is_empty() && !self.book.requests.iter().all(taken) {
+        if self
+            .book
+            .requests
+            .iter()
+            .any(|asking| asking.proposal.is_none())
+        {
             self.stop().await;
         }
         self.folder = folder;
@@ -338,15 +337,6 @@ impl Conversation {
     /// have the same.
     fn offerable(&self) -> Option<Vec<(String, PathBuf)>> {
         let folders = (self.shared_folders)()?;
-        let last = |folder: &Path, steps: usize| {
-            let all: Vec<_> = folder.components().collect();
-            let from = all.len().saturating_sub(steps);
-            all[from..]
-                .iter()
-                .collect::<PathBuf>()
-                .display()
-                .to_string()
-        };
         let named = folders.iter().map(|folder| {
             let name = last(folder, 1);
             let twice = folders
@@ -382,7 +372,9 @@ impl Conversation {
                     name,
                     copy: self.engine.missing().is_none()
                         && (project.is_some() || crate::wall::is_repository(&folder)),
-                    path: Some(folder.display().to_string()),
+                    // The folder and the one it is in, no more: a guest the conversation is shown to later reads
+                    // no path of the computer.
+                    path: Some(last(&folder, 2)),
                 })
             }
             None => match self.engine.mentions(self.person, self.id, name) {
@@ -1958,13 +1950,15 @@ pub(super) fn sha256(text: &str) -> String {
         .collect()
 }
 
-/// A folder as a conversation others read names it: its last part, and never the path of a person's disk.
-fn called(folder: &Path, name: &str) -> bool {
-    let folder = folder.display().to_string().to_lowercase();
-    let name = name.to_lowercase();
-    folder
-        .strip_suffix(&name)
-        .is_some_and(|before| before.ends_with(['/', '\\']))
+/// The last `steps` folders of a path.
+fn last(folder: &Path, steps: usize) -> String {
+    let all: Vec<_> = folder.components().collect();
+    let from = all.len().saturating_sub(steps);
+    all[from..]
+        .iter()
+        .collect::<PathBuf>()
+        .display()
+        .to_string()
 }
 
 fn named(folder: &Path) -> String {

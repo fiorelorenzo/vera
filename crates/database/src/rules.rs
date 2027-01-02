@@ -47,10 +47,11 @@ pub(crate) async fn answered(
     }
     // One that ended starts over, as one never given.
     let (yeses, open): (i32, bool) = sqlx::query_as(
-        "insert into permission_rule as r (account_id, computer_id, folder, key, act, yeses, agent_id)
-         values (me(), $1, $2, $3, $4, 1, $5)
+        "insert into permission_rule as r (account_id, computer_id, folder, key, act, yeses, agent_id, seen)
+         values (me(), $1, $2, $3, $4, 1, $5, $6)
          on conflict (account_id, computer_id, agent_id, folder, key) do update set
              act = excluded.act,
+             seen = excluded.seen,
              yeses = case when r.until <= now() then 1 else r.yeses + 1 end,
              used = case when r.until <= now() then 0 else r.used end,
              declined = r.declined and r.until > now(),
@@ -62,6 +63,7 @@ pub(crate) async fn answered(
     .bind(&same.key)
     .bind(json(&same.act)?)
     .bind(agent)
+    .bind(&same.seen)
     .fetch_one(&mut *tx)
     .await?;
     // Proposed at the third, and one ignored again three later: never at every card.
@@ -76,10 +78,15 @@ pub(crate) async fn answered(
     .bind(RULE_DAYS.cast_signed())
     .fetch_one(&mut *tx)
     .await?;
+    // By its name alone: a guest the conversation is shown to later reads no path of the person's computer.
+    let folder = same
+        .folder
+        .rsplit(['/', '\\'])
+        .find(|step| !step.is_empty());
     let offered = What::Offered {
         request,
         act: same.act,
-        folder: same.folder,
+        folder: folder.unwrap_or_default().to_owned(),
         until,
     };
     append(tx, conversation, &offered).await?;
@@ -119,10 +126,10 @@ impl Database {
             None => return Err(Error::No(Refusal::Unknown)),
         };
         sqlx::query(
-            "insert into permission_rule as r (account_id, computer_id, folder, key, act, until, declined, agent_id)
-             select me(), $1, $2, $3, $4, offer_until, not $6, $7 from request where id = $5
+            "insert into permission_rule as r (account_id, computer_id, folder, key, act, until, declined, agent_id, seen)
+             select me(), $1, $2, $3, $4, offer_until, not $6, $7, $8 from request where id = $5
              on conflict (account_id, computer_id, agent_id, folder, key) do update set
-                 act = excluded.act, until = excluded.until, declined = excluded.declined,
+                 act = excluded.act, seen = excluded.seen, until = excluded.until, declined = excluded.declined,
                  yeses = 0, used = 0, made_at = now()",
         )
         .bind(computer)
@@ -132,6 +139,7 @@ impl Database {
         .bind(request.0)
         .bind(given)
         .bind(agent)
+        .bind(&same.seen)
         .execute(&mut *tx)
         .await?;
         sqlx::query("update request set offer_until = null where id = $1")
@@ -185,8 +193,8 @@ impl Database {
     /// The rules that hold on a computer, for it to apply.
     pub async fn rules_of(&self, runner: Runner) -> Result<Vec<Allowed>> {
         let mut tx = self.seen_by(runner.account).await?;
-        let rows: Vec<(Uuid, Uuid, String, String, i64)> = sqlx::query_as(
-            "select id, agent_id, folder, key, (extract(epoch from until) * 1000)::bigint from permission_rule
+        let rows: Vec<(Uuid, Uuid, String, String, String, i64)> = sqlx::query_as(
+            "select id, agent_id, folder, key, seen, (extract(epoch from until) * 1000)::bigint from permission_rule
              where computer_id = $1 and until > now() and not declined order by id",
         )
         .bind(runner.computer.0)
@@ -194,11 +202,12 @@ impl Database {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(rule, agent, folder, key, until)| Allowed {
+            .map(|(rule, agent, folder, key, seen, until)| Allowed {
                 rule: RuleId(rule),
                 agent: AgentId(agent),
                 folder,
                 key,
+                seen,
                 until,
             })
             .collect())

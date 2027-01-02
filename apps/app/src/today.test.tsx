@@ -4,6 +4,7 @@ import type { Listed, Listing, Work } from "@vera/client";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
+import type { Folders } from "./Folder";
 import { Today } from "./Today";
 
 const core = vi.hoisted(() => ({
@@ -44,6 +45,9 @@ const random = (seed: number) => () => {
 	t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
 	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
+
+/** No computer here: nothing of folders is offered. */
+const NO_FOLDERS: Folders = { computers: [], jobs: [], here: { local: null } as unknown as Folders["here"] };
 
 test("what a press on Today sends is what was on the card under it", async () => {
 	let now = 0;
@@ -94,6 +98,7 @@ test("what a press on Today sends is what was on the card under it", async () =>
 						onOpen={() => {}}
 						onUnsent={() => {}}
 						onModels={() => {}}
+						folders={NO_FOLDERS}
 					/>,
 				);
 			});
@@ -268,6 +273,7 @@ test("a program that got in is said on Today, sent away with one act, or kept an
 					onOpen={() => {}}
 					onUnsent={() => {}}
 					onModels={() => {}}
+					folders={NO_FOLDERS}
 				/>,
 			),
 		);

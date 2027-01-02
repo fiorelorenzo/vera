@@ -9,7 +9,7 @@ mod talk;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
@@ -1291,15 +1291,26 @@ async fn answer(
                 .now
                 .as_ref()
                 .and_then(|now| now.computer.as_ref());
-            let (Some(path), Some(computer)) = (path, computer.map(|computer| computer.id)) else {
+            // The card says where by the last folders alone: the whole path is one the computer shares.
+            let shared = computer.and_then(|computer| {
+                let (machine, path) = (computer.machine.as_ref()?, path.as_ref()?);
+                let path = machine
+                    .folders
+                    .iter()
+                    .find(|folder| folder.work && Path::new(&folder.path).ends_with(path))?
+                    .path
+                    .clone();
+                Some(JobFolder {
+                    computer: computer.id,
+                    path,
+                })
+            });
+            let Some(folder) = shared else {
                 return Err(Stop::failed(
                     "the folder is not shared: it can only be denied here",
                 ));
             };
-            let path = path.clone();
-            device
-                .work_in(id, request, JobFolder { computer, path })
-                .await?;
+            device.work_in(id, request, folder).await?;
         }
         (Ask::Folder { .. }, Some(Verdict::Deny)) => {
             device.decide(id, request, Decision::Deny).await?;

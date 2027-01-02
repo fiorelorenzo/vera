@@ -271,7 +271,7 @@ impl Engine {
         let defined = locked(&conversation.gates).defined.clone();
         let (folder, temporary) = (place.folder.clone(), place.temporary.clone());
         let facts = facts.clone();
-        let (act, key) = tokio::task::spawn_blocking(move || {
+        let alike = tokio::task::spawn_blocking(move || {
             let roots = permission::Roots {
                 folder: &folder,
                 temporary: Some(&temporary),
@@ -281,9 +281,10 @@ impl Engine {
         .await
         .ok()??;
         Some(Same {
-            act,
+            act: alike.act,
             folder: job.folder.display().to_string(),
-            key,
+            key: alike.key,
+            seen: alike.seen,
         })
     }
 
@@ -303,16 +304,21 @@ impl Engine {
                 rule.agent == agent
                     && rule.folder == same.folder
                     && rule.key == same.key
+                    // The code a command may run is what the person last said yes to.
+                    && rule.seen == same.seen
                     && rule.until > now
             })
             .map(|rule| rule.rule)
     }
 
     /// A call that a rule covers, let by. Yolo asks nothing a rule could spare, and what was refused once is asked.
-    fn by_rule(
+    /// A rule never silences what leaves: the one question yolo asks is asked of it too, and with a yes, doubt or
+    /// no model to answer, the person is.
+    async fn by_rule(
         &self,
         conversation: &Conversation,
         place: &Place,
+        job: &Job,
         facts: &Facts,
         same: &Same,
         mode: Mode,
@@ -338,10 +344,24 @@ impl Engine {
         {
             return None;
         }
-        Some(Ruling::Go {
-            by: Some(By::Rule(mode)),
-            verdict: Some(Verdict::by_rule(Grounds::Rule { rule })),
-        })
+        let leaving = Permissions { mode: Mode::Yolo };
+        Some(
+            match self.weighed(conversation, place, job, facts, leaving).await {
+                Ruling::Go { verdict, .. } => {
+                    let (model, cost_micros) =
+                        verdict.map_or((None, 0), |looked| (looked.model, looked.cost_micros));
+                    Ruling::Go {
+                        by: Some(By::Rule(mode)),
+                        verdict: Some(Verdict {
+                            model,
+                            cost_micros,
+                            ..Verdict::by_rule(Grounds::Rule { rule })
+                        }),
+                    }
+                }
+                asked => asked,
+            },
+        )
     }
 
     async fn ruling(
@@ -355,13 +375,16 @@ impl Engine {
         loop {
             let permissions = self.permissions(conversation, place.walled);
             let mode = permissions.mode;
-            if let Some(ruling) =
-                same.and_then(|same| self.by_rule(conversation, place, facts, same, mode))
-            {
-                return ruling;
-            }
-            let ruling = match mode {
-                Mode::Ask => {
+            let covered = match same {
+                Some(same) => {
+                    self.by_rule(conversation, place, job, facts, same, mode)
+                        .await
+                }
+                None => None,
+            };
+            let ruling = match (covered, mode) {
+                (Some(covered), _) => covered,
+                (None, Mode::Ask) => {
                     let tool = facts.tool.as_str();
                     // What a helper may do where nobody answers it: what the job may do without asking.
                     let path = facts.input["path"].as_str().unwrap_or_default();
@@ -384,7 +407,7 @@ impl Engine {
                         },
                     }
                 }
-                Mode::Yolo | Mode::Auto => {
+                (None, Mode::Yolo | Mode::Auto) => {
                     self.weighed(conversation, place, job, facts, permissions)
                         .await
                 }
@@ -582,6 +605,8 @@ impl Engine {
                     input: facts.input.clone(),
                 }));
                 let why = verdict.grounds.clone();
+                // What leaves carries no rule, whoever says that it does: a yes to it counts for none.
+                let same = same.filter(|_| !matches!(why, Grounds::Leaves { .. }));
                 said.push(judged(verdict));
                 said.push(Event::Permission(Permission {
                     id: id.clone(),

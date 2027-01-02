@@ -60,6 +60,7 @@ async fn a_rule_is_proposed_after_three_yeses_and_lets_by_only_what_it_says() {
     let server = Server::start(&t);
     let (luca, token, agent) = with_agent(&t, "Luca").await;
     let mut computer = Computer::new(&t, luca, &model, &omp).await;
+    std::fs::write(computer.data.0.with_extension("yml"), model.judged()).unwrap();
     let folder = computer.folder.0.clone();
     std::fs::write(folder.join("lista.sh"), "echo ciao >> registro.txt\n").unwrap();
     computer.run(&server.address);
@@ -165,7 +166,8 @@ async fn a_rule_is_proposed_after_three_yeses_and_lets_by_only_what_it_says() {
     t.end().await;
 }
 
-/// What sends, pays or publishes, or reaches out of the folder, is never proposed, however often it is let by.
+/// What sends, pays or publishes, or reaches out of the folder, is never proposed, however often it is let by, and
+/// a rule already given is no way past the question of what leaves.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_leaves_is_never_proposed_and_a_no_ends_the_proposal() {
     let Some(omp) = omp() else { return };
@@ -174,6 +176,7 @@ async fn what_leaves_is_never_proposed_and_a_no_ends_the_proposal() {
     let server = Server::start(&t);
     let (luca, token, agent) = with_agent(&t, "Luca").await;
     let mut computer = Computer::new(&t, luca, &model, &omp).await;
+    std::fs::write(computer.data.0.with_extension("yml"), model.judged()).unwrap();
     computer.run(&server.address);
     let desk = Screen::new(&server.address, "desk", &token);
     desk.ready().await;
@@ -211,6 +214,30 @@ async fn what_leaves_is_never_proposed_and_a_no_ends_the_proposal() {
         .count();
     assert_eq!(offers, 1);
     assert!(t.db.rules(luca).await.unwrap().is_empty());
+
+    // A rule silences nothing that leaves: what it covers is still looked at, and asked when money moves.
+    let paid = desk.start(agent).await;
+    for _ in 0..3 {
+        assert!(given(&desk, paid, bash("echo sends-money")).await);
+        answer(&desk, paid, Decision::Allow).await;
+    }
+    desk.until(paid, "a rule proposed", |s| offer(s).is_some())
+        .await;
+    let (request, ..) = offer(&desk.shown(paid)).unwrap();
+    desk.app.answer_offer(paid, request, true).await.unwrap();
+    desk.until(paid, "given", |s| {
+        offer(s).is_some_and(|(_, _, given)| given == Some(true))
+    })
+    .await;
+    assert!(given(&desk, paid, bash("echo sends-money")).await, "asked");
+    assert!(desk.shown(paid).work.iter().any(|work| matches!(
+        work.did,
+        Did::Judged {
+            asked: true,
+            grounds: Grounds::Leaves { .. },
+            ..
+        }
+    )));
     drop(computer);
     t.end().await;
 }

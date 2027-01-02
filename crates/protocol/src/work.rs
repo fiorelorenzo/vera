@@ -556,6 +556,8 @@ pub struct Same {
     pub folder: String,
     /// Tells this act from every other: two that have the same are the same act.
     pub key: String,
+    /// What the code of the folder holds, for a command: a rule passes while it is what was last said yes to.
+    pub seen: String,
 }
 
 /// How long a rule lasts from the yes that gave it.

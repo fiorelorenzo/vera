@@ -11,7 +11,7 @@ const all = words({
 		reading: "Leggo le regole…",
 		retry: "Riprova",
 		unread: "Le regole si leggono quando c'è la connessione.",
-		change: "Modifiche a",
+		change: "Qualsiasi modifica a",
 		where: (agent: string, folder: string, computer: string) => `${agent} in ${folder} su ${computer}`,
 		until: (date: string) => `fino al ${date}`,
 		never: "mai usata",
@@ -26,7 +26,7 @@ const all = words({
 		reading: "Reading the rules…",
 		retry: "Retry",
 		unread: "The rules are read when there is a connection.",
-		change: "Changes to",
+		change: "Any change to",
 		where: (agent: string, folder: string, computer: string) => `${agent} in ${folder} on ${computer}`,
 		until: (date: string) => `until ${date}`,
 		never: "never used",
@@ -88,6 +88,10 @@ export function Rules() {
 				<ul>
 					{list?.map((rule) => {
 						const act = rule.act.act === "command" ? rule.act.line : rule.act.file;
+						// Two folders of one name are told apart by the one each is in: a phone has no full path to hover.
+						const name = named(rule.folder);
+						const twice = list?.some((other) => other.folder !== rule.folder && named(other.folder) === name);
+						const folder = twice ? rule.folder.split(/[\\/]/).filter(Boolean).slice(-2).join("/") : name;
 						return (
 							<li key={rule.id}>
 								<div>
@@ -95,7 +99,7 @@ export function Rules() {
 									<code>{act}</code>
 									<p className={look.quiet} title={rule.folder}>
 										{[
-											say.where(rule.agent, named(rule.folder), rule.computer),
+											say.where(rule.agent, folder, rule.computer),
 											say.until(format.day(rule.until)),
 											rule.used === 0 ? say.never : say.used(rule.used),
 										].join(" · ")}

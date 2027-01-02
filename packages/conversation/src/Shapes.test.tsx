@@ -43,6 +43,7 @@ test.each(shapes)("$name", async (shape) => {
 		offline: false,
 		computer: "Portatile",
 		folders: undefined,
+		chooser: undefined,
 		sending: new Set(),
 		refused: new Map(),
 		yours: true,

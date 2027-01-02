@@ -167,6 +167,7 @@ const live = (more: Partial<Live> = {}): Live => ({
 	offline: false,
 	computer: PORTATILE.name,
 	folders: undefined,
+	chooser: undefined,
 	sending: new Set(),
 	refused: new Map(),
 	yours: true,
@@ -287,15 +288,25 @@ export function WorkStates() {
 				<Segment items={[request("r5", permission({ call: "bash: pnpm deploy" }))]} />
 			</With>
 			{/* A folder proposed, worked on in a copy or as it is, and one the computer does not share. */}
-			<With>
+			<With
+				value={{
+					folders: {
+						computer: "c1",
+						shared: [
+							{ path: "/Users/luca/Sites/catalogo", copy: true },
+							{ path: "/Users/luca/Preventivi", copy: false },
+						],
+					},
+				}}
+			>
 				<Segment
 					items={[
-						request("f1", { kind: "folder", name: "catalogo", path: "/Users/luca/Sites/catalogo", copy: true }),
-						request("f2", { kind: "folder", name: "Preventivi", path: "/Users/luca/Preventivi", copy: false }),
+						request("f1", { kind: "folder", name: "catalogo", path: "Sites/catalogo", copy: true }),
+						request("f2", { kind: "folder", name: "Preventivi", path: "luca/Preventivi", copy: false }),
 						request("f3", { kind: "folder", name: "Foto", path: null, copy: false }),
 						request(
 							"f4",
-							{ kind: "folder", name: "catalogo", path: "/Users/luca/Sites/catalogo", copy: true },
+							{ kind: "folder", name: "catalogo", path: "Sites/catalogo", copy: true },
 							closed({ kind: "decided", decision: "allow" }),
 						),
 						request(
@@ -314,7 +325,7 @@ export function WorkStates() {
 							did: "offer",
 							request: "o1",
 							act: { act: "command", line: "pnpm test --filter catalogo" },
-							folder: "/Users/luca/Sites/catalogo",
+							folder: "catalogo",
 							until: AT,
 							given: null,
 						}),
@@ -322,7 +333,7 @@ export function WorkStates() {
 							did: "offer",
 							request: "o2",
 							act: { act: "change", file: "src/catalogo.ts" },
-							folder: "/Users/luca/Sites/catalogo",
+							folder: "catalogo",
 							until: AT,
 							given: true,
 						}),
@@ -330,7 +341,7 @@ export function WorkStates() {
 							did: "offer",
 							request: "o3",
 							act: { act: "command", line: "ls" },
-							folder: "/Users/luca/Sites/catalogo",
+							folder: "catalogo",
 							until: AT,
 							given: false,
 						}),
@@ -344,7 +355,7 @@ export function WorkStates() {
 							did: "offer",
 							request: "o4",
 							act: { act: "command", line: "make check" },
-							folder: "/Users/luca/Sites/catalogo",
+							folder: "catalogo",
 							until: AT,
 							given: null,
 						}),

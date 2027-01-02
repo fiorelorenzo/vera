@@ -84,6 +84,7 @@ const live: Live = {
 	offline: false,
 	computer: "Portatile",
 	folders: undefined,
+	chooser: undefined,
 	sending: new Set(["w1"]),
 	refused: new Map(),
 	yours: true,

@@ -11,14 +11,16 @@ const all = words({
 	it: {
 		title: (agent: string, folder: string) => `${agent} vuole lavorare nella cartella ${folder}`,
 		on: "Sul computer",
-		copy: "Lavora su una copia, che torna come commit.",
-		direct: "Scrive direttamente lì.",
+		copy: "Lavora su una copia: i tuoi file restano come sono, le modifiche vanno a parte.",
+		direct: "Cambia i file direttamente lì.",
+		stays: "Resta scelta finché non la togli sopra il campo.",
 		yes: "Lavora lì",
 		no: "Senza cartella",
+		choose: "Scegli cartella",
 		notShared: "La cartella non è condivisa.",
 		how: (computer: string) =>
 			`Per condividerla, apri Vera su ${computer}, premi l'icona della cartella accanto al campo e scegli Nuova cartella.`,
-		headless: "Se lì non c'è l'app:",
+		headless: "Se lì non c'è l'app",
 		command: "vera-runner folders share <percorso della cartella>",
 		theirs: "Decide chi ha avviato il lavoro.",
 		early: "La scheda si era appena mossa: premi di nuovo.",
@@ -30,14 +32,16 @@ const all = words({
 	en: {
 		title: (agent: string, folder: string) => `${agent} wants to work in the folder ${folder}`,
 		on: "On the computer",
-		copy: "It works on a copy that comes back as commits.",
-		direct: "It writes there directly.",
+		copy: "It works on a copy: your files stay as they are, the changes are kept apart.",
+		direct: "It changes the files there.",
+		stays: "It stays chosen until you remove it above the field.",
 		yes: "Work there",
 		no: "Without it",
+		choose: "Choose folder",
 		notShared: "The folder is not shared.",
 		how: (computer: string) =>
 			`To share it, open Vera on ${computer}, press the folder icon beside the field and choose New folder.`,
-		headless: "With no app there:",
+		headless: "With no app there",
 		command: "vera-runner folders share <path of the folder>",
 		theirs: "Who gave the work decides.",
 		early: "The card had just moved: press again.",
@@ -70,13 +74,14 @@ export function FolderCard({ request, ask }: { request: RequestId; ask: Folder }
 	}, [onWay, refused]);
 	const busy = onWay || chose !== undefined;
 	const name = visible(ask.name);
-	// Shared when the card was made, or since: by its last part, which is the name it goes by.
-	const path =
-		ask.path ??
-		live.folders?.paths.find(
-			(path) => path.split(/[\\/]/).filter(Boolean).pop()?.toLocaleLowerCase() === ask.name.toLocaleLowerCase(),
-		);
-	const folder = path !== undefined && live.folders ? { computer: live.folders.computer, path } : undefined;
+	// The card says where by the last folders alone; the whole path is one the computer shares, also since the card.
+	const said = (ask.path ?? ask.name).replaceAll("\\", "/").toLocaleLowerCase();
+	const found = live.folders?.shared.find(({ path }) =>
+		`/${path.replaceAll("\\", "/").toLocaleLowerCase()}`.endsWith(`/${said}`),
+	);
+	const folder = found && live.folders ? { computer: live.folders.computer, path: found.path } : undefined;
+	// Not shared yet, on the computer the app runs on: its folder chooser is the way, with no instructions.
+	const chooser = folder ? undefined : live.chooser;
 
 	const press = (event: MouseEvent, answer: "yes" | "no", send: () => Promise<void>) => {
 		if (busy || !still.accepts(event)) return;
@@ -125,6 +130,27 @@ export function FolderCard({ request, ask }: { request: RequestId; ask: Folder }
 									{say.yes}
 								</Button>
 							)}
+							{chooser && (
+								<Button
+									kind="main"
+									busy={chooser.busy || (busy && chose === "yes")}
+									aria-disabled={busy || chooser.busy || undefined}
+									onClick={(event) => {
+										if (busy || chooser.busy || !still.accepts(event)) return;
+										setFailed(false);
+										// What is picked there is shared by its own yes, and taken by this card.
+										chooser.pick((picked) => {
+											setChose("yes");
+											live.actions.workIn(request, picked).catch(() => {
+												setChose(undefined);
+												setFailed(true);
+											});
+										});
+									}}
+								>
+									{say.choose}
+								</Button>
+							)}
 						</>
 					)
 				}
@@ -135,21 +161,23 @@ export function FolderCard({ request, ask }: { request: RequestId; ask: Folder }
 							{say.on} <strong>{live.computer}</strong>
 						</p>
 					)}
-					{ask.path !== null ? (
+					{folder ? (
 						<>
-							<p className={look.path}>{visible(ask.path)}</p>
-							<p>{ask.copy ? say.copy : say.direct}</p>
+							<p className={look.path}>{visible(folder.path)}</p>
+							{/* What the agent's computer said of it, or for one shared since what its folders say. */}
+							<p>{(ask.path === null ? found?.copy : ask.copy) ? say.copy : say.direct}</p>
+							<p className={look.why}>{say.stays}</p>
 						</>
 					) : (
 						<>
-							{!folder && <p>{say.notShared}</p>}
-							{!folder && live.computer && <p>{say.how(live.computer)}</p>}
-							{!folder && (
-								<p className={look.why}>
-									{say.headless} <code>{say.command}</code>
-								</p>
+							<p>{say.notShared}</p>
+							{!chooser && live.computer && <p>{say.how(live.computer)}</p>}
+							{!chooser && (
+								<details className={look.headless}>
+									<summary>{say.headless}</summary>
+									<code>{say.command}</code>
+								</details>
 							)}
-							{folder && <p className={look.path}>{folder.path}</p>}
 						</>
 					)}
 				</div>

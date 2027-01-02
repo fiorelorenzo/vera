@@ -17,7 +17,7 @@ mod shell;
 pub use files::{Added, Roots, Written, current, ends, remember, remember_added};
 pub use judge::{Judge, LOOK_WITHIN, Look};
 pub use keep::keep;
-pub use same::same;
+pub use same::{Alike, same};
 pub use scripts::scripts;
 pub use shell::defines;
 pub use vera_omp::Facts;

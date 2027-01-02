@@ -100,6 +100,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			offline: false,
 			computer: "Portatile",
 			folders: undefined,
+			chooser: undefined,
 			sending: new Set(),
 			refused: new Map(),
 			yours: true,
