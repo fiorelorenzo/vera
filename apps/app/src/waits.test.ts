@@ -663,7 +663,7 @@ test("a wait is said to who does not see it, and a busy button keeps its name", 
 	const page = await open({ state: world(), silent: ["devices"], slow: { create_agent: 60_000 } });
 	await settings(page, "Dispositivi");
 	await announced(page, "Carico i dispositivi…");
-	await press(page, "Chiudi");
+	await press(page, "Torna a Vera");
 	await press(page, "Nuovo agente");
 	await page.type("main form input[type=text]", "Ada");
 	await press(page, "Crea Ada");

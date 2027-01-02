@@ -229,13 +229,43 @@ describe("settings", () => {
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, "luca@example.com");
 		expect(await page.$eval("[data-settings-pages]", (e) => e.getClientRects().length)).toBe(0);
-		await press(page, "Indietro");
-		await page.waitForFunction(() => document.querySelector("[data-settings-pages]")?.getClientRects().length);
-		await press(page, "Indietro");
+		// The arrow says where it goes, and Escape and the system's back do what it does.
+		for (const leave of [
+			() => press(page, "Torna alle impostazioni"),
+			() => page.keyboard.press("Escape"),
+			() => page.goBack(),
+		]) {
+			await leave();
+			await page.waitForFunction(() => document.querySelector("[data-settings-pages]")?.getClientRects().length);
+			await press(page, "Accesso", "[data-settings-pages] button");
+			await has(page, "luca@example.com");
+		}
+		await press(page, "Torna alle impostazioni");
+		await press(page, "Torna a Vera");
 		await title(page, "Vera");
 		await page.waitForSelector("nav li");
 		await page.done();
 	}, 30_000);
+
+	test("has one way back, no cross and nothing of the app over it, whatever way it was opened", async () => {
+		for (const leave of ["arrow", "Escape", "system"] as const) {
+			const page = await open({ state: world() });
+			await press(page, "Il tuo menu");
+			// From the menu straight to a page: one step, and one back leaves.
+			await page.click("[role=menu] button:first-child");
+			await has(page, "Usa l'impronta");
+			expect(await page.$("[aria-label='Chiudi']")).toBeNull();
+			expect(await page.$eval("header [aria-label='Il tuo menu']", (e) => (e as HTMLElement).offsetParent)).toBeNull();
+			expect(
+				await page.$$eval("[data-way-back]", (all) => all.filter((e) => (e as HTMLElement).offsetParent).length),
+			).toBe(1);
+			if (leave === "arrow") await press(page, "Torna a Vera");
+			else if (leave === "Escape") await page.keyboard.press("Escape");
+			else await page.goBack();
+			await title(page, "Vera");
+			await page.done();
+		}
+	}, 60_000);
 
 	test("shows the list beside the first page where there is room, searches it, and one back leaves", async () => {
 		const page = await open({ state: world() });
@@ -245,11 +275,17 @@ describe("settings", () => {
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, "Usa l'impronta");
 		await press(page, "Dispositivi", "[data-settings-pages] button");
-		await page.type("input[type=search]", "passkey");
-		expect(await page.$$eval("[data-settings-pages] li", (all) => all.map((e) => e.textContent))).toEqual(["Accesso"]);
+		await page.type("input[type=search]", "yolo");
+		await page.click("[aria-label=Risultati] button");
+		// The page it is on, with it marked and under the keys.
+		await page.waitForFunction(() => document.activeElement?.closest("[data-found]"));
+		expect(await page.$eval("[data-found]", (e) => e.getAttribute("data-setting"))).toBe("yolo");
 		await page.type("input[type=search]", " nothing");
-		await has(page, "Nessuna pagina parla di questo");
-		await press(page, "Chiudi");
+		await has(page, "Nessun risultato.");
+		// Escape empties the search first, and then leaves.
+		await page.keyboard.press("Escape");
+		expect(await page.$eval("input[type=search]", (e) => (e as HTMLInputElement).value)).toBe("");
+		await page.keyboard.press("Escape");
 		await title(page, "Vera");
 		await page.done();
 	}, 30_000);
@@ -375,7 +411,7 @@ describe("devices", () => {
 		await has(page, "Rimuovere anche il computer?");
 		await press(page, "Rimuovilo");
 		await has(page, "Il server non risponde");
-		await press(page, "Chiudi");
+		await press(page, "Torna a Vera");
 		await title(page, "Vera");
 		await settings(page);
 		await press(page, "Dispositivi", "[data-settings-pages] button");

@@ -20,6 +20,12 @@
 	color: var(--on-agent);
 	font-weight: var(--weight-strong);
 }
+.danger {
+	padding-inline: var(--space-5);
+	background: var(--danger);
+	color: var(--surface);
+	font-weight: var(--weight-strong);
+}
 .second {
 	background: var(--surface-2);
 	font-weight: var(--weight-medium);

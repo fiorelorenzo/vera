@@ -32,7 +32,7 @@ const TEAMS = JSON.parse(process.env.VERA_TEAMS ?? "{}") as Record<string, strin
 const WORDS = {
 	it: {
 		menu: "Il tuo menu",
-		page: "Modelli e account",
+		page: "Modelli",
 		open: "Apri la pagina di accesso",
 		confirm: "Conferma",
 		close: "Chiudi",
@@ -56,7 +56,7 @@ const WORDS = {
 	},
 	en: {
 		menu: "Your menu",
-		page: "Models and accounts",
+		page: "Models",
 		open: "Open the sign-in page",
 		confirm: "Confirm",
 		close: "Close",

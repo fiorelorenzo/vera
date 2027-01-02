@@ -8,7 +8,7 @@ import look from "./Work.module.css";
 const all = words({
 	it: {
 		/** Where model accounts are looked after, as the sentences below name it. */
-		models: "Impostazioni, Modelli e account",
+		models: "Impostazioni, Modelli",
 		gaveUp: plural({
 			one: "Il lavoro si è interrotto {n} volta senza nulla di nuovo ed è stato lasciato lì.",
 			other: "Il lavoro si è interrotto {n} volte di fila senza nulla di nuovo ed è stato lasciato lì.",
@@ -53,9 +53,9 @@ const all = words({
 		wroteElsewhere: "ha scritto in un posto diverso da quello atteso:",
 		diskFull: "Il disco del computer è pieno: libera spazio, poi invia di nuovo.",
 		noAccount:
-			"Non hai ancora un account per i modelli: le tue parole aspettano. Collegane uno in Impostazioni, Modelli e account.",
+			"Non hai ancora un account per i modelli: le tue parole aspettano. Collegane uno in Impostazioni, Modelli.",
 		askPlan:
-			"Il team non può ancora pagare questo lavoro: le tue parole aspettano. Per usare il tuo abbonamento personale, di' di sì in Impostazioni, Modelli e account.",
+			"Il team non può ancora pagare questo lavoro: le tue parole aspettano. Per usare il tuo abbonamento personale, di' di sì in Impostazioni, Modelli.",
 		theirAccount: "Chi ha avviato il lavoro deve sistemare il suo account per i modelli.",
 		planOver: (who: string) => `Il piano ${who} è finito`,
 		limitOver: (who: string) => `Il limite di ${who} è raggiunto`,
@@ -91,7 +91,7 @@ const all = words({
 		under: "meno di",
 	},
 	en: {
-		models: "Settings, Models and accounts",
+		models: "Settings, Models",
 		gaveUp: plural({
 			one: "The work was cut off {n} time with nothing new and was left there.",
 			other: "The work was cut off {n} times in a row with nothing new and was left there.",
@@ -136,9 +136,9 @@ const all = words({
 		wroteElsewhere: "wrote somewhere else than expected:",
 		diskFull: "The computer's disk is full: free some room, then send again.",
 		noAccount:
-			"You have no model account connected yet: your words wait. Connect one in Settings, Models and accounts.",
+			"You have no model account connected yet: your words wait. Connect one in Settings, Models.",
 		askPlan:
-			"The team cannot pay for this work yet: your words wait. To use your own subscription, say yes in Settings, Models and accounts.",
+			"The team cannot pay for this work yet: your words wait. To use your own subscription, say yes in Settings, Models.",
 		theirAccount: "Who started the work has to see to their model account.",
 		planOver: (who: string) => `The ${who} plan is used up`,
 		limitOver: (who: string) => `The ${who} limit is reached`,

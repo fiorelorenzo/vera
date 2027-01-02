@@ -1,7 +1,7 @@
 import type { AgentId, ConversationId, SpaceId } from "@vera/client";
 import { useCallback, useEffect, useState } from "react";
 
-export type SettingsPage = "models" | "devices" | "ways" | "permissions";
+export type SettingsPage = "models" | "devices" | "ways" | "permissions" | "licences";
 
 /** What is in view: a conversation, the chat with an agent, a new job, a new agent, or with none of them Today. */
 export type Where = {
@@ -79,26 +79,27 @@ export function useRoute() {
 	const openJobs = useCallback(() => {
 		if (!step()?.jobs) go({ ...where(), jobs: true }, true);
 	}, [go]);
-	const openSettings = useCallback(() => {
-		go({ ...where(), settings: { page: null, deep: false } }, true);
-	}, [go]);
+	// One step over where the person was, on the page asked for, so that back returns there. Asked for again from inside,
+	// it takes that step's place: back never goes from settings to settings that look the same.
+	const openSettings = useCallback(
+		(page: SettingsPage | null = null, team?: SpaceId) => {
+			const now = step()?.settings;
+			const settings = { page, deep: !!now?.deep, ...(team ? { team } : {}) };
+			go({ ...where(), settings }, !now);
+		},
+		[go],
+	);
+	/** From the list or a page to a page. `push` where the list was all there was, so that back comes to it. */
 	const openPage = useCallback(
-		(page: SettingsPage) => {
+		(page: SettingsPage, push: boolean) => {
 			const now = step();
 			if (!now?.settings) return;
-			const first = !now.settings.page;
-			go({ ...now, settings: { page, deep: first || now.settings.deep } }, first);
+			const left = push && !now.settings.page;
+			go({ ...now, settings: { page, deep: left || now.settings.deep } }, left);
 		},
 		[go],
 	);
-	// One step over where the person was, so that back returns there.
-	const openModels = useCallback(
-		(team?: SpaceId) => {
-			const settings = { page: "models" as const, deep: false, ...(team ? { team } : {}) };
-			go({ ...where(), settings }, true);
-		},
-		[go],
-	);
+	const openModels = useCallback((team?: SpaceId) => openSettings("models", team), [openSettings]);
 	const closeSettings = useCallback(() => {
 		const settings = step()?.settings;
 		if (settings) history.go(settings.deep ? -2 : -1);

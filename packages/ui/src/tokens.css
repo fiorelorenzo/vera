@@ -112,8 +112,6 @@
 	--aside: 21.25rem;
 	/* The list of the pages of settings, beside a page. */
 	--pages: 15.625rem;
-	/* The widest a surface over the whole of a large screen is. */
-	--sheet-wide: 67.5rem;
 	/* The buttons of the way in. */
 	--entry: 22.5rem;
 	--sheet-height: 82dvh;

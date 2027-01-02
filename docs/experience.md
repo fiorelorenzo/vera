@@ -101,7 +101,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2026-12-30 | Staying signed in | Only the access of each site is kept, encrypted. No full profile |
 | 2026-12-30 | The whole screen of a computer | Opens only when a program needs it |
 | 2026-12-30 | What an administrator cannot take away | Private chats, passwords and the confirmation of payments |
-| 2026-12-30 | Subscription used up and a reserve paid by use | Goes on by use within the limit, and says so. Only with an account the person chose for it: put in the chain by hand, or with the one yes in Models and accounts, off until given |
+| 2026-12-30 | Subscription used up and a reserve paid by use | Goes on by use within the limit, and says so. Only with an account the person chose for it: put in the chain by hand, or with the one yes in Models, off until given |
 | 2026-12-30 | Cloud computers and the limit in money | They count, since they are paid by use |
 | 2026-12-30 | Calling an agent while using other programs | A shortcut on the computer and a widget on the phone |
 | 2026-12-30 | A choice that can be undone and gets no answer | The agent goes on with its advice at the time it said, and says so. Never for payments, messages or publications. This replaces the rule of 29 December for these choices |
@@ -320,11 +320,11 @@ The top bar shows only where the person is, with a count of the other agents tha
 
 ## Settings pages
 
-One place with a search, a list of pages on the left on the desktop and one page at a time on the phone. The personal menu keeps only settings, passwords, repeated work and new agent.
+Settings are a place, not a panel (2 January 2027). They take the window: a column of sections with a search, and the page of the chosen one beside it. On a phone the sections are the first page. There is one way back, at the top left, that says where it goes; Escape and the back of the system do what it does. There is no cross and no window over another: confirming, typing a key, waiting for a sign-in and reading a failure happen in the row they are about. The personal menu keeps only settings, passwords, repeated work and new agent.
 
 | Page | What it does |
 | -- | -- |
-| Models and accounts | Three profiles (fast, balanced, best). Under them each kind of work with its model and the reserves used when a limit is reached. With a subscription and an account paid by use, one switch, off until turned on, lets that account go on when the subscriptions cannot: without it a profile never takes it. Accounts show their limits and when they restart |
+| Models | Three profiles (fast, balanced, best). Under them each kind of work with its model and the reserves used when a limit is reached. With a subscription and an account paid by use, one switch, off until turned on, lets that account go on when the subscriptions cannot: without it a profile never takes it. Accounts show their limits and when they restart |
 | Connectors | Every service with its accounts, the agents that may use it and one of three permissions. An expired access comes first and is marked in the list. New services start read only, for one agent |
 | Memory | Subjects as circles sized by how much is known, facts with their source and date, corrected in place or forgotten with undo. Two facts that disagree become one question |
 | Skills | Instructions in plain words, who uses them, where they come from. A change made by an agent is shown and can be undone |
