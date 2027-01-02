@@ -15,6 +15,7 @@ const LENGTH = 6;
 /**
  * The six numbers of a mail, drawn as six places over one field: a paste and the system's autofill fill them at once.
  * Whatever is written that is not a number is left out. `busy` while they are checked, and they say so by moving.
+ * Numbers that were refused stay, to be compared with the mail; what is written or pasted after all six replaces them.
  */
 export function CodeField({
 	label,
@@ -43,6 +44,8 @@ export function CodeField({
 			<div className={look.places} aria-busy={busy || undefined} data-wrong={error ? "" : undefined}>
 				<input
 					id={id}
+					// Over the places on purpose: what it shows of its own is unseen.
+					data-covers=""
 					value={value}
 					inputMode="numeric"
 					autoComplete="one-time-code"
@@ -52,7 +55,13 @@ export function CodeField({
 					readOnly={busy}
 					aria-invalid={!!error}
 					aria-describedby={error ? wrong : undefined}
-					onChange={(event) => onChange(event.target.value.replace(/\D/g, "").slice(0, LENGTH))}
+					onChange={(event) => {
+						let typed = event.target.value.replace(/\D/g, "");
+						if (error && value.length === LENGTH && typed.length > LENGTH && typed.startsWith(value)) {
+							typed = typed.slice(LENGTH);
+						}
+						onChange(typed.slice(0, LENGTH));
+					}}
 				/>
 				{Array.from({ length: LENGTH }, (_, at) => (
 					// The places are where they stand: never moved, never taken out.

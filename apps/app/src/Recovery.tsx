@@ -139,7 +139,8 @@ export function Warnings({ me, standing, onChanged }: { me: Account; standing: S
 			{/* A section of its own: the title of a dialog is a header, which in the one of the app would be a second. */}
 			<section>
 				<NewDevice waiting={me.waiting} onChanged={onChanged} />
-				<Invited shown={standing.invited} />
+				{/* A held device takes no invitation: it keeps it, and offers it after the yes. */}
+				<Invited shown={standing.invited && me.held_until === null} />
 			</section>
 		</>
 	);
@@ -156,6 +157,8 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 	const [asked, setAsked] = useState<string>();
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string>();
+	/** What the last answer did, and what there is to do next. */
+	const [outcome, setOutcome] = useState<string>();
 	const device = waiting[0];
 	const more = device
 		? say.newMore.replace("{name}", device.name).replace("{date}", format.dateTime(device.made_at))
@@ -172,6 +175,7 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 			const done = await what();
 			if (done) {
 				announce(done);
+				setOutcome(done);
 				setAsked(undefined);
 			}
 		} catch (error) {
@@ -183,6 +187,15 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 
 	return (
 		<>
+			{outcome && (
+				<Notice
+					tone="warning"
+					icon="check"
+					action={{ label: say.seen, icon: "close", onAct: () => setOutcome(undefined) }}
+				>
+					{outcome}
+				</Notice>
+			)}
 			{device && (
 				<Notice
 					tone="warning"
@@ -205,19 +218,6 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 						{failed && <Notice tone="warning">{failed}</Notice>}
 						<div className={look.choice}>
 							<Button
-								kind="quiet"
-								busy={busy}
-								onClick={() =>
-									void answer(async () =>
-										(await signOutDevice(device.id, device.name))
-											? say.thrown.replace("{name}", device.name)
-											: undefined,
-									)
-								}
-							>
-								{say.no}
-							</Button>
-							<Button
 								kind="main"
 								busy={busy}
 								onClick={() =>
@@ -229,6 +229,20 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 							>
 								{say.yes}
 							</Button>
+							<Button
+								kind="quiet"
+								className={look.away ?? ""}
+								busy={busy}
+								onClick={() =>
+									void answer(async () =>
+										(await signOutDevice(device.id, device.name))
+											? say.thrown.replace("{name}", device.name)
+											: undefined,
+									)
+								}
+							>
+								{say.no}
+							</Button>
 						</div>
 					</>
 				)}
@@ -237,13 +251,14 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 	);
 }
 
-/** An invitation whose link was opened by somebody who is in already. */
+/** An invitation whose link was opened by somebody who is in already: a line, and the question when asked for. */
 function Invited({ shown }: { shown: boolean }) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const [found, setFound] = useState<Invitation>();
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string>();
+	const [open, setOpen] = useState(false);
 	useEffect(() => {
 		if (!shown) return setFound(undefined);
 		invitation().then(
@@ -251,7 +266,6 @@ function Invited({ shown }: { shown: boolean }) {
 			() => {},
 		);
 	}, [shown]);
-	const open = shown && !!found;
 	const fill = (text: string) => text.replace("{by}", found?.by ?? "").replace("{team}", found?.team ?? "Vera");
 	const join = () => {
 		setBusy(true);
@@ -260,21 +274,27 @@ function Invited({ shown }: { shown: boolean }) {
 			.catch((error) => setFailed(said[failureOf(error)]))
 			.finally(() => setBusy(false));
 	};
+	if (!shown || !found) return null;
 	return (
-		<Dialog open={open} onClose={() => void forgetInvitation()} title={fill(say.invitedTitle)}>
-			<p tabIndex={-1} data-autofocus>
-				{fill(say.invitedMore)}
-			</p>
-			{failed && <Notice tone="warning">{failed}</Notice>}
-			<div className={look.choice}>
-				<Button kind="quiet" onClick={() => void forgetInvitation()}>
-					{say.notNow}
-				</Button>
-				<Button kind="main" busy={busy} onClick={join}>
-					{say.join}
-				</Button>
-			</div>
-		</Dialog>
+		<>
+			<Notice tone="warning" icon="person" action={{ label: say.see, onAct: () => setOpen(true) }}>
+				{fill(say.invitedTitle)}
+			</Notice>
+			<Dialog open={open} onClose={() => setOpen(false)} title={fill(say.invitedTitle)}>
+				<p tabIndex={-1} data-autofocus>
+					{fill(say.invitedMore)}
+				</p>
+				{failed && <Notice tone="warning">{failed}</Notice>}
+				<div className={look.choice}>
+					<Button kind="main" busy={busy} onClick={join}>
+						{say.join}
+					</Button>
+					<Button kind="quiet" onClick={() => void forgetInvitation()}>
+						{say.notNow}
+					</Button>
+				</div>
+			</Dialog>
+		</>
 	);
 }
 

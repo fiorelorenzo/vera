@@ -19,6 +19,7 @@ const all = words({
 		copied: "Copiati",
 		done: "Fatto",
 		resend: "Rimanda",
+		retry: "Riprova",
 	},
 	en: {
 		title: "Recovery codes",
@@ -30,6 +31,7 @@ const all = words({
 		copied: "Copied",
 		done: "Done",
 		resend: "Send again",
+		retry: "Retry",
 	},
 });
 
@@ -85,10 +87,7 @@ function Making({ email, onClose, onMade }: { email: string; onClose(): void; on
 					setCodes(made);
 					onMade();
 				},
-				(error) => {
-					setFailed(failureOf(error));
-					setTyped("");
-				},
+				(error) => setFailed(failureOf(error)),
 			)
 			.finally(() => setBusy(false));
 	};
@@ -140,6 +139,11 @@ function Making({ email, onClose, onMade }: { email: string; onClose(): void; on
 					<Button kind="quiet" onClick={send}>
 						{say.resend}
 					</Button>
+					{failed && !numbers && typed.length === 6 && (
+						<Button kind="main" busy={busy} onClick={() => type(typed)}>
+							{say.retry}
+						</Button>
+					)}
 				</div>
 			)}
 		</div>

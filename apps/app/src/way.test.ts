@@ -135,7 +135,8 @@ describe("the way in", () => {
 		);
 		await page.type(field, "111111");
 		await has(page, "I numeri non sono giusti");
-		expect(await page.$eval(field, (e) => (e as HTMLInputElement).value)).toBe("");
+		// They stay to be compared with the mail, and the next ones take their place.
+		expect(await page.$eval(field, (e) => (e as HTMLInputElement).value)).toBe("111111");
 		await page.type(field, "123456");
 		await page.waitForSelector("nav");
 		expect(await calls(page, "type_numbers")).toEqual([
@@ -191,7 +192,7 @@ describe("the way in", () => {
 	test("with a fingerprint kept here it is one press, and the mail is one more", async () => {
 		const kept = { mail: true, outside: "Google", finger: "Luca Ferri", numbers_sent_to: null };
 		const page = await open({ state: { ...out, entrance: kept } });
-		await title(page, "Rieccoti");
+		await title(page, "Rieccoti, Luca Ferri");
 		await press(page, "Entra con l'impronta");
 		await title(page, "Continua nel browser");
 		expect(await calls(page, "sign_in")).toHaveLength(1);
@@ -314,12 +315,15 @@ describe("settings", () => {
 		const done = { ...world().conversations[0], stands: "done" };
 		const page = await open({ state: world({ conversations: [done] }) });
 		await has(page, "Vuoi entrare con l'impronta la prossima volta?");
+		// A line, not a dialog: whoever is typing keeps their keys.
+		expect(await page.$("dialog[open]")).toBeNull();
+		await press(page, "Vedi");
 		await press(page, "Non ora", "dialog[open] button");
 		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
 		await page.reload();
 		await page.waitForSelector("nav li");
 		await new Promise((resolve) => setTimeout(resolve, 300));
-		expect(await page.$("dialog[open]")).toBeNull();
+		expect(await page.evaluate(() => document.body.innerText)).not.toContain("la prossima volta");
 		expect(await calls(page, "save_finger")).toEqual([]);
 		await page.done();
 	}, 30_000);

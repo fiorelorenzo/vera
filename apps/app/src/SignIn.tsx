@@ -24,6 +24,7 @@ import {
 	Button,
 	CodeField,
 	Field,
+	Icon,
 	IconButton,
 	LanguageContext,
 	type Mood,
@@ -45,14 +46,13 @@ const all = words({
 		title: "Crea il tuo account",
 		waits: "Il tuo primo agente ti aspetta.",
 		back_in: "Rientra",
-		hello: "Rieccoti",
+		hello: "Rieccoti, {name}",
 		invited: "{by} ti ha invitato in",
 		invitedAccount: "Ti hanno invitato in Vera.",
 		team: "Il team vede i lavori di {team}. Chat e password restano solo tue.",
 		outside: "Continua con {provider}",
 		or: "oppure",
 		mail: "La tua mail",
-		mailExample: "nome@esempio.it",
 		next: "Continua",
 		nothing: "Questo server non manda mail e non ha Google: da qui non si può entrare.",
 		without: "Prova senza account",
@@ -60,7 +60,7 @@ const all = words({
 		check: "Controlla la mail",
 		sentTo: "Abbiamo mandato 6 numeri a",
 		numbers: "I 6 numeri",
-		fill: "Se il sistema lo permette, si compilano da soli.",
+		fill: "Se il dispositivo lo permette, si compilano da soli.",
 		resend: "Non è arrivata? Rimandala",
 		resendIn: "Puoi rimandarla tra {n} s",
 		resent: "Mandata di nuovo.",
@@ -91,14 +91,13 @@ const all = words({
 		title: "Create your account",
 		waits: "Your first agent is waiting.",
 		back_in: "Get back in",
-		hello: "Welcome back",
+		hello: "Welcome back, {name}",
 		invited: "{by} invited you to",
 		invitedAccount: "You are invited to Vera.",
 		team: "The team sees the work of {team}. Chats and passwords stay yours.",
 		outside: "Continue with {provider}",
 		or: "or",
 		mail: "Your email",
-		mailExample: "name@example.com",
 		next: "Continue",
 		nothing: "This server sends no mail and has no Google: nobody can get in from here.",
 		without: "Try without an account",
@@ -106,7 +105,7 @@ const all = words({
 		check: "Check your mail",
 		sentTo: "We sent 6 numbers to",
 		numbers: "The 6 numbers",
-		fill: "Where the system allows, they fill by themselves.",
+		fill: "Where your device allows, they fill by themselves.",
 		resend: "Did not arrive? Send it again",
 		resendIn: "You can send it again in {n} s",
 		resent: "Sent again.",
@@ -227,7 +226,8 @@ export function SignIn({
 		} catch (error) {
 			const why = failureOf(error);
 			setFailed(why);
-			if (why === "wrong_numbers" || why === "numbers_over") setCode("");
+			// What was typed stays, on the step where it is corrected, also when the name was already asked.
+			if (why === "wrong_numbers" || why === "numbers_over") setNewcomer(false);
 			if (why === "numbers_over") setWait(0);
 		}
 		setBusy(false);
@@ -301,7 +301,7 @@ export function SignIn({
 		entering: say.entering,
 		name: say.ask,
 		numbers: say.check,
-		finger: say.hello,
+		finger: say.hello.replace("{name}", door?.finger ?? ""),
 		start: invite?.team ?? (note === "ended" || note === "kept" ? say.back_in : say.title),
 	}[step];
 	const ignored = !!without && step === "start";
@@ -330,8 +330,16 @@ export function SignIn({
 	} else if (step === "name") {
 		under = (
 			<form className={look.actions} onSubmit={named}>
-				<Field label={say.name} value={name} onChange={setName} maxLength={100} autoComplete="name" autoFocus />
-				<Button {...attends} type="submit" kind="main" busy={busy} disabled={!name.trim()}>
+				<Field
+					label={say.name}
+					value={name}
+					onChange={setName}
+					maxLength={100}
+					autoComplete="name"
+					required
+					autoFocus
+				/>
+				<Button {...attends} type="submit" kind="main" busy={busy}>
 					{say.enter}
 				</Button>
 			</form>
@@ -348,6 +356,12 @@ export function SignIn({
 					autoFocus
 				/>
 				<p className={look.hint}>{say.fill}</p>
+				{/* Checked by themselves once: when that did not reach the server, the same ones are sent again by hand. */}
+				{failed && !codeError && code.length === 6 && (
+					<Button {...attends} kind="main" busy={busy} onClick={() => typed(code)}>
+						{say.retry}
+					</Button>
+				)}
 				<Button
 					kind="quiet"
 					className={look.link ?? ""}
@@ -368,6 +382,7 @@ export function SignIn({
 		under = (
 			<div className={look.actions}>
 				<Button {...attends} kind="main" busy={busy} onClick={() => browser("finger")}>
+					<Icon name="finger" />
 					{say.finger}
 				</Button>
 				<Button kind="quiet" className={look.link ?? ""} onClick={() => setByMail(true)}>
@@ -394,9 +409,9 @@ export function SignIn({
 							onChange={setEmail}
 							maxLength={254}
 							autoComplete="email"
-							placeholder={say.mailExample}
+							required
 						/>
-						<Button {...attends} type="submit" kind="main" busy={busy} disabled={!email.trim()}>
+						<Button {...attends} type="submit" kind="main" busy={busy}>
 							{say.next}
 						</Button>
 					</form>
