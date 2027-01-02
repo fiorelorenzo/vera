@@ -30,8 +30,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use vera_protocol::{
-    AgentId, Asked, ConversationId, Decision, FromDevice, JobFolder, MessageId, Mode, Reach, Reply,
-    RequestId, SpaceId,
+    AgentId, Asked, ConversationId, Decision, FileDiff, FromDevice, JobFolder, MessageId, Mode,
+    Reach, Reply, RequestId, SpaceId,
 };
 
 use engine::{Act, Command, Engine, New};
@@ -50,7 +50,7 @@ pub use standing::{Standing, Todo, Unfinished};
 pub use store::Key;
 pub use view::{
     Change, Connection, Detail, Draft, Listed, ListedComputer, Listing, Problem, RefusedAction,
-    Returned, Stands, Team, WorkChange, WorkState,
+    Returned, Reviewed, Stands, Team, WorkChange, WorkState,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -462,6 +462,39 @@ impl Device {
             .send(Command::Detail(conversation, step, reply))
             .map_err(|_| Error::Closed)?;
         answer.await.map_err(|_| Error::Closed)
+    }
+
+    /// What the job of a conversation changed, as its computer last said it. Nothing without a line.
+    pub async fn review(&self, conversation: ConversationId) -> Result<Option<Reviewed>, Error> {
+        let (reply, answer) = oneshot::channel();
+        self.commands
+            .send(Command::Review(conversation, reply))
+            .map_err(|_| Error::Closed)?;
+        answer.await.map_err(|_| Error::Closed)
+    }
+
+    /// The difference of one file of it, from the computer. Nothing without a line, or when the computer cannot give
+    /// it now. With no answer it waits: whoever asks gives up when they will.
+    pub async fn review_file(
+        &self,
+        conversation: ConversationId,
+        path: String,
+        whole: bool,
+    ) -> Result<Option<FileDiff>, Error> {
+        let (reply, answer) = oneshot::channel();
+        self.commands
+            .send(Command::ReviewFile(conversation, path, whole, reply))
+            .map_err(|_| Error::Closed)?;
+        answer.await.map_err(|_| Error::Closed)
+    }
+
+    /// Brings the commits of the job into the branch checked out in the person's project, on its computer.
+    pub async fn merge(&self, conversation: ConversationId) -> Result<(), Error> {
+        self.act(conversation, |conversation, action| FromDevice::Merge {
+            conversation,
+            action,
+        })
+        .await
     }
 
     /// The agents and computers of the person: now, then again whenever they change.

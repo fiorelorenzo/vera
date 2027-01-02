@@ -117,6 +117,8 @@ pub(super) fn readable(report: &mut Report) {
         | Report::Withdrawn { .. }
         | Report::Held { .. }
         | Report::Done { .. }
+        // Its words were made readable as they were taken, and its paths name files back.
+        | Report::Review { .. }
         | Report::Broke => {}
     }
 }

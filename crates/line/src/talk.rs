@@ -176,6 +176,11 @@ fn told(work: &Work) -> String {
         },
         Did::Notice { notice } => format!("notice {notice:?}"),
         Did::RunsLater { files } => format!("{} files that may run later changed", files.len()),
+        Did::Changed {
+            files,
+            added,
+            removed,
+        } => format!("{files} files changed, +{added} -{removed}"),
         Did::Unknown => "something this program is too old to show".into(),
     }
 }

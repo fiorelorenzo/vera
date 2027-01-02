@@ -363,6 +363,21 @@ impl Database {
         Ok(())
     }
 
+    /// Asks for the commits of the job to be brought into the branch checked out in the person's project.
+    pub async fn merge(
+        &self,
+        me: AccountId,
+        conversation: ConversationId,
+        action: ActionId,
+    ) -> Result<()> {
+        let Some((mut tx, _)) = self.acting(me, conversation, action).await? else {
+            return Ok(());
+        };
+        remember(&mut tx, conversation, action, Some(&Order::Merge)).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// The whole input and output of a step, when they were too long for its events.
     pub async fn detail(
         &self,

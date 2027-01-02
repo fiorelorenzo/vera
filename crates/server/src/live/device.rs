@@ -17,7 +17,7 @@ use futures_util::{
     stream::{SplitSink, SplitStream},
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     convert::Infallible,
     future,
     sync::{
@@ -30,7 +30,7 @@ use tokio::{
     sync::{Notify, SemaphorePermit, broadcast, mpsc, watch},
     time::{self, Instant, MissedTickBehavior},
 };
-use vera_database::{Database, Error, Note, Session, StartWith};
+use vera_database::{Database, Error, Look, Note, Session, StartWith};
 use vera_protocol::{
     Asked, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Refusal,
     TOO_MANY_CONNECTIONS, ToDevice, VERSION, What, Where,
@@ -47,6 +47,8 @@ const PING_EVERY: Duration = Duration::from_secs(30);
 const USED_EVERY: u32 = 10;
 /// Requests read and not yet done. With this many the device is not read any more until one is done.
 const WAITING_REQUESTS: usize = 4;
+/// Differences one device waits for at once.
+const LOOKING: usize = 32;
 /// Conversations in one part of a `Welcome`.
 const WELCOME_PART: usize = 500;
 /// The wait before a change is passed on again, when the database had no room for it.
@@ -109,7 +111,9 @@ fn asked(request: &FromDevice) -> Asked {
         FromDevice::Hello { .. } => Asked::Hello,
         FromDevice::Read { conversation, .. }
         | FromDevice::Start { conversation, .. }
-        | FromDevice::Open { conversation, .. } => Asked::Conversation { conversation },
+        | FromDevice::Open { conversation, .. }
+        | FromDevice::Review { conversation }
+        | FromDevice::ReviewFile { conversation, .. } => Asked::Conversation { conversation },
         FromDevice::Say {
             conversation,
             message,
@@ -168,6 +172,10 @@ fn asked(request: &FromDevice) -> Asked {
             action,
             ..
         }
+        | FromDevice::Merge {
+            conversation,
+            action,
+        }
         | FromDevice::Seen {
             conversation,
             action,
@@ -198,6 +206,8 @@ struct Device {
     told: HashMap<ConversationId, i64>,
     /// The person was told of an agent or a computer, and is told when there is none any more.
     team_told: bool,
+    /// The differences asked of a computer and not here yet.
+    looking: HashSet<(ConversationId, String, bool)>,
 }
 
 pub async fn serve(
@@ -218,6 +228,7 @@ pub async fn serve(
         closing: seat.closing.subscribe(),
         told: HashMap::new(),
         team_told: false,
+        looking: HashSet::new(),
     };
     let inbox = Inbox::default();
     let heard = AtomicBool::new(false);
@@ -574,6 +585,60 @@ impl Device {
                     Err(error) => self.refuse(asked, error).await,
                 }
             }
+            // What a job changed comes from the person's computer: nothing of it to a device that waits for its yes,
+            // and a no is said as nothing to be had, which is not a conversation that was refused.
+            FromDevice::Review { conversation } => {
+                let held = self.held().await?;
+                let found = {
+                    let _turn = turn(&self.account).await;
+                    match held {
+                        true => Ok(None),
+                        false => self.db.review(account, conversation).await,
+                    }
+                };
+                let (review, at) = match found {
+                    Ok(found) => found.unzip(),
+                    Err(Error::No(_)) => (None, None),
+                    Err(error) => return self.refuse(asked, error).await,
+                };
+                self.send(&ToDevice::Review {
+                    conversation,
+                    review: review.map(Box::new),
+                    at,
+                })
+                .await
+            }
+            FromDevice::ReviewFile {
+                conversation,
+                path,
+                whole,
+            } => {
+                let held = self.held().await?;
+                let found = {
+                    let _turn = turn(&self.account).await;
+                    match held {
+                        true => Ok(Look::Off),
+                        false => self.db.ask_diff(account, conversation, &path, whole).await,
+                    }
+                };
+                let file = match found {
+                    // More than a person opens at once: what is over is answered as not to be had, and asked again.
+                    Ok(Look::Asked) if self.looking.len() < LOOKING => {
+                        self.looking.insert((conversation, path, whole));
+                        return Ok(());
+                    }
+                    Ok(Look::Here(file)) => file,
+                    Ok(Look::Asked | Look::Off) | Err(Error::No(_)) => None,
+                    Err(error) => return self.refuse(asked, error).await,
+                };
+                self.send(&ToDevice::ReviewFile {
+                    conversation,
+                    path,
+                    whole,
+                    file,
+                })
+                .await
+            }
             FromDevice::Open { conversation, step } => {
                 let found = {
                     let _turn = turn(&self.account).await;
@@ -601,6 +666,7 @@ impl Device {
             | FromDevice::StopRunning { .. }
             | FromDevice::SetMode { .. }
             | FromDevice::SetFolder { .. }
+            | FromDevice::Merge { .. }
             | FromDevice::Seen { .. }) => {
                 let Asked::Action {
                     conversation,
@@ -643,15 +709,24 @@ impl Device {
             | FromDevice::Dismiss { .. }
             | FromDevice::SetMode { .. }
             | FromDevice::SetFolder { .. }
+            | FromDevice::Merge { .. }
             // Only words that wait for an agent can be taken back: another device of the person wrote them.
             | FromDevice::TakeBack { .. } => true,
             FromDevice::Hello { .. }
             | FromDevice::Read { .. }
             | FromDevice::Open { .. }
+            // Answered with nothing to a device that waits: see where they are.
+            | FromDevice::Review { .. }
+            | FromDevice::ReviewFile { .. }
             | FromDevice::Stop { .. }
             | FromDevice::StopRunning { .. }
             | FromDevice::Seen { .. } => false,
         })
+    }
+
+    /// Whether this device is new and waits for a yes.
+    async fn held(&self) -> Result<bool, End> {
+        Ok(self.session.held_until.is_some() && self.db.is_held(self.session.id).await?)
     }
 
     async fn taken(
@@ -721,6 +796,38 @@ impl Device {
                 }
             }
             Job::Devices => self.send(&ToDevice::Devices).await,
+            Job::Looked(conversation) => {
+                let wanted: Vec<(ConversationId, String, bool)> = self
+                    .looking
+                    .iter()
+                    .filter(|(of, ..)| *of == conversation)
+                    .cloned()
+                    .collect();
+                for one in wanted {
+                    let found = {
+                        let _turn = turn(&self.account).await;
+                        self.db
+                            .diff_shown(account, conversation, &one.1, one.2)
+                            .await
+                    };
+                    let file = match found {
+                        Ok(Some(file)) => file,
+                        // Still on its way, or no longer the person's to see.
+                        Ok(None) | Err(Error::No(_)) => continue,
+                        Err(error) => return Err(error.into()),
+                    };
+                    self.looking.remove(&one);
+                    let (conversation, path, whole) = one;
+                    self.send(&ToDevice::ReviewFile {
+                        conversation,
+                        path,
+                        whole,
+                        file,
+                    })
+                    .await?;
+                }
+                Ok(())
+            }
             Job::Events(conversation) => self.events(conversation, inbox).await,
             Job::Piece(conversation, message, from, upto) => {
                 if !self.told.contains_key(&conversation) {
@@ -909,6 +1016,10 @@ async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(),
             action,
             running,
         } => db.stop_running(me, conversation, action, &running).await,
+        FromDevice::Merge {
+            conversation,
+            action,
+        } => db.merge(me, conversation, action).await,
         FromDevice::SetMode {
             conversation,
             action,

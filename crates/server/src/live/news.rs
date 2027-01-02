@@ -21,6 +21,8 @@ pub enum Job {
     Team,
     /// A device of the person is new and held, or no longer is.
     Devices,
+    /// A difference the person asked for may be here.
+    Looked(ConversationId),
 }
 
 #[derive(Default)]
@@ -37,6 +39,7 @@ pub struct News {
     nows: bool,
     team: bool,
     devices: bool,
+    looked: HashSet<ConversationId>,
 }
 
 impl News {
@@ -77,6 +80,12 @@ impl News {
             }
             Note::Computer { account: whose, .. } if whose == account => self.team = true,
             Note::Held { account: whose } if whose == account => self.devices = true,
+            Note::Looked {
+                account: whose,
+                conversation,
+            } if whose == account => {
+                self.looked.insert(conversation);
+            }
             Note::Program { account: whose } if whose == account => self.team = true,
             Note::Agent {
                 account: whose,
@@ -129,6 +138,7 @@ impl News {
             && !self.nows
             && !self.team
             && !self.devices
+            && self.looked.is_empty()
     }
 
     /// The next thing to do: what a person sees first, then events, which say what the pieces belong to.
@@ -158,6 +168,10 @@ impl News {
             self.now.remove(&conversation);
             return Some(Job::Now(conversation));
         }
+        if let Some(&conversation) = self.looked.iter().next() {
+            self.looked.remove(&conversation);
+            return Some(Job::Looked(conversation));
+        }
         let &conversation = self.pieces.keys().next()?;
         let (message, from, upto) = self.pieces.remove(&conversation)?;
         Some(Job::Piece(conversation, message, from, upto))
@@ -176,6 +190,9 @@ impl News {
             Job::Nows => self.nows = true,
             Job::Team => self.team = true,
             Job::Devices => self.devices = true,
+            Job::Looked(conversation) => {
+                self.looked.insert(conversation);
+            }
             Job::Piece(conversation, message, from, upto) => {
                 // Not over a newer answer's, and not while the conversation has to be asked again.
                 let newer = self

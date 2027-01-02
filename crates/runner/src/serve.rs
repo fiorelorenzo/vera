@@ -38,7 +38,7 @@ pub struct Serve {
     #[arg(
         long,
         value_delimiter = ',',
-        default_value = "read,glob,grep,edit,write,bash,ask,task,wait"
+        default_value = "read,glob,grep,edit,write,bash,ask,task,wait,describe_changes,answer_comment,open_pull_request"
     )]
     tools: Vec<String>,
     /// What the agent does before it asks: `always`, `commands` or `never`. A conversation that others may write in

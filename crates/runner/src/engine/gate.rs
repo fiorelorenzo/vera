@@ -21,8 +21,10 @@ use vera_omp::{
     Approval, Asked, Decision, EDITING, Event, Gate, Judged, LOOKING, Outside, Permission,
     Question, Session, Step,
 };
-use vera_protocol::{Grounds, Mode, Permissions};
+use vera_protocol::{Grounds, Leaving, Mode, Permissions};
 
+/// The tool of ours that publishes.
+const PUBLISH: &str = vera_omp::OWN_TOOLS[2];
 /// How many commands that defined something are shown with the calls after them, and how much of each.
 const DEFINED: usize = 10;
 const LONGEST_DEFINED: usize = 1024;
@@ -50,6 +52,8 @@ pub(super) struct Gates {
     defined: Vec<String>,
     /// What the agent asks the person and has no answer to yet, by the id of its question.
     questions: HashMap<String, Vec<Asked>>,
+    /// The title and the text of the pull request the person said yes to, not published yet.
+    publishing: Option<(String, String)>,
 }
 
 impl Gates {
@@ -59,6 +63,12 @@ impl Gates {
         self.asked.clear();
         self.told.clear();
         self.questions.clear();
+        self.publishing = None;
+    }
+
+    /// What was said yes to is published once.
+    pub(super) fn publishing(&mut self) -> Option<(String, String)> {
+        self.publishing.take()
     }
 
     /// A process with a shell of its own starts: nothing is defined in it.
@@ -226,6 +236,23 @@ impl Engine {
         tokio::spawn(async move {
             let began = Instant::now();
             let Gate { id, facts } = gate;
+            // Before the call runs, what it is about to write in a folder worked in as it is: nothing else keeps how
+            // it was, and the person is to see the difference.
+            if place.branch.is_none() {
+                let writes = permission::written(&facts);
+                if !writes.is_empty() {
+                    let (into, folder) = (conversation.folder.clone(), place.folder.clone());
+                    let kept = tokio::task::spawn_blocking(move || {
+                        crate::review::noted(&into, &folder, &writes);
+                        let whole: Vec<String> = writes
+                            .iter()
+                            .map(|write| folder.join(write).display().to_string())
+                            .collect();
+                        permission::keep(&into.join(crate::review::BEFORE), &folder, &whole);
+                    });
+                    let _ = kept.await;
+                }
+            }
             let ruling = engine.ruling(&conversation, &place, &job, &facts).await;
             let ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
             // A session that is gone has nothing to decide any more.
@@ -245,6 +272,11 @@ impl Engine {
         job: &Job,
         facts: &Facts,
     ) -> Ruling {
+        // Publishing is asked in every mode.
+        if facts.tool == PUBLISH {
+            let kind = Leaving::Publication;
+            return Ruling::Ask(Verdict::by_rule(Grounds::Leaves { kind }));
+        }
         loop {
             let permissions = self.permissions(conversation, place.walled);
             let mode = permissions.mode;
@@ -553,6 +585,10 @@ impl Engine {
         })?;
         if allowed {
             let mut gates = locked(&conversation.gates);
+            if facts.tool == PUBLISH {
+                let said = |name: &str| facts.input[name].as_str().unwrap_or_default().to_owned();
+                gates.publishing = Some((said("title"), said("body")));
+            }
             gates.ran(&facts);
             if approves {
                 gates.allowed.insert(facts.call.clone(), By::Person);

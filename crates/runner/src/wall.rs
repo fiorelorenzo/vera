@@ -14,7 +14,7 @@ mod proxy;
 mod rules;
 
 /// Whether a job works on a copy of what is in the folder, and not on the folder.
-pub(crate) use git::is_repository;
+pub(crate) use git::{blob, branch, is_repository, merge, publish};
 
 use crate::engine::{Error, Job};
 use crate::models::Held;
@@ -438,6 +438,104 @@ impl Place {
         let look = folder.look(false, None);
         untold(&self.conversation, look.moved);
         look.lost
+    }
+
+    /// The list of what the job changed: of a copy as git says it inside the wall, of a folder as what was written.
+    pub(crate) async fn changes(&self) -> Result<crate::review::Record, Error> {
+        use crate::review::{Record, Source};
+        let Some(_) = &self.copy else {
+            let (conversation, folder) = (self.conversation.clone(), self.folder.clone());
+            let (files, more) = tokio::task::spawn_blocking({
+                let folder = folder.clone();
+                move || crate::review::of_folder(&conversation, &folder)
+            })
+            .await
+            .map_err(wrong)?;
+            return Ok(Record {
+                source: Source::Folder { folder },
+                files,
+                more,
+            });
+        };
+        let (repository, base, copy) = git::sides(&self.conversation)
+            .ok_or_else(|| wrong("the copy of the repository is gone"))?;
+        let diff = self
+            .said_inside(&[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "-M",
+                "-z",
+                "--raw",
+                "--numstat",
+                &base,
+                "--",
+            ])
+            .await?;
+        let untracked = self
+            .said_inside(&["ls-files", "--others", "--exclude-standard", "-z"])
+            .await?;
+        let root = copy.clone();
+        let (files, more) =
+            tokio::task::spawn_blocking(move || crate::review::of_copy(&root, &diff, &untracked))
+                .await
+                .map_err(wrong)?;
+        Ok(Record {
+            source: Source::Copy {
+                repository,
+                base,
+                copy,
+            },
+            files,
+            more,
+        })
+    }
+
+    /// Whether the copy holds what no commit of it does.
+    pub(crate) async fn uncommitted(&self) -> bool {
+        self.copy.is_some()
+            && self
+                .said_inside(&["status", "--porcelain", "-z"])
+                .await
+                .is_ok_and(|said| !said.is_empty())
+    }
+
+    /// What a command of git says inside the wall, up to a limit.
+    async fn said_inside(&self, arguments: &[&str]) -> Result<Vec<u8>, Error> {
+        /// More than any list of files that is looked at.
+        const MOST: u64 = 8 * 1024 * 1024;
+        let mut git = self
+            .inside(&self.git)
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+            ])
+            .args(arguments)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut out = git
+            .stdout
+            .take()
+            .ok_or_else(|| wrong("git could not be read"))?;
+        let read = async {
+            let mut said = Vec::new();
+            (&mut out).take(MOST).read_to_end(&mut said).await?;
+            // What is over is not waited for.
+            if said.len() as u64 == MOST {
+                git.kill().await?;
+                return Ok(said);
+            }
+            if !git.wait().await?.success() {
+                return Err(io::Error::other("git could not list the changes"));
+            }
+            Ok(said)
+        };
+        Ok(timeout(Duration::from_secs(120), read)
+            .await
+            .map_err(|_| wrong("git did not list the changes in time"))??)
     }
 
     /// What the job has done that the person has to know before taking it: the commits of a copy, brought into their

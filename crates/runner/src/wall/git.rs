@@ -19,6 +19,7 @@ use std::{
 };
 use tokio::{process::Command, time::timeout};
 use vera_omp::{Later, leftovers};
+use vera_protocol::{Branch, NotMerged};
 
 pub(super) const GIT: &str = "/usr/bin/git";
 /// The most a job's commits may weigh on their way back.
@@ -270,6 +271,205 @@ struct Kept {
     /// What of the repository the person's git reads or runs, named from its root.
     #[serde(default)]
     watched: Vec<PathBuf>,
+    /// Where the branch was published to, once it was.
+    #[serde(default)]
+    published: Option<String>,
+}
+
+/// What the copy of the conversation in `conversation` is of: nothing when it has none.
+fn known(conversation: &Path) -> Option<(PathBuf, Kept)> {
+    let kept: Kept =
+        serde_json::from_slice(&std::fs::read(conversation.join("copy.json")).ok()?).ok()?;
+    Some((kept.from.clone()?, kept))
+}
+
+/// The repository, the commit and the folder the changes of a copy are read against.
+pub(crate) fn sides(conversation: &Path) -> Option<(PathBuf, String, PathBuf)> {
+    let (repository, kept) = known(conversation)?;
+    Some((repository, kept.base, conversation.join("copy")))
+}
+
+/// A file as it was at `base` in the repository: its bytes, none when it is over `most`, and its length.
+pub(crate) async fn blob(
+    repository: &Path,
+    base: &str,
+    path: &str,
+    most: u64,
+) -> Option<(Vec<u8>, u64)> {
+    let named = format!("{base}:{path}");
+    let size: u64 = ask(repository, &["cat-file", "-s", &named])
+        .await
+        .ok()?
+        .parse()
+        .ok()?;
+    if size > most {
+        return Some((Vec::new(), size));
+    }
+    let mut git = outside(repository);
+    git.args(["cat-file", "blob", &named]);
+    let output = timeout(LONG, git.output()).await.ok()?.ok()?;
+    output.status.success().then_some((output.stdout, size))
+}
+
+/// Where the commits of the copy are, as the repository has them now.
+pub(crate) async fn branch(conversation: &Path) -> Option<Branch> {
+    let (repository, kept) = known(conversation)?;
+    let into = ask(&repository, &["symbolic-ref", "--short", "--quiet", "HEAD"])
+        .await
+        .ok();
+    let count = |from: &str| {
+        let range = kept.at.as_ref().map(|at| format!("{from}..{at}"));
+        let repository = &repository;
+        async move {
+            let counted = ask(repository, &["rev-list", "--count", &range?]).await;
+            counted.ok()?.parse::<u32>().ok()
+        }
+    };
+    Some(Branch {
+        ahead: count("HEAD").await.unwrap_or_default(),
+        commits: count(&kept.base).await.unwrap_or_default(),
+        name: kept.branch,
+        into,
+        uncommitted: false,
+        published: kept.published,
+    })
+}
+
+/// Brings the branch of the job into the one checked out in the person's project, as `git merge` does there with no
+/// hook. A project it cannot be brought into stays as it was. Gives the two branches.
+pub(crate) async fn merge(conversation: &Path) -> Result<(String, String), NotMerged> {
+    let failed = |error: Error| NotMerged::Failed(error.to_string());
+    let (repository, kept) =
+        known(conversation).ok_or_else(|| NotMerged::Failed("there is no copy".into()))?;
+    let into = ask(&repository, &["symbolic-ref", "--short", "--quiet", "HEAD"])
+        .await
+        .map_err(|_| NotMerged::Detached)?;
+    let mut git = outside(&repository);
+    git.env("LC_ALL", "C")
+        .envs(identity().await)
+        .args(["merge", "--no-edit", "--no-verify", "--no-stat"])
+        .arg(format!("refs/heads/{}", kept.branch));
+    let output = timeout(LONG, git.output())
+        .await
+        .map_err(|_| failed(wrong("git did not answer")))?
+        .map_err(|e| failed(e.into()))?;
+    if output.status.success() {
+        return Ok((kept.branch, into));
+    }
+    // Conflicts leave a merge under way in the person's files: it is undone.
+    if ask(
+        &repository,
+        &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"],
+    )
+    .await
+    .is_ok()
+    {
+        ask(&repository, &["merge", "--abort"])
+            .await
+            .map_err(failed)?;
+        return Err(NotMerged::Conflict);
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    Err(if said.contains("would be overwritten by merge") {
+        NotMerged::Dirty
+    } else {
+        NotMerged::Failed(said.trim().to_owned())
+    })
+}
+
+/// git and `gh` as the person runs them, with their settings and sign-ins, and no hook: for what they said yes to.
+fn theirs(program: impl AsRef<std::ffi::OsStr>, repository: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .current_dir(repository)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GH_PROMPT_DISABLED", "1")
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    command
+}
+
+/// The program `gh` of the person, where it is installed: a service has a short `PATH`.
+fn gh() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .chain(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from))
+        .map(|folder| folder.join("gh"))
+        .find(|program| program.is_file())
+}
+
+/// The page of a branch of a repository on GitHub, where its pull request is opened by hand.
+fn compare_page(remote: &str, branch: &str) -> Option<String> {
+    let path = remote
+        .strip_prefix("git@github.com:")
+        .or_else(|| remote.strip_prefix("https://github.com/"))
+        .or_else(|| remote.strip_prefix("ssh://git@github.com/"))?;
+    let path = path.trim_end_matches('/').trim_end_matches(".git");
+    Some(format!(
+        "https://github.com/{path}/compare/{branch}?expand=1"
+    ))
+}
+
+/// Sends the branch of the job to the remote of the project and opens a pull request for it with `gh`, where there is
+/// one. Gives the branch and the address to look at, when there is one.
+pub(crate) async fn publish(
+    conversation: &Path,
+    title: &str,
+    body: &str,
+) -> Result<(String, Option<String>), Error> {
+    let (repository, mut kept) = known(conversation).ok_or_else(|| wrong("there is no copy"))?;
+    if kept.at.is_none() {
+        return Err(wrong(
+            "nothing is committed yet: commit the work and ask again",
+        ));
+    }
+    let into = ask(&repository, &["symbolic-ref", "--short", "--quiet", "HEAD"])
+        .await
+        .ok();
+    let named = match &into {
+        Some(into) => ask(
+            &repository,
+            &["config", "--get", &format!("branch.{into}.remote")],
+        )
+        .await
+        .ok()
+        .filter(|name| name != "."),
+        None => None,
+    };
+    let remote = named.unwrap_or_else(|| "origin".into());
+    let address = ask(&repository, &["remote", "get-url", &remote])
+        .await
+        .map_err(|_| wrong("the project has no remote to publish to"))?;
+    let branch = kept.branch.clone();
+    let mut push = theirs(GIT, &repository);
+    push.args(["-c", "core.hooksPath=/dev/null", "push", "--quiet"])
+        .arg(&remote)
+        .arg(format!("refs/heads/{branch}:refs/heads/{branch}"));
+    said(push).await?;
+    let mut url = None;
+    if let Some(gh) = gh() {
+        let mut create = theirs(&gh, &repository);
+        create.args([
+            "pr", "create", "--head", &branch, "--title", title, "--body", body,
+        ]);
+        url = match said(create).await {
+            Ok(out) => out
+                .lines()
+                .rev()
+                .find(|l| l.starts_with("https://"))
+                .map(str::to_owned),
+            // One is open already, or `gh` is not signed in.
+            Err(_) => {
+                let mut view = theirs(&gh, &repository);
+                view.args(["pr", "view", &branch, "--json", "url", "--jq", ".url"]);
+                said(view).await.ok().filter(|u| u.starts_with("https://"))
+            }
+        };
+    }
+    let url = url.or_else(|| compare_page(&address, &branch));
+    kept.published = Some(url.clone().unwrap_or_default());
+    write(&conversation.join("copy.json"), &kept)?;
+    Ok((branch, url))
 }
 
 /// The copy of a repository a job works on.
@@ -343,6 +543,7 @@ impl Copy {
                     branch: branch.to_owned(),
                     at: None,
                     watched,
+                    published: None,
                 };
                 write(&record, &kept)?;
                 kept

@@ -68,6 +68,16 @@ pub enum Note {
     },
     /// A device of this person is new and held, or no longer is.
     Held { account: AccountId },
+    /// Somebody looks at a file of the changes of a conversation this computer has. A nil id: none has it.
+    Look {
+        computer: ComputerId,
+        conversation: ConversationId,
+    },
+    /// The difference this person asked for is here.
+    Looked {
+        account: AccountId,
+        conversation: ConversationId,
+    },
     /// A person asked something of the computer that has the conversation. A nil id: none has it.
     Command {
         computer: ComputerId,
@@ -127,6 +137,14 @@ impl Note {
             },
             "membership" => Self::Membership {
                 account: AccountId(id()?),
+            },
+            "look" => Self::Look {
+                computer: ComputerId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "looked" => Self::Looked {
+                account: AccountId(id()?),
+                conversation: ConversationId(id()?),
             },
             "program" => Self::Program {
                 account: AccountId(id()?),

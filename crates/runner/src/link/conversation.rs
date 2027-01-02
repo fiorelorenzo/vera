@@ -20,9 +20,9 @@ use tokio::{
 use uuid::Uuid;
 use vera_omp::{Saved, Written};
 use vera_protocol::{
-    AccountId, ActionId, Ask, Author, Choice, ConversationId, Decision, Doing, Ending, HelperNow,
-    HelperState, LONGEST_MESSAGE, Later, MessageId, Notice, Paid, Piece, Progress, Query, Reply,
-    RequestId, Running, Usage, What, Why,
+    AccountId, ActionId, Ask, Author, ChangedFile, Choice, ConversationId, Decision, Described,
+    Doing, Ending, HelperNow, HelperState, LONGEST_MESSAGE, Later, MessageId, NotMerged, Notice,
+    Paid, Piece, Progress, Query, Reply, RequestId, Review, Running, Subject, Usage, What, Why,
     runner::{
         Chains, FromRunner, Hold, LONGEST_PART, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report,
     },
@@ -170,6 +170,8 @@ pub(super) struct Conversation {
     changed: bool,
     /// When to look at what runs behind.
     look: Option<Instant>,
+    /// A file was written since the last list of changes.
+    wrote: bool,
 }
 
 impl Conversation {
@@ -222,6 +224,7 @@ impl Conversation {
             stopping: false,
             changed: false,
             look: None,
+            wrote: false,
         }
     }
 
@@ -504,6 +507,8 @@ impl Conversation {
         self.book.helpers.clear();
         self.book.underway = false;
         self.book.turned = 0;
+        self.book.described = None;
+        self.book.reviewed = Default::default();
         self.waiting.clear();
         self.known = false;
         self.started = false;
@@ -723,6 +728,14 @@ impl Conversation {
                         self.failed(&error);
                     }
                     self.look = Some(Instant::now() + Duration::from_millis(200));
+                }
+                Order::Merge => {
+                    match self.engine.merge(self.person, self.id).await {
+                        Ok(Ok((branch, into))) => self.notice(Notice::Merged { branch, into }),
+                        Ok(Err(why)) => self.notice(Notice::NotMerged { why }),
+                        Err(error) => self.failed(&error),
+                    }
+                    self.review_again().await;
                 }
             }
             self.book.done.insert(order);
@@ -1279,7 +1292,11 @@ impl Conversation {
         if !self.started
             && !matches!(
                 event,
-                Event::Returned(_) | Event::Unchecked(_) | Event::Connected(_)
+                Event::Returned(_)
+                    | Event::Unchecked(_)
+                    | Event::Connected(_)
+                    | Event::Review(_)
+                    | Event::Published { .. }
             )
         {
             return;
@@ -1328,6 +1345,11 @@ impl Conversation {
             Event::Text(more) => self.write(&clean(&more)),
             Event::Said(text) => self.said(&text),
             Event::Step(step) => {
+                // What the person reads of the changes is what the agent gave the tool.
+                if step.tool == "describe_changes" {
+                    self.book.described = described(&step.input);
+                }
+                self.wrote |= matches!(step.tool.as_str(), "edit" | "write" | "ast_edit");
                 let input = step.input.to_string();
                 self.progress.doing = Some(Doing {
                     tool: step.tool.clone(),
@@ -1375,7 +1397,17 @@ impl Conversation {
                 cost_micros: judged.cost_micros,
             }),
             // The engine's own to answer.
-            Event::Gate(_) => {}
+            Event::Gate(_) | Event::Publish { .. } => {}
+            Event::Review(review) => {
+                self.book.uncommitted = review.branch.as_ref().is_some_and(|b| b.uncommitted);
+                if let Some(changed) = self.reviewed(*review) {
+                    self.add(changed);
+                }
+            }
+            Event::Published { branch, url } => {
+                self.notice(Notice::Published { url, branch });
+                self.review_again().await;
+            }
             Event::Outside(outside) => {
                 let print = format!("{}\n{}", outside.tool, outside.reaches.join("\n"));
                 let tool = Some(format!("outside {}", outside.tool));
@@ -1470,6 +1502,56 @@ impl Conversation {
                 }
                 self.look = Some(Instant::now() + LOOK_EVERY);
             }
+        }
+    }
+
+    /// Reports the list of changes when it is not the one last said, and gives the line that says in the conversation
+    /// that files changed, when they did.
+    fn reviewed(&mut self, mut review: Review) -> Option<What> {
+        review.described.clone_from(&self.book.described);
+        let print = |json: serde_json::Result<String>| sha256(&json.unwrap_or_default());
+        let prints = (
+            print(serde_json::to_string(&review.files)),
+            print(serde_json::to_string(&review)),
+        );
+        let wrote = std::mem::take(&mut self.wrote);
+        let files = wrote || prints.0 != self.book.reviewed.0;
+        if !files && prints.1 == self.book.reviewed.1 {
+            return None;
+        }
+        self.book.reviewed = prints;
+        let total = |lines: fn(&ChangedFile) -> Option<u32>| {
+            review
+                .files
+                .iter()
+                .filter_map(lines)
+                .fold(0u32, u32::saturating_add)
+        };
+        let changed = What::Changed {
+            files: u32::try_from(review.files.len())
+                .unwrap_or(u32::MAX)
+                .saturating_add(review.more),
+            added: total(|file| file.added),
+            removed: total(|file| file.removed),
+        };
+        let listed = !review.files.is_empty();
+        self.report(Report::Review {
+            review: Box::new(review),
+        });
+        (files && listed).then_some(changed)
+    }
+
+    /// The list again, after something was done with the commits.
+    async fn review_again(&mut self) {
+        match self.engine.review(self.person, self.id).await {
+            Ok(Some(mut review)) => {
+                if let Some(branch) = &mut review.branch {
+                    branch.uncommitted = self.book.uncommitted;
+                }
+                self.reviewed(review);
+            }
+            Ok(None) => {}
+            Err(error) => self.failed(&error),
         }
     }
 
@@ -1790,6 +1872,19 @@ fn clipped(mut notice: Notice) -> Notice {
             clip(branch);
             clip(commit);
         }
+        Notice::Merged { branch, into } => {
+            clip(branch);
+            clip(into);
+        }
+        Notice::NotMerged { why } => {
+            if let NotMerged::Failed(error) = why {
+                clip(error);
+            }
+        }
+        Notice::Published { url, branch } => {
+            url.iter_mut().for_each(clip);
+            clip(branch);
+        }
         // A name is what a job wrote: nothing in it hides or turns the order it is read in.
         Notice::Connected { to } => to
             .iter_mut()
@@ -1818,6 +1913,33 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::Unknown => {}
     }
     notice
+}
+
+/// The longest the words of a description are kept, and how many subjects and files of them.
+const SUMMARY: usize = 4000;
+const SUBJECTS: usize = 50;
+
+/// What the agent gave the tool that describes its changes, as far as it can be shown.
+fn described(input: &serde_json::Value) -> Option<Described> {
+    let text = |value: &serde_json::Value, most: usize| {
+        shortened(&visible(value.as_str().unwrap_or_default()), most).0
+    };
+    let list = |value: &serde_json::Value| value.as_array().cloned().unwrap_or_default();
+    let summary = text(&input["summary"], SUMMARY);
+    let parts: Vec<Subject> = list(&input["parts"])
+        .iter()
+        .take(SUBJECTS)
+        .map(|part| Subject {
+            title: text(&part["title"], LONGEST_PATH),
+            why: text(&part["why"], SUMMARY),
+            files: list(&part["files"])
+                .iter()
+                .take(FILES_A_NOTICE)
+                .filter_map(|file| file.as_str().map(str::to_owned))
+                .collect(),
+        })
+        .collect();
+    (!summary.is_empty() || !parts.is_empty()).then_some(Described { summary, parts })
 }
 
 /// The database cannot keep a zero byte.

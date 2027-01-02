@@ -405,6 +405,12 @@ pub enum Notice {
     TooManyAsks { to: String, again: bool },
     /// The commits of the job are on a branch of the person's repository, up to this one.
     Committed { branch: String, commit: String },
+    /// The person had the commits of the job brought into their project.
+    Merged { branch: String, into: String },
+    /// They were not: the project is as it was.
+    NotMerged { why: crate::NotMerged },
+    /// The branch of the job was pushed, with a pull request where one could be opened.
+    Published { url: Option<String>, branch: String },
     /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
     /// there before using git in it.
     Unchecked { places: Vec<Unchecked> },

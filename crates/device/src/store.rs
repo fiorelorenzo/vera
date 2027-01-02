@@ -81,6 +81,9 @@ impl Item {
             | FromDevice::Start { conversation, .. }
             | FromDevice::Read { conversation, .. }
             | FromDevice::Open { conversation, .. }
+            | FromDevice::Review { conversation }
+            | FromDevice::ReviewFile { conversation, .. }
+            | FromDevice::Merge { conversation, .. }
             | FromDevice::SendNow { conversation, .. }
             | FromDevice::TakeBack { conversation, .. }
             | FromDevice::Stop { conversation, .. }
@@ -108,6 +111,7 @@ impl Item {
             | FromDevice::StopRunning { action, .. }
             | FromDevice::SetMode { action, .. }
             | FromDevice::SetFolder { action, .. }
+            | FromDevice::Merge { action, .. }
             | FromDevice::Seen { action, .. } => Some(action),
             // Named one by one: an action taken for none is filed as its conversation, never leaves the queue and holds
             // back all that follows.
@@ -116,7 +120,9 @@ impl Item {
             | FromDevice::Start { .. }
             | FromDevice::Say { .. }
             | FromDevice::Queue { .. }
-            | FromDevice::Open { .. } => None,
+            | FromDevice::Open { .. }
+            | FromDevice::Review { .. }
+            | FromDevice::ReviewFile { .. } => None,
         }
     }
 

@@ -20,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
     pin::Pin,
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, SystemTime},
@@ -34,7 +34,9 @@ use vera_omp::{
     Answer, Approval, Decision, Event, Note, Notice, Returned, Running, Saved, Session, Setup,
     Unchecked, Written,
 };
-use vera_protocol::{AccountId, ConversationId, Permissions, runner::Chains};
+use vera_protocol::{
+    AccountId, ConversationId, FileDiff, NotMerged, Permissions, Review, runner::Chains,
+};
 
 /// How often the connections of a job are told between the ends of its turns.
 const TALLY: Duration = Duration::from_secs(30);
@@ -1221,6 +1223,15 @@ impl Engine {
                             self.weigh(&conversation, &gated, gate, decided.clone());
                         }
                     }
+                    // Apart, so that a slow network holds nothing else back.
+                    Some(Event::Publish { id, .. }) => {
+                        let approved = locked(&conversation.gates).publishing();
+                        let (engine, conversation) = (self.clone(), conversation.clone());
+                        let (session, place) = (gated.session.clone(), place.clone());
+                        tokio::spawn(async move {
+                            engine.publish(&conversation, &place, &session, &id, approved).await;
+                        });
+                    }
                     Some(Event::Permission(asked)) if self.approves(&conversation, &place, &asked) => {
                         if let Some(session) = gated.session.upgrade()
                             && let Err(error) = session.decide(&asked.id, Decision::Allow)
@@ -1267,6 +1278,13 @@ impl Engine {
                                     unread.extend(returned.map(Event::Returned));
                                     lost.extend(unseen);
                                 }
+                                Err(error) => unread.push_back(failed(error.to_string())),
+                            }
+                        }
+                        // A process that is closed at rest changed nothing since its turn.
+                        if matches!(event, Event::Settled(_) | Event::Closed(Some(_))) {
+                            match listed(&conversation, &place).await {
+                                Ok(review) => unread.extend(review.map(|r| Event::Review(Box::new(r)))),
                                 Err(error) => unread.push_back(failed(error.to_string())),
                             }
                         }
@@ -1324,6 +1342,104 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Publishes what the person said yes to, and says to the agent what came of it.
+    async fn publish(
+        &self,
+        conversation: &Conversation,
+        place: &Place,
+        session: &Weak<Session>,
+        id: &str,
+        approved: Option<(String, String)>,
+    ) {
+        let answer = match approved {
+            None => "It was not allowed.".to_owned(),
+            Some((title, body)) => {
+                // What was committed in this turn is in their repository first.
+                let published = match place.returned().await {
+                    Ok((returned, _)) => {
+                        if let Some(returned) = returned {
+                            self.tell(conversation, Event::Returned(returned)).await;
+                        }
+                        crate::wall::publish(&conversation.folder, &title, &body).await
+                    }
+                    Err(error) => Err(error),
+                };
+                match published {
+                    Ok((branch, url)) => {
+                        let answer = match &url {
+                            Some(url) => format!("The branch {branch} is published: {url}"),
+                            None => format!("The branch {branch} is published."),
+                        };
+                        self.tell(conversation, Event::Published { branch, url })
+                            .await;
+                        answer
+                    }
+                    Err(error) => format!("It could not be published: {error}"),
+                }
+            }
+        };
+        if let Some(session) = session.upgrade()
+            && let Err(error) = session.tell_asked(id, &answer)
+        {
+            self.tell(conversation, failed(Error::Omp(error).to_string()))
+                .await;
+        }
+    }
+
+    /// The difference of one file of what the job of a conversation changed, as it is now. Nothing when the file is
+    /// not in its list.
+    pub async fn file_diff(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        path: &str,
+        whole: bool,
+    ) -> Result<Option<FileDiff>, Error> {
+        Ok(match self.find(person, conversation)? {
+            Some(found) => crate::review::file(&found.folder, path, whole).await,
+            None => None,
+        })
+    }
+
+    /// Brings the commits of the job into the branch checked out in the person's project. Gives the two branches, and
+    /// where the commits are after.
+    pub async fn merge(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+    ) -> Result<Result<(String, String), NotMerged>, Error> {
+        Ok(match self.find(person, conversation)? {
+            Some(found) => crate::wall::merge(&found.folder).await,
+            None => Err(NotMerged::Failed("the work is not on this computer".into())),
+        })
+    }
+
+    /// The list of the last turn, with where its commits are now. Nothing when the job has no list.
+    pub async fn review(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+    ) -> Result<Option<Review>, Error> {
+        let Some(found) = self.find(person, conversation)? else {
+            return Ok(None);
+        };
+        let Some(record) = crate::review::Record::read(&found.folder) else {
+            return Ok(None);
+        };
+        let in_place = matches!(record.source, crate::review::Source::Folder { .. });
+        let branch = match in_place {
+            true => None,
+            false => crate::wall::branch(&found.folder).await,
+        };
+        Ok(Some(Review {
+            files: record.files,
+            more: record.more,
+            described: None,
+            branch,
+            in_place,
+        }))
     }
 
     /// Writes down what an event changes of what is left to do.
@@ -1576,6 +1692,28 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+/// The list of what the job has changed so far, kept beside the conversation. Nothing while it has changed nothing.
+async fn listed(conversation: &Conversation, place: &Place) -> Result<Option<Review>, Error> {
+    let record = place.changes().await?;
+    let had = crate::review::Record::read(&conversation.folder);
+    let mut branch = crate::wall::branch(&conversation.folder).await;
+    if let Some(branch) = &mut branch {
+        branch.uncommitted = place.uncommitted().await;
+    }
+    if record.files.is_empty() && had.is_none_or(|had| had.files.is_empty()) {
+        return Ok(None);
+    }
+    record.write(&conversation.folder)?;
+    let in_place = matches!(record.source, crate::review::Source::Folder { .. });
+    Ok(Some(Review {
+        files: record.files,
+        more: record.more,
+        described: None,
+        branch: branch.filter(|_| !in_place),
+        in_place,
+    }))
 }
 
 /// Idle, with nothing running behind it.

@@ -1,10 +1,13 @@
 {
+	"answer_comment": {"paths": [], "other": ["id", "answer"]},
 	"ask": {"paths": [], "other": ["questions"]},
 	"ast_edit": {"paths": ["paths"], "other": ["ops"]},
 	"ast_grep": {"paths": ["path"], "other": ["pat", "lang", "skip"]},
 	"bash": {"paths": ["cwd"], "other": ["command", "notify", "timeout", "env", "pty", "name", "ready"]},
 	"checkpoint": {"paths": [], "other": ["goal"]},
 	"context_notes": {"paths": [], "other": ["text"]},
+	"describe_changes": {"paths": [], "other": ["summary", "parts"]},
+	"open_pull_request": {"paths": [], "other": ["title", "body"]},
 	"debug": {"paths": ["program", "cwd", "file"], "other": ["access_type", "action", "adapter", "allow_partial", "args", "arguments", "command", "condition", "context", "count", "data", "data_id", "expression", "frame_id", "function", "hit_condition", "host", "instruction_count", "instruction_offset", "instruction_reference", "levels", "line", "memory_reference", "module_count", "name", "offset", "pid", "port", "resolve_symbols", "scope_id", "start_module", "timeout", "variable_ref"]},
 	"edit": {"paths": ["path", "paths", "_path"], "other": ["input", "_input"]},
 	"eval": {"paths": [], "other": ["code", "language", "reset", "timeout", "title"]},

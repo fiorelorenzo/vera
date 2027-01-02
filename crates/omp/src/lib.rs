@@ -26,6 +26,10 @@ pub use process::end_owned;
 pub use saved::{Saved, Written, saved};
 pub use session::{EDITING, LOOKING, SETTINGS, Session, Setup};
 
+/// The tools of the product by which an agent tells its person of its changes and publishes them: for a job that is
+/// given them, and never for its helpers.
+pub const OWN_TOOLS: [&str; 3] = ["describe_changes", "answer_comment", "open_pull_request"];
+
 /// The arguments of omp's tools the rule of [`Setup::data`] knows: the ones that hold paths or addresses, and the
 /// others. A call with an argument that is not here is refused.
 pub const ARGUMENTS: &str = include_str!("arguments.json");

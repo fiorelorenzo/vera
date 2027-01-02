@@ -291,9 +291,41 @@ impl Conversations {
                 upto,
             } => self.tell(conversation, In::Stored { step, part, upto }),
             ToRunner::Lost { conversation } => self.tell(conversation, In::Lost),
+            ToRunner::Look {
+                conversation,
+                lease,
+                path,
+                whole,
+            } => self.look(conversation, lease, path, whole),
             ToRunner::Refused { .. } => return Err(Failed::Outdated),
         }
         Ok(())
+    }
+
+    /// Reads the difference of one file for who looks at it, apart from the work of the conversation.
+    fn look(&mut self, conversation: ConversationId, lease: i64, path: String, whole: bool) {
+        let Some(person) = self.person else { return };
+        let (engine, out) = (self.engine.clone(), self.out.clone());
+        self.tasks.spawn(async move {
+            let found = engine.file_diff(person, conversation, &path, whole).await;
+            let mut file = found.unwrap_or_else(|error| {
+                tracing::warn!("{}: a file could not be read: {error}", conversation.0);
+                None
+            });
+            // A file is what a job wrote: nothing in it hides or turns the order it is read in.
+            let lines = file.iter_mut().flat_map(|file| &mut file.hunks);
+            for line in lines.flat_map(|hunk| &mut hunk.lines) {
+                line.text = conversation::visible(&line.text);
+            }
+            out.put(FromRunner::Looked {
+                conversation,
+                lease,
+                path,
+                whole,
+                file: file.map(Box::new),
+            })
+            .await;
+        });
     }
 
     fn cut(&mut self) {

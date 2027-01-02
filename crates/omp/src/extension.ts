@@ -51,6 +51,7 @@ type Context = {
 		notify(message: string, type: "warning" | "error"): void;
 		askDialog(questions: Question[], options: { signal?: AbortSignal }): Promise<Answers | undefined>;
 		select(title: string, options: string[]): Promise<string | undefined>;
+		input(title: string, placeholder: string, options: { signal?: AbortSignal }): Promise<string | undefined>;
 	};
 };
 type Message = { role: string; content: unknown };
@@ -183,8 +184,10 @@ function signal(pid: number, name: "SIGSTOP" | "SIGKILL") {
 
 /** The question the runner reads as a call it is to decide on: the agent cannot ask one with this name. */
 const GATE = "vera:gate";
+/** And the one by which it publishes, once the person said yes. */
+const PUBLISH = "vera:publish";
 /** Calls of the agent that only steer itself: nothing to decide. A helper's calls are decided one by one. */
-const OWN = ["ask", "todo", "wait", "yield", "resolve", "reject"];
+const OWN = ["ask", "todo", "wait", "yield", "resolve", "reject", "describe_changes", "answer_comment"];
 type Asking = (facts: object) => Promise<boolean>;
 declare global {
 	/** Where the session of the job leaves its way to the runner: helpers have no one to ask. */
@@ -322,6 +325,18 @@ export default function vera(omp: Host) {
 				"Your commands run with a home of Vera's own, without the person's git identity, SSH keys or sign-ins. When a step needs one, say so.",
 			);
 		if (config.told) added.push(config.told);
+		if (config.tools.includes("describe_changes"))
+			added.push(
+				"When you changed files, call describe_changes before your last answer: what you changed and why, by subject, in plain words, in the person's language. The person reads it before the files, and may not read code.",
+			);
+		if (config.tools.includes("answer_comment"))
+			added.push(
+				'A message of the person may hold comments on lines of your changes: each starts with the file, the line and "[#id]", then the text they touched after ">". Deal with each one, then answer it with answer_comment and its id, in a sentence or two.',
+			);
+		if (config.tools.includes("open_pull_request"))
+			added.push(
+				"When the person asks for a pull request, commit your work and call open_pull_request: you cannot push yourself. They are asked before anything leaves.",
+			);
 		if (config.walled)
 			added.push(
 				"What you run is walled in: it writes only in the folder you work in and in $TMPDIR, reads little else of this computer, and reaches the network only through the proxy in HTTP_PROXY, to what this job is allowed: an address of this computer or of its network may wait for the person to say yes. A refusal of that kind is the wall, not a mistake of yours: say what you would need.",
@@ -423,8 +438,55 @@ export default function vera(omp: Host) {
 		},
 	});
 
-	if (!config.tools.includes("ask")) return;
 	const z = omp.zod;
+	const said = (text: string) => ({ content: [{ type: "text" as const, text }] });
+	// What the person reads of the changes is in the arguments of these two: the app shows them from the call.
+	if (config.tools.includes("describe_changes"))
+		omp.registerTool({
+			name: "describe_changes",
+			label: "Describe the changes",
+			loadMode: "essential",
+			approval: "read",
+			description:
+				"Tells the person what you changed in this work and why, before the files. Give everything changed so far: it takes the place of what was said before.",
+			parameters: z.object({
+				summary: z.string(),
+				parts: z.array(z.object({ title: z.string(), why: z.string(), files: z.array(z.string()) })),
+			}),
+			execute: async () => said("The person sees it beside the conversation."),
+		});
+	if (config.tools.includes("answer_comment"))
+		omp.registerTool({
+			name: "answer_comment",
+			label: "Answer a comment",
+			loadMode: "essential",
+			approval: "read",
+			description: 'Answers one comment of the person on a line, named by the id after "#" in their message.',
+			parameters: z.object({ id: z.string(), answer: z.string() }),
+			execute: async () => said("The answer is under the line."),
+		});
+	if (config.tools.includes("open_pull_request"))
+		omp.registerTool({
+			name: "open_pull_request",
+			label: "Open a pull request",
+			loadMode: "essential",
+			approval: "read",
+			description:
+				"Publishes the commits of your branch to the remote of the project and opens a pull request. The person is asked first, and sees the title and the text. Commit before calling it.",
+			parameters: z.object({ title: z.string(), body: z.string() }),
+			async execute(
+				_id: string,
+				params: { title: string; body: string },
+				signal: AbortSignal | undefined,
+				_update: unknown,
+				ctx: Context,
+			) {
+				const done = await ctx.ui.input(`${PUBLISH}\n${JSON.stringify(params)}`, "", { signal });
+				return said(done ?? "It was not published.");
+			},
+		});
+
+	if (!config.tools.includes("ask")) return;
 	// omp's own question tool sends a page of HTML. Ours sends the questions, and the app draws them.
 	omp.registerTool({
 		name: "ask",
