@@ -4,6 +4,7 @@
 mod book;
 pub mod consent;
 mod conversation;
+pub(crate) use conversation::visible;
 mod remote;
 
 use crate::{Config, Engine, Error, Happened, Job};

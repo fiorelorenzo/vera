@@ -1,5 +1,5 @@
 import type { Ask, Decision, RequestId } from "@vera/client";
-import { Button, Dots, Icon, Panel, useWords, words } from "@vera/ui";
+import { Button, Dots, Icon, Panel, plural, useWords, words } from "@vera/ui";
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { Call } from "./Call";
 import { useLive } from "./context";
@@ -22,6 +22,7 @@ const all = words({
 		helper: ["vuole avviare un aiutante", "Avvia", "Non avviare"],
 		other: ["vuole usare lo strumento", "Consenti", "Non consentire"],
 		publish: ["vuole aprire una pull request", "Pubblica", "Non pubblicare"],
+		messages: plural({ one: "Messaggio del commit", other: "Messaggi dei {n} commit" }),
 		on: "Sul computer",
 		reaches: "Arriva fuori dalla cartella del lavoro:",
 		once: "Il sì vale solo per questa chiamata.",
@@ -53,6 +54,7 @@ const all = words({
 		helper: ["wants to start a helper", "Start", "Don't start"],
 		other: ["wants to use the tool", "Allow", "Don't allow"],
 		publish: ["wants to open a pull request", "Publish", "Don't publish"],
+		messages: plural({ one: "Commit message", other: "The {n} commit messages" }),
 		on: "On the computer",
 		reaches: "It reaches outside the folder of the work:",
 		once: "A yes covers this call only.",
@@ -230,6 +232,15 @@ export function PermissionCard({
 						</p>
 					)}
 					{ask.why && <p className={look.why}>{grounds(ask.why)}</p>}
+					{ask.why?.by === "publishes" && ask.why.messages.length > 0 && (
+						<details className={look.messages}>
+							<summary>{say.messages(ask.why.messages.length)}</summary>
+							{ask.why.messages.map((message, at) => (
+								// biome-ignore lint/suspicious/noArrayIndexKey: two commits may say the same, and their order is kept
+								<p key={at}>{message}</p>
+							))}
+						</details>
+					)}
 					{outgoing && (
 						<blockquote className={look.outgoing}>
 							<p>

@@ -14,7 +14,9 @@ mod proxy;
 mod rules;
 
 /// Whether a job works on a copy of what is in the folder, and not on the folder.
-pub(crate) use git::{Plan, blob, branch, is_repository, merge, plan, publish};
+pub(crate) use git::{
+    Going, Plan, Taken, blob, branch, going_now, is_repository, merge, plan, publish, take,
+};
 
 use crate::engine::{Error, Job};
 use crate::models::Held;
@@ -478,10 +480,12 @@ impl Place {
                 files,
                 unsaved: Vec::new(),
                 more,
+                unsaved_more: 0,
+                going: None,
+                rewritten: None,
             });
         };
-        let (repository, base, at, copy) = git::sides(&self.conversation).await?;
-        let committed = git::listed(&repository, &base, &at).await?;
+        let taken = git::take(&self.conversation).await?;
         let diff = self
             .said_inside(&[
                 "diff",
@@ -492,33 +496,32 @@ impl Place {
                 "--raw",
                 "--numstat",
                 "--ignore-submodules=none",
-                &at,
+                &taken.at,
                 "--",
             ])
             .await?;
         let untracked = self
             .said_inside(&["ls-files", "--others", "--exclude-standard", "-z"])
             .await?;
-        let root = copy.clone();
-        let ((files, more), (unsaved, left)) = tokio::task::spawn_blocking(move || {
-            (
-                crate::review::of_commits(&committed),
-                crate::review::of_copy(&root, &diff, &untracked),
-            )
-        })
-        .await
-        .map_err(wrong)?;
-        Ok(Record {
-            source: Source::Copy {
-                repository,
-                base,
-                at,
-                copy,
+        let root = taken.copy.clone();
+        let (unsaved, unsaved_more) =
+            tokio::task::spawn_blocking(move || crate::review::of_copy(&root, &diff, &untracked))
+                .await
+                .map_err(wrong)?;
+        let mut record = Record {
+            // Replaced by what was taken.
+            source: Source::Folder {
+                folder: PathBuf::new(),
             },
-            files,
+            files: Vec::new(),
             unsaved,
-            more: more.saturating_add(left),
-        })
+            more: 0,
+            unsaved_more,
+            going: None,
+            rewritten: None,
+        };
+        record.retake(taken);
+        Ok(record)
     }
 
     /// What a command of git says inside the wall, up to a limit.

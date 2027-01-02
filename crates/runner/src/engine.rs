@@ -616,6 +616,14 @@ impl Engine {
         match sent {
             Ok(()) => {
                 if let Some(live) = &*live {
+                    // What git needs to take the project in again is the app's to say, not the person's.
+                    if let Some(note) = rewritten_history(&conversation.folder)
+                        && let Err(error) = live.session.tell(&note).await
+                    {
+                        tracing::warn!(
+                            "the agent could not be told of the project's history: {error}"
+                        );
+                    }
                     live.touched.notify_one();
                 }
                 Ok(())
@@ -1597,9 +1605,18 @@ impl Engine {
         commit: &str,
         into: &str,
     ) -> Result<Result<(String, String), NotMerged>, Error> {
-        Ok(match self.find(person, conversation)? {
-            Some(found) => crate::wall::merge(&found.folder, commit, into).await,
-            None => Err(NotMerged::Failed("the work is not on this computer".into())),
+        let Some(found) = self.find(person, conversation)? else {
+            return Ok(Err(NotMerged::Failed(
+                "the work is not on this computer".into(),
+            )));
+        };
+        // Only what the list on the screen was made of: the press carries its commit.
+        let shown = crate::review::Record::read(&found.folder).and_then(|record| record.going);
+        Ok(match shown {
+            Some(shown) if shown.commit == commit => {
+                crate::wall::merge(&found.folder, &shown, into).await
+            }
+            _ => Err(NotMerged::Moved),
         })
     }
 
@@ -1612,13 +1629,29 @@ impl Engine {
         let Some(found) = self.find(person, conversation)? else {
             return Ok(None);
         };
-        let Some(record) = crate::review::Record::read(&found.folder) else {
+        let Some(mut record) = crate::review::Record::read(&found.folder) else {
             return Ok(None);
         };
         let in_place = matches!(record.source, crate::review::Source::Folder { .. });
+        // The project or the job moved since the list was made: it is made anew, so that it and what a press would
+        // bring in are again of one moment.
+        if !in_place {
+            let (going, rewritten) = crate::wall::going_now(&found.folder).await?;
+            if going != record.going || rewritten != record.rewritten {
+                record.retake(crate::wall::take(&found.folder).await?);
+                record.write(&found.folder)?;
+            }
+        }
         let branch = match in_place {
             true => None,
-            false => crate::wall::branch(&found.folder).await,
+            false => {
+                crate::wall::branch(
+                    &found.folder,
+                    record.going.as_ref(),
+                    record.rewritten.as_deref(),
+                )
+                .await
+            }
         };
         Ok(Some(Review {
             files: record.files,
@@ -1914,11 +1947,29 @@ impl Engine {
     }
 }
 
+/// What the agent of a copy is told when the history of the project was rewritten under its work, as the list last
+/// made says it: nothing otherwise.
+fn rewritten_history(conversation: &Path) -> Option<String> {
+    let record = crate::review::Record::read(conversation)?;
+    let crate::review::Source::Copy { base, .. } = record.source else {
+        return None;
+    };
+    let head = record.rewritten?;
+    Some(format!(
+        "The history of the project was rewritten since your copy was made, so your commits cannot go into it as they are. When the person asks you to take the project as it is now and put your changes back on top: move your commits onto {head}, the commit the project is at (git rebase --onto {head} {base}), keep your changes, and commit."
+    ))
+}
+
 /// The list of what the job has changed so far, kept beside the conversation. Nothing while it has changed nothing.
 async fn listed(conversation: &Conversation, place: &Place) -> Result<Option<Review>, Error> {
     let record = place.changes().await?;
     let had = crate::review::Record::read(&conversation.folder);
-    let branch = crate::wall::branch(&conversation.folder).await;
+    let branch = crate::wall::branch(
+        &conversation.folder,
+        record.going.as_ref(),
+        record.rewritten.as_deref(),
+    )
+    .await;
     let nothing =
         |files: &[ChangedFile], unsaved: &[ChangedFile]| files.is_empty() && unsaved.is_empty();
     if nothing(&record.files, &record.unsaved)

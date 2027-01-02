@@ -358,6 +358,18 @@ test("the box stays when its line leaves the difference, and a request already t
 	await asked.done();
 }, 30_000);
 
+test("taking the project in again is asked in plain words, once, and the conversation comes back to show it", async () => {
+	const moved = { ...REVIEW, branch: { ...REVIEW.branch, commit: null, rewritten: "9c1e4f2a" } };
+	const page = await looking(world({}, moved), { width: 390 });
+	await press(page, "Riprendi il progetto");
+	await page.waitForFunction((region) => !document.querySelector(region), {}, REGION);
+	const asked = await calls(page, "retry");
+	expect(asked).toEqual([
+		{ conversation: "c1", text: "Riprendi il progetto com'è adesso e rimetti sopra le tue modifiche." },
+	]);
+	await page.done();
+}, 30_000);
+
 // ---- Pictures, to be looked at. `VERA_PICTURES=<folder>` writes them.
 
 test.runIf(process.env.VERA_PICTURES)(

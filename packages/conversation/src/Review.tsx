@@ -188,8 +188,8 @@ export type ReviewProps = {
 	onMerge(): void;
 	publishing: boolean;
 	onPublish(): void;
-	/** Brings the job onto the project as it is now, whose commit is named. */
-	onCatchUp(commit: string): void;
+	/** Asks the agent to take the project as it is now and put its changes back on top. */
+	onCatchUp(): void;
 	/** The agent waits for an answer, which the conversation holds. */
 	asks?: boolean;
 	/** What was written could not be kept on this device. */
@@ -427,7 +427,7 @@ export function Review(props: ReviewProps) {
 						{branch.rewritten && <Notice tone="warning">{say.rewritten}</Notice>}
 						{branch.rewritten && props.yours && (
 							<div className={look.actions}>
-								<Button onClick={() => props.onCatchUp(branch.rewritten as string)}>{say.catchUp}</Button>
+								<Button onClick={props.onCatchUp}>{say.catchUp}</Button>
 							</div>
 						)}
 						{props.unasked && <p role="alert">{say.notSentFailed}</p>}

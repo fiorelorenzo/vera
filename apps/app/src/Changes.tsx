@@ -19,13 +19,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 const all = words({
 	it: {
 		publish: "Apri una pull request con queste modifiche.",
-		catchUp: (commit: string) =>
-			`La storia del progetto è cambiata: porta i tuoi commit su ${commit}, il progetto com'è ora (git rebase --onto).`,
+		catchUp: "Riprendi il progetto com'è adesso e rimetti sopra le tue modifiche.",
 	},
 	en: {
 		publish: "Open a pull request with these changes.",
-		catchUp: (commit: string) =>
-			`The project's history changed: put your commits on ${commit}, the project as it is now (git rebase --onto).`,
+		catchUp: "Take the project as it is now and put your changes back on top of it.",
 	},
 });
 
@@ -189,7 +187,8 @@ export function Changes({
 			publishing={asked?.what === "publish"}
 			onPublish={() => ask("publish", retry(conversation, say.publish))}
 			unasked={unasked}
-			onCatchUp={(commit) => void retry(conversation, say.catchUp(commit)).catch(() => setUnasked(true))}
+			// Once the message is kept the changes give way to the conversation, where it is read.
+			onCatchUp={() => void retry(conversation, say.catchUp).then(onClose, () => setUnasked(true))}
 			asks={asks}
 			onOpenLink={onOpenLink}
 			onClose={onClose}

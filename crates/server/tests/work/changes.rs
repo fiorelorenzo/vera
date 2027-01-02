@@ -329,8 +329,10 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
     // The card says where it goes.
     assert!(shown.work.iter().any(|w| matches!(
         &w.did,
-        Did::Request { ask: Ask::Permission { why: Some(Grounds::Publishes { address, repository: None, .. }), .. }, .. }
-            if *address == remote.0.display().to_string()
+        Did::Request { ask: Ask::Permission { why: Some(Grounds::Publishes(to)), .. }, .. }
+            if to.address == remote.0.display().to_string()
+                && to.repository.is_none()
+                && !to.messages.is_empty()
     )));
     desk.app
         .decide(talk, request, Decision::Allow)

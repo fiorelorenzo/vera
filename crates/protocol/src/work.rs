@@ -520,17 +520,7 @@ pub enum Grounds {
     /// A message, a payment or a publication.
     Leaves { kind: Leaving },
     /// A branch of the job is pushed to a remote of the project, and a pull request opened there.
-    Publishes {
-        /// Where git sends it, without what signs in.
-        address: String,
-        branch: String,
-        /// The repository on GitHub the pull request is opened on; none when the person opens it there.
-        repository: Option<String>,
-        /// The job's commits go as one.
-        squashed: bool,
-        /// What was pushed there before is replaced.
-        replaces: bool,
-    },
+    Publishes(Box<Publication>),
     /// The model that looked at it, with its reason in a few words.
     Model { why: String },
     /// No model could be reached, and the rules do not know the call.
@@ -549,6 +539,23 @@ pub enum Grounds {
     YourRule,
     /// Yolo: it sends nothing out of the person's hands, so far as can be told.
     Yolo,
+}
+
+/// What publishing the work of a job does, as the person is asked about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Publication {
+    /// Where git sends it, without what signs in.
+    pub address: String,
+    pub branch: String,
+    /// The repository on GitHub the pull request is opened on; none when the person opens it there.
+    pub repository: Option<String>,
+    /// The job's commits go as one.
+    pub squashed: bool,
+    /// What was pushed there before is replaced.
+    pub replaces: bool,
+    /// The messages of the commits that go: the list does not show them.
+    pub messages: Vec<String>,
 }
 
 /// How long a yes to a connection near the computer lasts.

@@ -298,8 +298,6 @@ struct Goes {
     /// touches nothing twice, and one commit made here with the same tree otherwise.
     commit: String,
     squashed: bool,
-    /// The tree of `from` is already the job's: there is nothing to bring.
-    empty: bool,
 }
 
 /// Whether `one` is `other` or comes before it in its history.
@@ -449,8 +447,8 @@ async fn goes(repository: &Path, kept: &Kept, at: &str) -> Result<Result<Goes, S
         }
         from
     };
-    let empty = tree(repository, &from).await? == tree(repository, at).await?;
-    let (commit, squashed) = if empty {
+    // The job's tree is there already: nothing to bring.
+    let (commit, squashed) = if tree(repository, &from).await? == tree(repository, at).await? {
         (from.clone(), false)
     } else if straight(repository, &from, at).await? {
         (at.to_owned(), false)
@@ -461,25 +459,75 @@ async fn goes(repository: &Path, kept: &Kept, at: &str) -> Result<Result<Goes, S
         from,
         commit,
         squashed,
-        empty,
     }))
 }
 
-/// The repository, the commit the difference shown starts from, the last commit of the job that is in the repository
-/// (the first one while there is none), and the folder of the copy. Once all of it is in the project, or the project's
-/// history changed, the whole of the job is shown.
-pub(crate) async fn sides(
+/// What would go, as it was when a list of changes was made: merge and publish accept exactly this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Going {
+    /// What the project has, which the difference shown starts from.
+    pub from: String,
+    pub commit: String,
+    pub squashed: bool,
+}
+
+/// What a list of changes is made of, all taken at one moment.
+pub(crate) struct Taken {
+    pub repository: PathBuf,
+    /// The folder of the copy.
+    pub copy: PathBuf,
+    /// The commit the difference shown starts from.
+    pub from: String,
+    /// The last commit of the job that is in the repository, the first one while there is none.
+    pub at: String,
+    /// None while there is nothing committed, or nothing can go.
+    pub going: Option<Going>,
+    /// The commit the project is at, when its history no longer holds what the job built on.
+    pub rewritten: Option<String>,
+    /// What the commits change, as [`listed`] says it.
+    pub diff: Vec<u8>,
+}
+
+/// What would go from the copy of `conversation` now, or the commit of a project whose history changed.
+pub(crate) async fn going_now(
     conversation: &Path,
-) -> Result<(PathBuf, String, String, PathBuf), Error> {
+) -> Result<(Option<Going>, Option<String>), Error> {
     let (repository, kept) = known(conversation).ok_or_else(|| wrong("there is no copy"))?;
-    let (from, at) = match &kept.at {
-        Some(at) => match goes(&repository, &kept, at).await? {
-            Ok(goes) if !goes.empty => (goes.from, at.clone()),
-            _ => (kept.base.clone(), at.clone()),
-        },
-        None => (kept.base.clone(), kept.base.clone()),
+    let Some(at) = &kept.at else {
+        return Ok((None, None));
     };
-    Ok((repository, from, at, conversation.join("copy")))
+    Ok(match goes(&repository, &kept, at).await? {
+        Ok(goes) => (
+            Some(Going {
+                from: goes.from,
+                commit: goes.commit,
+                squashed: goes.squashed,
+            }),
+            None,
+        ),
+        Err(head) => (None, Some(head)),
+    })
+}
+
+/// Once all of the job is in the project, or the project's history changed, the whole of it is shown.
+pub(crate) async fn take(conversation: &Path) -> Result<Taken, Error> {
+    let (repository, kept) = known(conversation).ok_or_else(|| wrong("there is no copy"))?;
+    let (going, rewritten) = going_now(conversation).await?;
+    let at = kept.at.unwrap_or_else(|| kept.base.clone());
+    let from = match &going {
+        Some(going) if going.commit != going.from => going.from.clone(),
+        _ => kept.base,
+    };
+    let diff = listed(&repository, &from, &at).await?;
+    Ok(Taken {
+        repository,
+        copy: conversation.join("copy"),
+        from,
+        at,
+        going,
+        rewritten,
+        diff,
+    })
 }
 
 /// What the commits from `base` to `at` change, as `git diff -z --raw --numstat` says it: read in the person's
@@ -533,23 +581,17 @@ pub(crate) async fn blob(
     output.status.success().then_some((output.stdout, size))
 }
 
-/// Where the commits of the copy are, as the repository has them now.
-pub(crate) async fn branch(conversation: &Path) -> Option<Branch> {
+/// Where the commits of the copy are: what would go as the list was made, and the rest as the repository has it now.
+pub(crate) async fn branch(
+    conversation: &Path,
+    going: Option<&Going>,
+    rewritten: Option<&str>,
+) -> Option<Branch> {
     let (repository, kept) = known(conversation)?;
     let into = ask(&repository, &["symbolic-ref", "--short", "--quiet", "HEAD"])
         .await
         .ok();
-    let (commit, squashed, rewritten) = match &kept.at {
-        Some(at) => match goes(&repository, &kept, at).await {
-            Ok(Ok(goes)) => (Some(goes.commit), goes.squashed, None),
-            Ok(Err(head)) => (None, false, Some(head)),
-            Err(error) => {
-                tracing::warn!("what would go from a job could not be told: {error}");
-                (None, false, None)
-            }
-        },
-        None => (None, false, None),
-    };
+    let commit = going.map(|going| going.commit.clone());
     let count = |from: &str, to: Option<&str>| {
         let range = to.map(|to| format!("{from}..{to}"));
         let repository = &repository;
@@ -569,30 +611,29 @@ pub(crate) async fn branch(conversation: &Path) -> Option<Branch> {
         name: kept.branch.clone(),
         into,
         commit,
-        squashed,
-        rewritten,
+        squashed: going.is_some_and(|going| going.squashed),
+        rewritten: rewritten.map(str::to_owned),
         published: kept.published.clone(),
     })
 }
 
-/// Brings the commits of the job up to `commit`, which the person looked at, into `into`, as `git merge` does there
-/// with no hook. Nothing of theirs is touched when it cannot: a merge of theirs under way is left as it is. Gives the
+/// Brings `shown`, which the list the person looked at was made of, into `into`, as `git merge` does there with no
+/// hook. Nothing of theirs is touched when it cannot: a merge of theirs under way is left as it is. Gives the
 /// two branches.
 pub(crate) async fn merge(
     conversation: &Path,
-    commit: &str,
+    shown: &Going,
     into: &str,
 ) -> Result<(String, String), NotMerged> {
     let failed = |error: Error| NotMerged::Failed(error.to_string());
     let (repository, kept) =
         known(conversation).ok_or_else(|| NotMerged::Failed("there is no copy".into()))?;
-    let Some(at) = kept.at.clone() else {
-        return Err(NotMerged::Moved);
-    };
-    match goes(&repository, &kept, &at).await.map_err(failed)? {
-        Ok(goes) if goes.commit == commit => {}
-        Ok(_) => return Err(NotMerged::Moved),
-        Err(_) => return Err(NotMerged::Rewritten),
+    let commit = shown.commit.as_str();
+    // The project or the job may have moved since the list was made: then it is not what would be brought in.
+    match going_now(conversation).await.map_err(failed)? {
+        (Some(going), _) if going == *shown => {}
+        (_, Some(_)) => return Err(NotMerged::Rewritten),
+        _ => return Err(NotMerged::Moved),
     }
     let current = ask(&repository, &["symbolic-ref", "--short", "--quiet", "HEAD"])
         .await
@@ -803,6 +844,8 @@ pub(crate) struct Plan {
     pub squashed: bool,
     /// The commit pushed before is not in its history: the branch of the job on the remote is replaced.
     pub replaces: Option<String>,
+    /// The messages of the commits that go with it, which the project does not show in the list.
+    pub messages: Vec<String>,
     pub branch: String,
     remote: String,
     /// Where git sends it, without what signs in.
@@ -827,10 +870,30 @@ pub(crate) async fn plan(conversation: &Path) -> Result<Plan, Error> {
             kept.base
         ))
     })?;
-    let replaces = match &kept.sent {
-        Some(sent) if !before(&repository, sent, &commit).await => Some(sent.clone()),
-        _ => None,
+    // Of all that is new to the remote: what was pushed before is there already.
+    let known_there = match &kept.sent {
+        Some(sent) if before(&repository, sent, &commit).await => sent,
+        _ => &kept.base,
     };
+    let range = format!("{known_there}..{commit}");
+    let said_in = ask(
+        &repository,
+        &[
+            "log",
+            "--reverse",
+            "--no-show-signature",
+            "--max-count=50",
+            "--format=%B%x00",
+            &range,
+        ],
+    )
+    .await?;
+    let messages = said_in
+        .split('\0')
+        .map(str::trim)
+        .filter(|message| !message.is_empty())
+        .map(|message| message.chars().take(500).collect())
+        .collect();
     let into = ask(&repository, &["symbolic-ref", "--short", "--quiet", "HEAD"])
         .await
         .ok();
@@ -863,8 +926,21 @@ pub(crate) async fn plan(conversation: &Path) -> Result<Plan, Error> {
             "your git runs a program of the project while pushing ({program}): push it with your own git after looking"
         )));
     }
+    let replaces = match &kept.sent {
+        Some(sent) if !before(&repository, sent, &commit).await => {
+            // A branch deleted there since, as after its pull request was merged, has nothing to replace.
+            let mut there = theirs(GIT, &repository);
+            there.args(["ls-remote", &remote, &format!("refs/heads/{}", kept.branch)]);
+            match said(there).await {
+                Ok(found) if found.is_empty() => None,
+                _ => Some(sent.clone()),
+            }
+        }
+        _ => None,
+    };
     let address = shown(&address);
     Ok(Plan {
+        messages,
         commit,
         squashed,
         replaces,
@@ -885,8 +961,10 @@ pub(crate) async fn publish(
     body: &str,
 ) -> Result<(String, Option<String>), Error> {
     // The same commit may have been brought into the project meanwhile: it is no less what the person saw.
+    // The same commit has the same history, whatever the project has taken of it since.
     let now = Plan {
         squashed: approved.squashed,
+        messages: approved.messages.clone(),
         ..plan(conversation).await?
     };
     if now != *approved {
@@ -1542,7 +1620,9 @@ mod tests {
         let (files, _) = crate::review::of_commits(&diff);
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path, "setup.sh");
-        merge(&conversation, &at, "main").await.unwrap();
+        merge(&conversation, &looked(&conversation).await, "main")
+            .await
+            .unwrap();
         assert!(person.join("setup.sh").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -1552,12 +1632,14 @@ mod tests {
         let (root, person, conversation, mut copy) = project().await;
         std::fs::write(copy.at.join("app.txt"), "job\n").unwrap();
         commit(&copy.at, "job").await;
-        let first = gathered(&root, &mut copy).await;
+        gathered(&root, &mut copy).await;
+        let older = looked(&conversation).await;
         std::fs::write(copy.at.join("more.txt"), "more\n").unwrap();
         commit(&copy.at, "more").await;
-        let at = gathered(&root, &mut copy).await;
+        gathered(&root, &mut copy).await;
+        let at = looked(&conversation).await;
         assert_eq!(
-            merge(&conversation, &first, "main").await,
+            merge(&conversation, &older, "main").await,
             Err(NotMerged::Moved)
         );
         run(&person, &["checkout", "-q", "-b", "other"]).await;
@@ -1628,7 +1710,8 @@ mod tests {
             std::fs::write(copy.at.join("tools/note.sh"), script).unwrap();
             std::fs::write(copy.at.join("app.txt"), "job\n").unwrap();
             commit(&copy.at, "job").await;
-            let at = gathered(&root, &mut copy).await;
+            gathered(&root, &mut copy).await;
+            let at = looked(&conversation).await;
             assert_eq!(
                 merge(&conversation, &at, "main").await,
                 Err(NotMerged::Runs("tools/note.sh".into())),
@@ -1648,16 +1731,45 @@ mod tests {
         )
         .unwrap();
         commit(&copy.at, "lfs").await;
-        let at = gathered(&root, &mut copy).await;
+        gathered(&root, &mut copy).await;
+        let at = looked(&conversation).await;
         assert_eq!(merge(&conversation, &at, "main").await, Err(NotMerged::Lfs));
         assert!(plan(&conversation).await.is_err());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[tokio::test]
+    async fn a_commit_the_person_takes_back_does_not_come_in_with_a_list_made_before() {
+        let (root, person, conversation, mut copy) = project().await;
+        std::fs::write(person.join("secret.env"), "token-123\n").unwrap();
+        commit(&person, "secret").await;
+        // The job takes the project in as it is, and changes a file.
+        run(&copy.at, &["fetch", "-q", person.to_str().unwrap(), "main"]).await;
+        run(&copy.at, &["reset", "--quiet", "--hard", "FETCH_HEAD"]).await;
+        std::fs::write(copy.at.join("app.txt"), "job\n").unwrap();
+        commit(&copy.at, "job").await;
+        gathered(&root, &mut copy).await;
+        assert_eq!(shown_now(&conversation).await, ["app.txt"]);
+        let listed_then = looked(&conversation).await;
+        run(&person, &["reset", "--quiet", "--hard", "HEAD~1"]).await;
+        assert_eq!(
+            merge(&conversation, &listed_then, "main").await,
+            Err(NotMerged::Moved)
+        );
+        assert!(!person.join("secret.env").exists());
+        // The list made anew shows what would come in.
+        assert_eq!(shown_now(&conversation).await, ["app.txt", "secret.env"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// What the list made now would send.
+    async fn looked(conversation: &Path) -> Going {
+        take(conversation).await.unwrap().going.unwrap()
+    }
+
     /// The paths that differ, as the person is shown them.
-    async fn shown(person: &Path, conversation: &Path) -> Vec<String> {
-        let (_, from, at, _) = sides(conversation).await.unwrap();
-        let diff = listed(person, &from, &at).await.unwrap();
+    async fn shown_now(conversation: &Path) -> Vec<String> {
+        let diff = take(conversation).await.unwrap().diff;
         crate::review::of_commits(&diff)
             .0
             .into_iter()
@@ -1700,8 +1812,8 @@ mod tests {
             }
             adopt(&copy, &guard).await;
             let at = gathered(&root, &mut copy).await;
-            let list = shown(&person, &conversation).await;
-            let goes = branch(&conversation).await.unwrap().commit.unwrap();
+            let list = shown_now(&conversation).await;
+            let goes = looked(&conversation).await;
             merge(&conversation, &goes, "main").await.unwrap();
             if later {
                 // Their newer commit is not the job's to change, and stays.
@@ -1712,7 +1824,7 @@ mod tests {
                 assert_eq!(list, ["app.txt", "guard.cfg"]);
                 assert!(!person.join("guard.cfg").exists());
             }
-            assert_ne!(goes, at);
+            assert_ne!(goes.commit, at);
             std::fs::remove_dir_all(&root).unwrap();
         }
     }
@@ -1722,7 +1834,8 @@ mod tests {
         let (root, person, conversation, mut copy) = project().await;
         std::fs::write(copy.at.join("new.txt"), "job\n").unwrap();
         commit(&copy.at, "job").await;
-        let at = gathered(&root, &mut copy).await;
+        gathered(&root, &mut copy).await;
+        let at = looked(&conversation).await;
         // They take a secret out of their first commit.
         std::fs::write(person.join("app.txt"), "clean\n").unwrap();
         run(&person, &["add", "--all"]).await;
@@ -1734,16 +1847,17 @@ mod tests {
         assert!(plan(&conversation).await.is_err());
         let head = run(&person, &["rev-parse", "HEAD"]).await;
         assert_eq!(
-            branch(&conversation).await.unwrap().rewritten,
-            Some(head.clone())
+            going_now(&conversation).await.unwrap(),
+            (None, Some(head.clone()))
         );
         // The job takes the project as it is now, and only its own change goes.
         let base = copy.kept.base.clone();
         run(&copy.at, &["rebase", "-q", "--onto", &head, &base]).await;
         gathered(&root, &mut copy).await;
-        assert_eq!(shown(&person, &conversation).await, ["new.txt"]);
-        let goes = branch(&conversation).await.unwrap().commit.unwrap();
-        merge(&conversation, &goes, "main").await.unwrap();
+        assert_eq!(shown_now(&conversation).await, ["new.txt"]);
+        merge(&conversation, &looked(&conversation).await, "main")
+            .await
+            .unwrap();
         assert_eq!(
             std::fs::read_to_string(person.join("app.txt")).unwrap(),
             "clean\n"
@@ -1768,13 +1882,13 @@ mod tests {
         std::fs::write(copy.at.join("app.txt"), "one\ntwo\n").unwrap();
         commit(&copy.at, "clean up").await;
         gathered(&root, &mut copy).await;
-        assert_eq!(shown(&person, &conversation).await, ["app.txt"]);
+        assert_eq!(shown_now(&conversation).await, ["app.txt"]);
         let approved = plan(&conversation).await.unwrap();
         assert!(approved.squashed);
         publish(&conversation, &approved, "t", "b").await.unwrap();
-        merge(&conversation, &approved.commit, "main")
-            .await
-            .unwrap();
+        let goes = looked(&conversation).await;
+        assert_eq!(goes.commit, approved.commit);
+        merge(&conversation, &goes, "main").await.unwrap();
         for at in [&person, &remote] {
             let from = if at == &remote { "--all" } else { "main" };
             let history = run(at, &["log", "-p", "--format=%B", from, "--"]).await;
@@ -1785,13 +1899,38 @@ mod tests {
         std::fs::write(copy.at.join("more.txt"), "more\n").unwrap();
         commit(&copy.at, "more").await;
         gathered(&root, &mut copy).await;
-        assert_eq!(shown(&person, &conversation).await, ["more.txt"]);
+        assert_eq!(shown_now(&conversation).await, ["more.txt"]);
         let next = plan(&conversation).await.unwrap();
         assert_eq!(next.replaces, None);
-        merge(&conversation, &next.commit, "main").await.unwrap();
+        merge(&conversation, &looked(&conversation).await, "main")
+            .await
+            .unwrap();
         publish(&conversation, &next, "t", "b").await.unwrap();
         let history = run(&remote, &["log", "-p", "--all", "--"]).await;
         assert!(!history.contains("token-123"), "{history}");
+        // The job rewrites what it pushed and the project has not taken: the branch there is replaced, and only
+        // while it is there.
+        std::fs::write(copy.at.join("third.txt"), "three\n").unwrap();
+        commit(&copy.at, "third").await;
+        gathered(&root, &mut copy).await;
+        let third = plan(&conversation).await.unwrap();
+        publish(&conversation, &third, "t", "b").await.unwrap();
+        std::fs::write(copy.at.join("third.txt"), "three, again\n").unwrap();
+        run(&copy.at, &["add", "--all"]).await;
+        run(&copy.at, &["commit", "-q", "--amend", "-m", "third, again"]).await;
+        gathered(&root, &mut copy).await;
+        let rewritten = plan(&conversation).await.unwrap();
+        assert_eq!(rewritten.replaces, Some(third.commit));
+        assert!(
+            rewritten
+                .messages
+                .iter()
+                .any(|m| m.contains("third, again"))
+        );
+        run(&remote, &["update-ref", "-d", "refs/heads/vera/one"]).await;
+        let after = plan(&conversation).await.unwrap();
+        assert_eq!(after.replaces, None);
+        publish(&conversation, &after, "t", "b").await.unwrap();
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1815,7 +1954,7 @@ mod tests {
         run(&copy.at, &["update-index", "--cacheinfo", &moved]).await;
         run(&copy.at, &["commit", "-q", "-m", "moved"]).await;
         gathered(&root, &mut copy).await;
-        assert_eq!(shown(&person, &conversation).await, ["lib"]);
+        assert_eq!(shown_now(&conversation).await, ["lib"]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

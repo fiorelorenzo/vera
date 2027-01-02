@@ -3,6 +3,7 @@
 //! is said as [`Event::Judged`].
 
 use super::{Conversation, Engine, Error, locked};
+use crate::link::visible;
 use crate::{
     Job,
     journal::Journal,
@@ -21,7 +22,7 @@ use vera_omp::{
     Approval, Asked, Decision, EDITING, Event, Gate, Judged, LOOKING, Outside, Permission,
     Question, Session, Step,
 };
-use vera_protocol::{Grounds, Mode, Permissions};
+use vera_protocol::{Grounds, Mode, Permissions, Publication};
 
 /// The tool of ours that publishes.
 const PUBLISH: &str = vera_omp::OWN_TOOLS[2];
@@ -286,13 +287,15 @@ impl Engine {
         if facts.tool == PUBLISH {
             return match self.plan_publish(conversation, place).await {
                 Ok(plan) => {
-                    let grounds = Grounds::Publishes {
+                    let grounds = Grounds::Publishes(Box::new(Publication {
                         address: plan.address.clone(),
                         branch: plan.branch.clone(),
                         repository: plan.repository.clone(),
                         squashed: plan.squashed,
                         replaces: plan.replaces.is_some(),
-                    };
+                        // Written by the job: nothing in them hides or turns the order they are read in.
+                        messages: plan.messages.iter().map(|m| visible(m)).collect(),
+                    }));
                     locked(&conversation.gates)
                         .plans
                         .insert(facts.call.clone(), plan);

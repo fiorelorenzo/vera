@@ -53,9 +53,33 @@ pub(crate) struct Record {
     #[serde(default)]
     pub unsaved: Vec<ChangedFile>,
     pub more: u32,
+    /// How many of `more` are of what no commit holds.
+    #[serde(default)]
+    pub unsaved_more: u32,
+    /// Of a copy: what would go, as the list was made, and the commit of a project whose history changed.
+    #[serde(default)]
+    pub going: Option<wall::Going>,
+    #[serde(default)]
+    pub rewritten: Option<String>,
 }
 
 impl Record {
+    /// Makes the list of the commits anew from what was taken of a copy, all at once. What no commit holds stays as
+    /// it was listed.
+    pub(crate) fn retake(&mut self, taken: wall::Taken) {
+        let (files, more) = of_commits(&taken.diff);
+        self.source = Source::Copy {
+            repository: taken.repository,
+            base: taken.from,
+            at: taken.at,
+            copy: taken.copy,
+        };
+        self.files = files;
+        self.more = more.saturating_add(self.unsaved_more);
+        self.going = taken.going;
+        self.rewritten = taken.rewritten;
+    }
+
     pub(crate) fn read(conversation: &Path) -> Option<Self> {
         serde_json::from_slice(&std::fs::read(conversation.join(RECORD)).ok()?).ok()
     }
@@ -599,6 +623,9 @@ mod tests {
             files,
             unsaved: Vec::new(),
             more,
+            unsaved_more: 0,
+            going: None,
+            rewritten: None,
         };
         record.write(&conversation).unwrap();
         let diff = file(&conversation, "list.txt", false, false).await.unwrap();

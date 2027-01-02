@@ -2052,7 +2052,7 @@ fn clean(text: &str) -> String {
 
 /// What a person is asked to allow, as it is safe to read: a character that would hide text or show it in another
 /// order is written `\uXXXX`, which in JSON means the same. The joiner of an emoji stays.
-pub(super) fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     let mut safe = String::with_capacity(text.len());
     // The last character that shows by itself: a selector or a skin tone belongs to it.
     let mut base = None;
