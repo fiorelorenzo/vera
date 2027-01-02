@@ -39,7 +39,7 @@ jobs:
           # A change to the checks themselves runs all of them.
           is() { if grep -qE "^(\.github/workflows/ci\.yml$|$2)" changed; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
           is rust 'crates/|Cargo\.|\.cargo/|clippy\.toml|rust-toolchain|scripts/|services/|pnpm-lock|packages/client/src/generated/|packages/ui/src/tokens\.css|third_party/'
-          is web 'packages/|apps/|services/|crates/omp/|scripts/|package\.json|pnpm-|biome\.json|tsconfig|vitest'
+          is web 'packages/|apps/|brand/|site/|services/|crates/omp/|scripts/|package\.json|pnpm-|biome\.json|tsconfig|vitest'
           is app 'apps/|crates/(protocol|domain|device)/|Cargo\.|\.cargo/|rust-toolchain|pnpm-'
           is trials 'spikes/'
 

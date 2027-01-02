@@ -7,6 +7,7 @@
 - **`docs/architecture.md` and `docs/experience.md` are binding.** A surface follows its section of the second. A change to one of those behaviours changes the page in the same pull request, and a difference is agreed with the owner before it is built. They are the public version: costs, risks and judgements on others stay in the tracker.
 - Cards live in the team's tracker, not here. A fact a contributor needs goes in this file, in `docs/` or in the README beside the code.
 - `spikes/NN-name/` is a trial: one question, the smallest code that answers it, a README with what was measured and what stays unknown. A trial is never imported by the product.
+- `site/` is what the public and Google read about Vera. `site/privacy.html` says what the product asks of Google, keeps, sends and erases: a change to any of it changes that page, in Italian and English, in the same pull request. Every text there says only what is true today.
 - `third_party/omp-rpc` is a copy of omp's own Rust client (MIT), from the tag written in its `ORIGIN`. Take a new copy when omp is updated, do not edit it.
 - Never use a self-hosted runner for this repository: anybody can open a pull request.
 

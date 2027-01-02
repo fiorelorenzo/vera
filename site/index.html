@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="color-scheme" content="light dark" />
+		<title>Vera</title>
+		<meta name="description" content="Vera is an app where you and your agents work together: you give a job to an agent with a name and a face, it works on your computer, and you decide what it may not do alone." />
+		<link rel="icon" href="/favicon.ico" sizes="48x48" />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<link rel="stylesheet" href="/site.css" />
+		<script src="/language.js"></script>
+		<script src="/greeter.js"></script>
+	</head>
+	<body>
+		<header class="wrap top">
+			<a class="brand" href="/"><img src="/favicon.svg" alt="" width="32" height="32" />Vera</a>
+			<div class="languages">
+				<button type="button" data-language="it" aria-pressed="false">Italiano</button>
+				<button type="button" data-language="en" aria-pressed="true">English</button>
+			</div>
+		</header>
+
+		<main class="wrap">
+			<div class="hero">
+				<div class="who">
+					<!-- greeter -->
+					<svg class="greeter" viewBox="-4 -4 108 112" aria-hidden="true"><defs><radialGradient id="f_r_0_g" gradientUnits="userSpaceOnUse" cx="30" cy="34" r="86"><stop offset="0" class="s-hi"></stop><stop offset="0.52" class="s-mid"></stop><stop offset="1" class="s-lo"></stop></radialGradient><clipPath id="f_r_0_c"><path d="M5 66C3 48 17 31 39 27C58 23 78 29 89 43C99 56 98 74 85 83C74 91 57 92 42 91C19 90 6 82 5 66Z"></path></clipPath></defs><g class="body" transform="translate(0 0) translate(50 92) rotate(0) scale(1 1) translate(-50 -92)"><path d="M5 66C3 48 17 31 39 27C58 23 78 29 89 43C99 56 98 74 85 83C74 91 57 92 42 91C19 90 6 82 5 66Z" fill="url(#f_r_0_g)"></path><g clip-path="url(#f_r_0_c)"><path d="M63 82C73 80 82 73 86 62" class="line sw" stroke-width="5" opacity=".9"></path><path d="M73 84C79 82 84 78 87 73" class="line sw" stroke-width="2.4" opacity=".8"></path><circle cx="18" cy="52" r="1.3" class="fd" opacity=".55"></circle><circle cx="24" cy="68" r="0.8" class="fd" opacity=".55"></circle><circle cx="47" cy="35" r="1.1" class="fd" opacity=".55"></circle><circle cx="80" cy="58" r="1.5" class="fd" opacity=".55"></circle><circle cx="84" cy="74" r="0.9" class="fd" opacity=".55"></circle><circle cx="29" cy="38" r="0.8" class="fd" opacity=".55"></circle><circle cx="52" cy="73" r="1.2" class="fd" opacity=".55"></circle><circle cx="74" cy="37" r="0.9" class="fd" opacity=".55"></circle><circle cx="14" cy="63" r="0.7" class="fd" opacity=".55"></circle><circle cx="62" cy="68" r="0.7" class="fd" opacity=".55"></circle><circle cx="90" cy="55" r="0.8" class="fd" opacity=".55"></circle><circle cx="40" cy="70" r="0.6" class="fd" opacity=".55"></circle><circle cx="68" cy="84" r="1.1" class="fd" opacity=".55"></circle><circle cx="33" cy="87" r="1" class="fd" opacity=".55"></circle><circle cx="21" cy="59" r="0.9" class="fw" opacity=".8"></circle><circle cx="57" cy="31" r="1" class="fw" opacity=".8"></circle><circle cx="77" cy="49" r="0.7" class="fw" opacity=".8"></circle><circle cx="45" cy="66" r="0.7" class="fw" opacity=".8"></circle><circle cx="87" cy="66" r="1.1" class="fw" opacity=".8"></circle><circle cx="26" cy="84" r="0.8" class="fw" opacity=".8"></circle><circle cx="70" cy="71" r="0.6" class="fw" opacity=".8"></circle><circle cx="12" cy="70" r="1" class="fw" opacity=".8"></circle><path d="M64 85C75 83 85 75 89 64" class="line sd" stroke-width="0.9" opacity=".4"></path></g><ellipse cx="31" cy="38" rx="17" ry="7.5" transform="rotate(-23 31 38)" class="fw" opacity=".3"></ellipse><g class="look"><g class="eye" transform="translate(34.5 54) scale(1 1)"><clipPath id="f_r_0_y0"><path d="M-12 0L-11.88 -1.78L-11.51 -3.52L-10.92 -5.19L-10.1 -6.76L-9.07 -8.19L-7.86 -9.45L-6.49 -10.52L-4.98 -11.37L-3.38 -11.67L-1.71 -11.66L0 -11.66L1.71 -11.66L3.38 -11.67L4.98 -11.37L6.49 -10.52L7.86 -9.45L9.07 -8.19L10.1 -6.76L10.92 -5.19L11.51 -3.52L11.88 -1.78L12 0L12 0L11.88 1.78L11.51 3.52L10.92 5.19L10.1 6.76L9.07 8.19L7.86 9.45L6.49 10.52L4.98 11.37L3.38 11.99L1.71 12.37L0 12.5L-1.71 12.37L-3.38 11.99L-4.98 11.37L-6.49 10.52L-7.86 9.45L-9.07 8.19L-10.1 6.76L-10.92 5.19L-11.51 3.52L-11.88 1.78L-12 0Z"></path></clipPath><path class="rim" d="M-12 0L-11.88 -1.78L-11.51 -3.52L-10.92 -5.19L-10.1 -6.76L-9.07 -8.19L-7.86 -9.45L-6.49 -10.52L-4.98 -11.37L-3.38 -11.67L-1.71 -11.66L0 -11.66L1.71 -11.66L3.38 -11.67L4.98 -11.37L6.49 -10.52L7.86 -9.45L9.07 -8.19L10.1 -6.76L10.92 -5.19L11.51 -3.52L11.88 -1.78L12 0L12 0L11.88 1.78L11.51 3.52L10.92 5.19L10.1 6.76L9.07 8.19L7.86 9.45L6.49 10.52L4.98 11.37L3.38 11.99L1.71 12.37L0 12.5L-1.71 12.37L-3.38 11.99L-4.98 11.37L-6.49 10.52L-7.86 9.45L-9.07 8.19L-10.1 6.76L-10.92 5.19L-11.51 3.52L-11.88 1.78L-12 0Z"></path><g class="open"><path class="sclera" d="M-12 0L-11.88 -1.78L-11.51 -3.52L-10.92 -5.19L-10.1 -6.76L-9.07 -8.19L-7.86 -9.45L-6.49 -10.52L-4.98 -11.37L-3.38 -11.67L-1.71 -11.66L0 -11.66L1.71 -11.66L3.38 -11.67L4.98 -11.37L6.49 -10.52L7.86 -9.45L9.07 -8.19L10.1 -6.76L10.92 -5.19L11.51 -3.52L11.88 -1.78L12 0L12 0L11.88 1.78L11.51 3.52L10.92 5.19L10.1 6.76L9.07 8.19L7.86 9.45L6.49 10.52L4.98 11.37L3.38 11.99L1.71 12.37L0 12.5L-1.71 12.37L-3.38 11.99L-4.98 11.37L-6.49 10.52L-7.86 9.45L-9.07 8.19L-10.1 6.76L-10.92 5.19L-11.51 3.52L-11.88 1.78L-12 0Z"></path><g clip-path="url(#f_r_0_y0)"><ellipse cy="-13.75" rx="15.6" ry="6.88" class="socket"></ellipse><g class="ball" transform="translate(0 0) scale(1)"><circle r="8.88" class="iris"></circle><circle r="5.86" class="pupil"></circle><circle cx="-2.84" cy="-3.37" r="2.66" class="spark"></circle><circle cx="3.2" cy="3.2" r="1.15" class="spark"></circle></g></g></g><path class="lash" d=""></path></g><g class="eye" transform="translate(64 51) scale(1 1)"><clipPath id="f_r_0_y1"><path d="M-10.8 0L-10.69 -1.6L-10.36 -3.17L-9.82 -4.67L-9.09 -6.08L-8.16 -7.37L-7.07 -8.5L-5.84 -9.46L-4.49 -10.23L-3.04 -10.5L-1.54 -10.5L0 -10.49L1.54 -10.5L3.04 -10.5L4.49 -10.23L5.84 -9.46L7.07 -8.5L8.16 -7.37L9.09 -6.08L9.82 -4.67L10.36 -3.17L10.69 -1.6L10.8 0L10.8 0L10.69 1.6L10.36 3.17L9.82 4.67L9.09 6.08L8.16 7.37L7.07 8.5L5.84 9.46L4.49 10.23L3.04 10.79L1.54 11.14L0 11.25L-1.54 11.14L-3.04 10.79L-4.49 10.23L-5.84 9.46L-7.07 8.5L-8.16 7.37L-9.09 6.08L-9.82 4.67L-10.36 3.17L-10.69 1.6L-10.8 0Z"></path></clipPath><path class="rim" d="M-10.8 0L-10.69 -1.6L-10.36 -3.17L-9.82 -4.67L-9.09 -6.08L-8.16 -7.37L-7.07 -8.5L-5.84 -9.46L-4.49 -10.23L-3.04 -10.5L-1.54 -10.5L0 -10.49L1.54 -10.5L3.04 -10.5L4.49 -10.23L5.84 -9.46L7.07 -8.5L8.16 -7.37L9.09 -6.08L9.82 -4.67L10.36 -3.17L10.69 -1.6L10.8 0L10.8 0L10.69 1.6L10.36 3.17L9.82 4.67L9.09 6.08L8.16 7.37L7.07 8.5L5.84 9.46L4.49 10.23L3.04 10.79L1.54 11.14L0 11.25L-1.54 11.14L-3.04 10.79L-4.49 10.23L-5.84 9.46L-7.07 8.5L-8.16 7.37L-9.09 6.08L-9.82 4.67L-10.36 3.17L-10.69 1.6L-10.8 0Z"></path><g class="open"><path class="sclera" d="M-10.8 0L-10.69 -1.6L-10.36 -3.17L-9.82 -4.67L-9.09 -6.08L-8.16 -7.37L-7.07 -8.5L-5.84 -9.46L-4.49 -10.23L-3.04 -10.5L-1.54 -10.5L0 -10.49L1.54 -10.5L3.04 -10.5L4.49 -10.23L5.84 -9.46L7.07 -8.5L8.16 -7.37L9.09 -6.08L9.82 -4.67L10.36 -3.17L10.69 -1.6L10.8 0L10.8 0L10.69 1.6L10.36 3.17L9.82 4.67L9.09 6.08L8.16 7.37L7.07 8.5L5.84 9.46L4.49 10.23L3.04 10.79L1.54 11.14L0 11.25L-1.54 11.14L-3.04 10.79L-4.49 10.23L-5.84 9.46L-7.07 8.5L-8.16 7.37L-9.09 6.08L-9.82 4.67L-10.36 3.17L-10.69 1.6L-10.8 0Z"></path><g clip-path="url(#f_r_0_y1)"><ellipse cy="-12.38" rx="14.04" ry="6.19" class="socket"></ellipse><g class="ball" transform="translate(0 0) scale(1)"><circle r="7.99" class="iris"></circle><circle r="5.27" class="pupil"></circle><circle cx="-2.56" cy="-3.04" r="2.4" class="spark"></circle><circle cx="2.88" cy="2.88" r="1.04" class="spark"></circle></g></g></g><path class="lash" d=""></path></g></g></g><g class="lids"><g class="look"><g transform="translate(34.5 54)"><radialGradient id="greeterl0" gradientUnits="userSpaceOnUse" cx="-4.5" cy="-20" r="86"><stop offset="0" class="s-hi"/><stop offset="0.52" class="s-mid"/><stop offset="1" class="s-lo"/></radialGradient><path d="M-13.44 0L-13.3 -2.06L-12.9 -4.09L-12.23 -6.02L-11.31 -7.84L-10.16 -9.5L-8.8 -10.96L-7.27 -12.2L-5.58 -13.19L-3.79 -13.91L-1.91 -14.35L0 -14.5L1.91 -14.35L3.79 -13.91L5.58 -13.19L7.27 -12.2L8.8 -10.96L10.16 -9.5L11.31 -7.84L12.23 -6.02L12.9 -4.09L13.3 -2.06L13.44 0L13.44 0L13.3 2.06L12.9 4.09L12.23 6.02L11.31 7.84L10.16 9.5L8.8 10.96L7.27 12.2L5.58 13.19L3.79 13.91L1.91 14.35L0 14.5L-1.91 14.35L-3.79 13.91L-5.58 13.19L-7.27 12.2L-8.8 10.96L-10.16 9.5L-11.31 7.84L-12.23 6.02L-12.9 4.09L-13.3 2.06L-13.44 0Z" fill="url(#greeterl0)"/><path d="M-9.84 0.63Q0 9.38 9.84 0.63" class="lash"/></g><g transform="translate(64 51)"><radialGradient id="greeterl1" gradientUnits="userSpaceOnUse" cx="-34" cy="-17" r="86"><stop offset="0" class="s-hi"/><stop offset="0.52" class="s-mid"/><stop offset="1" class="s-lo"/></radialGradient><path d="M-12.1 0L-11.97 -1.86L-11.61 -3.68L-11 -5.42L-10.18 -7.06L-9.14 -8.55L-7.92 -9.86L-6.54 -10.98L-5.02 -11.87L-3.41 -12.52L-1.72 -12.92L0 -13.05L1.72 -12.92L3.41 -12.52L5.02 -11.87L6.54 -10.98L7.92 -9.86L9.14 -8.55L10.18 -7.06L11 -5.42L11.61 -3.68L11.97 -1.86L12.1 0L12.1 0L11.97 1.86L11.61 3.68L11 5.42L10.18 7.06L9.14 8.55L7.92 9.86L6.54 10.98L5.02 11.87L3.41 12.52L1.72 12.92L0 13.05L-1.72 12.92L-3.41 12.52L-5.02 11.87L-6.54 10.98L-7.92 9.86L-9.14 8.55L-10.18 7.06L-11 5.42L-11.61 3.68L-11.97 1.86L-12.1 0Z" fill="url(#greeterl1)"/><path d="M-8.86 0.56Q0 8.44 8.86 0.56" class="lash"/></g></g></g></svg>
+					<!-- /greeter -->
+				</div>
+				<div>
+					<div lang="en">
+						<h1>Agents that work on your computer</h1>
+						<p class="lead">Vera is an app where you and your agents work together. You give a job to an agent with a name and a face; it works on your computer or on a server of yours, and you follow it, correct it and decide what it may not do alone.</p>
+						<div class="actions">
+							<a class="button first" href="#try">Install on a Mac</a>
+							<a class="button" href="https://github.com/letsrebase/vera">Read the code</a>
+						</div>
+						<p class="honest">It is young: there are no releases yet, and today you build it yourself.</p>
+					</div>
+					<div lang="it">
+						<h1>Agenti che lavorano sul tuo computer</h1>
+						<p class="lead">Vera è un’app in cui tu e i tuoi agenti lavorate insieme. Affidi un lavoro a un agente con un nome e un volto: lavora sul tuo computer o su un tuo server, e tu lo segui, lo correggi e decidi che cosa non può fare da solo.</p>
+						<div class="actions">
+							<a class="button first" href="#try">Installa su un Mac</a>
+							<a class="button" href="https://github.com/letsrebase/vera">Leggi il codice</a>
+						</div>
+						<p class="honest">È appena nata: non ci sono ancora versioni pubblicate, per ora si compila da sé.</p>
+					</div>
+				</div>
+			</div>
+
+			<div class="screen">
+				<picture lang="en">
+					<source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="/screens/job-dark-phone.webp" width="990" height="1080" />
+					<source media="(max-width: 40rem)" srcset="/screens/job-light-phone.webp" width="990" height="1080" />
+					<source media="(prefers-color-scheme: dark)" srcset="/screens/job-dark.webp" />
+					<img src="/screens/job-light.webp" width="1800" height="1200" alt="A job in Vera: the agent shows the draft of a quote as a table and says what is still missing while it goes on working. The other jobs are listed beside it." />
+				</picture>
+				<picture lang="it">
+					<source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="/screens/job-dark-phone.webp" width="990" height="1080" />
+					<source media="(max-width: 40rem)" srcset="/screens/job-light-phone.webp" width="990" height="1080" />
+					<source media="(prefers-color-scheme: dark)" srcset="/screens/job-dark.webp" />
+					<img src="/screens/job-light.webp" width="1800" height="1200" alt="Un lavoro in Vera: l’agente mostra la bozza di un preventivo in una tabella e dice che cosa manca mentre continua a lavorare. Accanto, l’elenco degli altri lavori." />
+				</picture>
+			</div>
+
+			<section>
+				<div lang="en">
+					<h2>What it does today</h2>
+					<ul class="does">
+						<li><h3>Agents and jobs</h3><p>Each agent has a chat. Longer work becomes a job that goes on while you do something else, also with the app closed.</p></li>
+						<li><h3>One place for what waits for you</h3><p>Today shows the questions and the permission requests of every agent.</p></li>
+						<li><h3>You decide how far it goes</h3><p>Three permission modes, and on macOS and Linux a wall around what a job can read, write and reach.</p></li>
+						<li><h3>Your own models</h3><p>Connect your Claude or ChatGPT plan, or one of many other providers. Your account is yours alone.</p></li>
+						<li><h3>Your machines</h3><p>This computer, or a server of yours joined with one command.</p></li>
+						<li><h3>In Italian and English</h3><p>Every screen of the app speaks both.</p></li>
+					</ul>
+				</div>
+				<div lang="it">
+					<h2>Che cosa fa oggi</h2>
+					<ul class="does">
+						<li><h3>Agenti e lavori</h3><p>Ogni agente ha una chat. Un lavoro più lungo diventa un’attività che va avanti mentre fai altro, anche ad app chiusa.</p></li>
+						<li><h3>Un posto solo per ciò che ti aspetta</h3><p>La pagina Oggi mostra le domande e le richieste di permesso di tutti gli agenti.</p></li>
+						<li><h3>Decidi tu fin dove arriva</h3><p>Tre modalità di permesso e, su macOS e Linux, un recinto attorno a ciò che un lavoro può leggere, scrivere e raggiungere.</p></li>
+						<li><h3>I tuoi modelli</h3><p>Colleghi il tuo piano Claude o ChatGPT, oppure uno dei molti altri fornitori. Il tuo account resta solo tuo.</p></li>
+						<li><h3>Le tue macchine</h3><p>Questo computer, oppure un tuo server che si aggiunge con un comando.</p></li>
+						<li><h3>In italiano e in inglese</h3><p>Ogni schermata dell’app parla entrambe le lingue.</p></li>
+					</ul>
+				</div>
+				<div class="screen">
+					<picture lang="en">
+						<source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="/screens/today-dark-phone.webp" width="990" height="690" />
+						<source media="(max-width: 40rem)" srcset="/screens/today-light-phone.webp" width="990" height="690" />
+						<source media="(prefers-color-scheme: dark)" srcset="/screens/today-dark.webp" />
+						<img src="/screens/today-light.webp" width="1800" height="1200" loading="lazy" alt="Today in Vera: an agent asks when to publish the catalogue, with two answers and the advised one already chosen." />
+					</picture>
+					<picture lang="it">
+						<source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="/screens/today-dark-phone.webp" width="990" height="690" />
+						<source media="(max-width: 40rem)" srcset="/screens/today-light-phone.webp" width="990" height="690" />
+						<source media="(prefers-color-scheme: dark)" srcset="/screens/today-dark.webp" />
+						<img src="/screens/today-light.webp" width="1800" height="1200" loading="lazy" alt="La pagina Oggi di Vera: un agente chiede quando pubblicare il catalogo, con due risposte e quella consigliata già scelta." />
+					</picture>
+				</div>
+			</section>
+
+			<section id="try">
+				<div lang="en">
+					<h2>Try it on a Mac</h2>
+					<p>You need Xcode’s command line tools, <a href="https://rustup.rs">Rust</a>, <a href="https://nodejs.org">Node.js</a> 24 with <a href="https://pnpm.io">pnpm</a> and about 10 GB free.</p>
+					<pre class="code"><code>git clone https://github.com/letsrebase/vera.git
+cd vera
+pnpm mac install</code></pre>
+					<p>Everything runs on that Mac, with no Docker, no administrator password and no account to make. <a href="https://github.com/letsrebase/vera/blob/main/docs/install-mac.md">The installation guide</a> says what it does, how to update it and how to remove it all.</p>
+				</div>
+				<div lang="it">
+					<h2>Provala su un Mac</h2>
+					<p>Servono gli strumenti da riga di comando di Xcode, <a href="https://rustup.rs">Rust</a>, <a href="https://nodejs.org">Node.js</a> 24 con <a href="https://pnpm.io">pnpm</a> e circa 10 GB liberi.</p>
+					<pre class="code"><code>git clone https://github.com/letsrebase/vera.git
+cd vera
+pnpm mac install</code></pre>
+					<p>Tutto gira su quel Mac, senza Docker, senza password di amministratore e senza creare un account. <a href="https://github.com/letsrebase/vera/blob/main/docs/install-mac.md">La guida all’installazione</a> (in inglese) dice che cosa fa, come si aggiorna e come si rimuove tutto.</p>
+				</div>
+			</section>
+
+			<section>
+				<div lang="en">
+					<h2>Open source</h2>
+					<p>All of Vera is on <a href="https://github.com/letsrebase/vera">GitHub</a> under the <a href="https://github.com/letsrebase/vera/blob/main/LICENSE">AGPL-3.0 licence</a>. <a href="https://github.com/letsrebase/vera/blob/main/docs/safety.md">Safety and privacy</a> says what is protected and what is not: agents run commands, and none of this has had an outside security review yet.</p>
+				</div>
+				<div lang="it">
+					<h2>Open source</h2>
+					<p>Tutta Vera è su <a href="https://github.com/letsrebase/vera">GitHub</a> con <a href="https://github.com/letsrebase/vera/blob/main/LICENSE">licenza AGPL-3.0</a>. <a href="https://github.com/letsrebase/vera/blob/main/docs/safety.md">Sicurezza e privacy</a> (in inglese) dice che cosa è protetto e che cosa no: gli agenti eseguono comandi, e nulla di questo ha ancora avuto una revisione di sicurezza esterna.</p>
+				</div>
+			</section>
+
+			<section>
+				<div lang="en">
+					<h2>What is coming</h2>
+					<p>Not in the app today, planned or being built: a phone app, mail and calendar, cloud computers with a browser you can watch, projects, team screens, signed downloads and an online Vera you get into without installing a server.</p>
+				</div>
+				<div lang="it">
+					<h2>Che cosa arriverà</h2>
+					<p>Oggi non ci sono, sono in programma o in costruzione: l’app per il telefono, posta e calendario, computer nel cloud con un browser che puoi guardare, i progetti, le schermate per i gruppi, i download firmati e una Vera online in cui entrare senza installare un server.</p>
+				</div>
+			</section>
+
+			<div class="panel">
+				<div lang="en">
+					<h2>Signing in with Google</h2>
+					<p>An online Vera is not open to the public yet. When it is, and you choose to get in with Google, Vera reads your name, your email address and the identifier Google gives your account, only to sign you in. It does not read your mail, your calendar, your files or your contacts, and it never sells this data or uses it to train AI models. <a href="/privacy">The privacy policy</a> says it in full.</p>
+				</div>
+				<div lang="it">
+					<h2>Accesso con Google</h2>
+					<p>Una Vera online non è ancora aperta al pubblico. Quando lo sarà, se scegli di entrare con Google, Vera legge il tuo nome, il tuo indirizzo email e l’identificativo che Google assegna al tuo account, solo per farti accedere. Non legge posta, calendario, file o contatti, e non vende questi dati né li usa per addestrare modelli di intelligenza artificiale. <a href="/privacy">L’informativa sulla privacy</a> dice tutto.</p>
+				</div>
+			</div>
+
+			<section>
+				<div lang="en">
+					<h2>Who makes it</h2>
+					<p>Vera is made by <a href="https://letsrebase.com">rebase</a>, the community of people who make software on their own, run in Milan by Rebase S.r.l. Questions: <a href="mailto:ciao@letsrebase.com">ciao@letsrebase.com</a>. Security reports go <a href="https://github.com/letsrebase/vera/blob/main/SECURITY.md">privately</a>.</p>
+				</div>
+				<div lang="it">
+					<h2>Chi la fa</h2>
+					<p>Vera è un progetto di <a href="https://letsrebase.com">rebase</a>, la community di chi fa software in proprio, gestita a Milano da Rebase S.r.l. Per domande scrivi a <a href="mailto:ciao@letsrebase.com">ciao@letsrebase.com</a>. Le vulnerabilità si segnalano <a href="https://github.com/letsrebase/vera/blob/main/SECURITY.md">in privato</a>.</p>
+				</div>
+			</section>
+		</main>
+
+		<footer class="wrap foot">
+			<nav>
+				<a href="/privacy"><span lang="en">Privacy policy</span><span lang="it">Informativa sulla privacy</span></a>
+				<a href="/terms"><span lang="en">Terms</span><span lang="it">Termini</span></a>
+				<a href="https://github.com/letsrebase/vera">GitHub</a>
+			</nav>
+			<p>Rebase S.r.l., Via Podgora 11, 20122 Milano<br />
+			<span lang="en">VAT and tax code</span><span lang="it">P.IVA e C.F.</span> 14971460960, REA MI-2819107, <span lang="en">share capital €10,000</span><span lang="it">capitale sociale 10.000 €</span></p>
+		</footer>
+	</body>
+</html>

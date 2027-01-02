@@ -8,6 +8,9 @@
 			"packages/**",
 			"services/**",
 			"apps/**",
+			"brand/**",
+			"site/**",
+			"!{brand,site}/**/*.svg",
 			"!**/generated",
 			"!**/dist",
 			"!**/gen",
@@ -21,6 +24,7 @@
 	},
 	"overrides": [
 		{ "includes": ["scripts/**"], "linter": { "rules": { "suspicious": { "noConsole": "off" } } } },
+		{ "includes": ["site/site.css"], "linter": { "rules": { "complexity": { "noImportantStyles": "off" } } } },
 		{ "includes": ["**/*.module.css"], "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } } },
 		{
 			"includes": ["packages/*/src/**/*.tsx", "apps/app/src/**/*.tsx", "!**/*.test.tsx"],
