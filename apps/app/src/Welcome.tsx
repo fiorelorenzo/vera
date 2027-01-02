@@ -36,6 +36,7 @@ const all = words({
 		back: "Rieccoti",
 		enter: "Entra come {name}",
 		without: "Niente account. Resta tutto su questo Mac: niente telefono, team o copia se si rompe.",
+		chosen: "Niente account. Resta tutto su questo Mac.",
 		account: "Torna all'account",
 		ended: "L'accesso era terminato e la copia su questo Mac è stata cancellata: la ritrovi entrando.",
 		kept: "Alcuni messaggi non erano partiti: restano qui e partono quando entri.",
@@ -52,6 +53,7 @@ const all = words({
 		back: "Welcome back",
 		enter: "Sign in as {name}",
 		without: "No account. Everything stays on this Mac: no phone, no team, no copy if it breaks.",
+		chosen: "No account. Everything stays on this Mac.",
 		account: "Back to the account",
 		ended: "Your access had ended and the copy on this Mac was erased: signing in brings it back.",
 		kept: "Some messages had not left: they stay here and leave once you are in.",
@@ -198,7 +200,8 @@ function Own({
 			)}
 			<h1>{title}</h1>
 			{/* Said as the name is asked: what one goes without, not as a warning. */}
-			{who.is === "new" && <p>{say.without}</p>}
+			{/* Where an account is offered, what is missing was said beside "try without". */}
+			{who.is === "new" && <p>{onAccount ? say.chosen : say.without}</p>}
 			{/* It says by itself that it does not open, so the line says nothing of being long. */}
 			{starting && !long && (
 				<Waiting long={false} className={look.said ?? ""}>
