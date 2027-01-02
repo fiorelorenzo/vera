@@ -48,11 +48,16 @@
 .checking {
 	justify-content: center;
 }
-.error {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	gap: var(--space-2);
+/* The mark goes with the words, as part of their line: one line where it fits, and even ones where it does not. */
+.code .error {
+	max-width: none;
+	text-wrap: pretty;
+	text-align: center;
 	font: var(--text-small);
 	color: var(--danger);
+}
+.code .error svg {
+	display: inline;
+	vertical-align: text-bottom;
+	margin-inline-end: var(--space-2);
 }
