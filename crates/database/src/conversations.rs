@@ -1,13 +1,13 @@
 //! Conversations and their events, as a person starts, reads and writes them.
 
-use crate::{Database, Error, Result, may, words::Word};
+use crate::{Database, Error, Result, files::hold_files, may, words::Word};
 use sqlx::{PgConnection, types::Uuid};
 use vera_domain::{
     access::{self, Action, Limit, Who},
     conversation::{chat_id, is_chat_id},
 };
 use vera_protocol::{
-    AccountId, ActionId, Agent, AgentId, Author, ComputerId, ConversationId, Ending, Event,
+    AccountId, ActionId, Agent, AgentId, Author, ComputerId, ConversationId, Ending, Event, FileId,
     JobFolder, LONGEST_MESSAGE, LONGEST_TITLE, Look, MessageId, Piece, Reach, Refusal, Role,
     SpaceId, Summary, Unseen, What, runner::Order,
 };
@@ -131,12 +131,19 @@ pub(crate) async fn append(
     .await?;
     let n = n.ok_or(Error::Refused)?;
     let mut body = None;
+    let mut sent = None;
     let (word, message, author, text, how) = match what {
         What::Said {
             message,
             author,
             text,
-        } => ("said", Some(message), Some(author), Some(text), None),
+            files,
+        } => {
+            if !files.is_empty() {
+                sent = Some(json(files)?);
+            }
+            ("said", Some(message), Some(author), Some(text), None)
+        }
         What::Began { message, author } => ("began", Some(message), Some(author), None, None),
         What::Ended { message, text, how } => {
             ("ended", Some(message), None, Some(text), Some(how.word()))
@@ -154,8 +161,8 @@ pub(crate) async fn append(
         None => (None, None),
     };
     sqlx::query(
-        "insert into event (conversation_id, n, what, message_id, author_kind, author_id, text, how, body)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        "insert into event (conversation_id, n, what, message_id, author_kind, author_id, text, how, body, files)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(conversation.0)
     .bind(n)
@@ -166,6 +173,7 @@ pub(crate) async fn append(
     .bind(text)
     .bind(how)
     .bind(body)
+    .bind(sent)
     .execute(tx)
     .await?;
     Ok(n)
@@ -318,6 +326,7 @@ struct EventRow {
     text: Option<String>,
     how: Option<String>,
     body: Option<String>,
+    files: Option<String>,
 }
 
 impl EventRow {
@@ -340,6 +349,12 @@ impl EventRow {
                 message,
                 author,
                 text,
+                files: self
+                    .files
+                    .as_deref()
+                    .map(parsed)
+                    .transpose()?
+                    .unwrap_or_default(),
             },
             ("began", Some(author), ..) => What::Began { message, author },
             ("ended", _, Some(text), Some(how)) => What::Ended {
@@ -703,7 +718,8 @@ impl Database {
         message: MessageId,
         text: &str,
     ) -> Result<i64> {
-        self.words(me, conversation, message, text, false).await
+        self.words(me, conversation, message, text, &[], false)
+            .await
     }
 
     /// The same, for words that wait until the agent's work in hand is done.
@@ -714,15 +730,18 @@ impl Database {
         message: MessageId,
         text: &str,
     ) -> Result<i64> {
-        self.words(me, conversation, message, text, true).await
+        self.words(me, conversation, message, text, &[], true).await
     }
 
-    async fn words(
+    /// The same as [`Database::say`], or with `later` as [`Database::queue`], with files the person has sent before:
+    /// they are the message's from now on, and no other's.
+    pub async fn words(
         &self,
         me: AccountId,
         conversation: ConversationId,
         message: MessageId,
         text: &str,
+        files: &[FileId],
         later: bool,
     ) -> Result<i64> {
         fits(text)?;
@@ -743,10 +762,12 @@ impl Database {
         if !writes {
             return Err(Error::No(Refusal::NotAllowed));
         }
+        let files = hold_files(&mut tx, conversation, files.iter().copied(), false).await?;
         let said = What::Said {
             message,
             author: Author::Person(me),
             text: text.into(),
+            files: files.clone(),
         };
         let n = append(&mut tx, conversation, &said).await?;
         // The agent works with its author's computer and accounts: nobody else's words reach it.
@@ -754,8 +775,16 @@ impl Database {
             if talk.answered() {
                 let text = text.into();
                 let order = match later {
-                    true => Order::Queue { message, text },
-                    false => Order::Say { message, text },
+                    true => Order::Queue {
+                        message,
+                        text,
+                        files,
+                    },
+                    false => Order::Say {
+                        message,
+                        text,
+                        files,
+                    },
                 };
                 append(&mut tx, conversation, &What::Pending { message, later }).await?;
                 place(&mut tx, conversation).await?;
@@ -781,12 +810,12 @@ impl Database {
             .await?;
         let talk = standing(&mut tx, conversation).await?;
         let rows: Vec<EventRow> = sqlx::query_as(
-            "select n, at_ms, what, message_id, author_kind, author_id, text, how, body from (
+            "select n, at_ms, what, message_id, author_kind, author_id, text, how, body, files from (
                  select *, sum(octet_length(coalesce(text, body, ''))) over (order by n)
                      - octet_length(coalesce(text, body, '')) as before
                  from (
                      select n, (extract(epoch from at) * 1000)::bigint as at_ms, what, message_id, author_kind,
-                         author_id, text, how, body
+                         author_id, text, how, body, files
                      from event where conversation_id = $1 and n > $2 order by n limit $3
                  ) page
              ) sized where before < $4 order by n",

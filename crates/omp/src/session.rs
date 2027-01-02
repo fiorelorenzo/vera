@@ -1,9 +1,9 @@
 //! One conversation in one omp process, with the home, the settings and the extension of the product.
 
 use crate::{
-    Answer, Approval, Asked, Choice, Decision, Ending, Error, Event, Facts, Gate, Helper,
-    HelperState, Note, Notice, Paid, Permission, Proposal, Proposed, Question, Running, Step, Turn,
-    Usage, process, project,
+    Answer, Approval, Asked, Choice, Decision, Delivery, Ending, Error, Event, Facts, Gate, Give,
+    Handed, Helper, HelperState, Note, Notice, Paid, Permission, Picture, Proposal, Proposed,
+    Question, Running, Step, Turn, Usage, process, project,
     rpc::{Inbox, Limits, Rpc, Said},
     words::{joined, unjoined},
 };
@@ -255,6 +255,8 @@ const GATE: &str = "vera:gate";
 const FOLDER: &str = "vera:folder";
 /// The tool that asks it.
 const PROPOSING: &str = "propose_folder";
+/// And the one that says the agent hands the person a file.
+const GIVE: &str = "vera:give";
 
 /// A running omp with one conversation open. Dropping it ends the process.
 pub struct Session {
@@ -325,23 +327,44 @@ impl Session {
 
     /// Says something: it starts a turn, or enters the one that runs.
     pub async fn say(&self, text: &str) -> Result<(), Error> {
-        self.words(text, None).await
+        self.words(text, &[], Delivery::Say).await
     }
 
     /// Says something that enters the work at its next step.
     pub async fn steer(&self, text: &str) -> Result<(), Error> {
-        self.words(text, Some("steer")).await
+        self.words(text, &[], Delivery::Steer).await
     }
 
     /// Says something that waits until the work in hand is done.
     pub async fn queue(&self, text: &str) -> Result<(), Error> {
-        self.words(text, Some("followUp")).await
+        self.words(text, &[], Delivery::Queue).await
     }
 
-    async fn words(&self, text: &str, delivery: Option<&str>) -> Result<(), Error> {
+    /// Any of the three, with pictures for the model to see, as omp gives them to one that can: to one that cannot it
+    /// gives what another of the models it has says of each.
+    pub async fn words(
+        &self,
+        text: &str,
+        pictures: &[Picture],
+        delivery: Delivery,
+    ) -> Result<(), Error> {
         self.shared.stopped.store(false, Ordering::Relaxed);
-        let words = json!({ "text": text, "deliverAs": delivery });
+        let delivery = match delivery {
+            Delivery::Say => None,
+            Delivery::Steer => Some("steer"),
+            Delivery::Queue => Some("followUp"),
+        };
+        let words = json!({ "text": text, "deliverAs": delivery, "pictures": pictures });
         self.rpc.run(format!("/vera-say {words}")).await
+    }
+
+    /// The answer to an [`Event::Give`]: what became of the file.
+    pub fn given(&self, id: &str, handed: Handed) -> Result<(), Error> {
+        self.rpc
+            .send(&ExtensionUiResponse::ValueUiResponse(ValueUiResponse {
+                id: id.to_owned(),
+                value: handed.word().to_owned(),
+            }))
     }
 
     /// Takes back a message that still waits. False when the agent has it already.
@@ -601,12 +624,13 @@ fn tools(setup: &Setup) -> (Vec<String>, Vec<String>) {
     if tools.iter().any(|t| t == "ast_edit") {
         tools.extend(PREVIEWS.iter().map(|t| (*t).to_owned()));
     }
-    // Each call of a helper is decided, see the extension. Questions are the job's, and so is starting helpers unless
-    // it asks nothing.
+    // Each call of a helper is decided, see the extension. Starting helpers is the job's too, unless it asks nothing.
     let mut helpers: Vec<String> = tools
         .iter()
+        // Questions and files for the person are the job's: its helpers answer to the job.
         .filter(|t| {
-            *t != "ask" && *t != PROPOSING && (*t != "task" || setup.approval == Approval::Never)
+            !["ask", PROPOSING, "give_file"].contains(&t.as_str())
+                && (*t != "task" || setup.approval == Approval::Never)
         })
         .cloned()
         .collect();
@@ -1081,6 +1105,29 @@ impl Listener {
                             name: unjoined(&named.name),
                         };
                         self.tell(Event::Propose(proposal)).await;
+                        Ok(())
+                    }
+                    Err(_) => dismiss(&self.rpc, id),
+                }
+            }
+            // Ours: the agent hands the person a file.
+            ExtensionUiRequest::Select(SelectUiRequest {
+                id,
+                title,
+                approval: None,
+                ..
+            }) if title.starts_with(GIVE) => {
+                #[derive(serde::Deserialize)]
+                struct Asked {
+                    path: String,
+                }
+                match serde_json::from_str::<Asked>(&title[GIVE.len()..]) {
+                    Ok(asked) => {
+                        let give = Give {
+                            id,
+                            path: asked.path,
+                        };
+                        self.tell(Event::Give(give)).await;
                         Ok(())
                     }
                     Err(_) => dismiss(&self.rpc, id),

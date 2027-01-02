@@ -17,6 +17,7 @@ mod model;
 
 mod ends;
 mod faults;
+mod files;
 mod flow;
 mod join;
 #[cfg(unix)]

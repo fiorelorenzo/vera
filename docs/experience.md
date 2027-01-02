@@ -173,6 +173,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2027-01-02 | Everything lost | Changes the rule of 1 January. With the mail the person is in at once, and passwords and accounts open after 7 days. Without the mail too, a code saved before |
 | 2027-01-02 | An invitation | The same page, with Google or the mail, and the person is in the team. Their chats and passwords stay their own |
 | 2027-01-02 | The whole experience | Fluid and intuitive. Waiting is always shown by motion, in one way everywhere |
+| 2027-01-02 | A new agent | It comes ready, with a name and a look: the first is Vera, and one press makes it |
 | 2027-01-02 | The repository | It presents itself well, and its documents follow every product choice |
 | 2027-01-02 | A program that gets in | Today says at once that a program signed in as the person, with one act to send it away and one to say it is theirs |
 
@@ -213,15 +214,17 @@ Changes are grouped by subject with one sentence of explanation, and by file wit
 
 ## First run
 
-**Getting in, on a server others reach.** It is done inside the app: with Google, or with six numbers sent by mail. The numbers are typed, pasted or filled by the system, and are checked at the sixth; refused ones stay on screen, and typing again replaces them. A name is asked only of somebody new. Only an invited person can make an account: the link of the invitation opens a page that opens the app, which says who invites and to what. After the first job, each device offers the fingerprint once, so that the next time is one press. The browser opens only where a window of the system is needed, and brings the person straight back. Every step has a way back, and a reopened app is where the person left it. An address is sent numbers only so many times a day: past that the app says so, and a recovery code still gets in. Codes shown once stay on screen until the person says done.
+**Getting in, on a server others reach.** It is done inside the app: with Google, or with six numbers sent by mail. The numbers are typed, pasted or filled by the system, and are checked at the sixth; refused ones stay on screen, and typing again replaces them. A name is asked only of somebody new. Only an invited person can make an account: the link of the invitation opens a page that opens the app, which says who invites and to what. Leaving the invitation asks nothing and says where it is found again: in the mail, by its link. After the first job, each device offers the fingerprint once, so that the next time is one press. The browser opens only where a window of the system is needed, and brings the person straight back. Every step has a way back, and a reopened app is where the person left it. An address is sent numbers only so many times a day: past that the app says so, and a recovery code still gets in. Codes shown once stay on screen until the person says done.
 
 **A new device.** For a person who is there already it is in at once, reads and writes, and waits with the rest closed: connected accounts, computers, devices and the ways of getting in. It opens when a device from before says yes, or after seven days. It takes no invitation and makes no agent, and what it reads stays new elsewhere; an invitation it opened is offered after the yes or the week. The devices from before see one line, the account's mailbox gets a mail, and the question opens only when asked for, so no key typed for something else answers it. The question says the name, the system the device says it runs, the day and hour, and whether it got in from the same network, when that can be told. Everything lost, with the mail, is the same case. Without the mail too, one of the recovery codes kept before gets a person in, through the browser.
 
 No question about the account opens by itself: an invitation and the offer of the fingerprint are a line too.
 
-**On a Mac where Vera runs whole,** the first opening asks the name, filled in as the Mac knows it, with one line on what is missed and one button, and the same press connects the computer. Where that server can also send mail or has Google, the account comes first, with "Try without an account" under it. A small mark says Vera is only on this Mac.
+**On a Mac where Vera runs whole,** the first opening asks the name, filled in as the Mac knows it, with one line on what is missed and one button, and the same press connects the computer. Where that server can also send mail or has Google, the account comes first, with "Try without an account" under it. A small mark says Vera is only on this Mac. If Vera does not open, the screen offers to restart Vera, and only past that to restart the Mac.
 
 **Decided on 2 January, not built yet:** a code shown by the old phone and framed by the new one, which opens everything at once; and proposing an account later to whoever has none, keeping what is on the Mac.
+
+**A new agent comes ready.** The name and the look are already there, so that one press makes it; writing over the name or touching another look changes it, and "Another one" offers another pair. The first is Vera, the yellow pebble who greeted the person at the door. Each one after has a short name nobody of theirs has, and a colour and a figure far from those in use. Its chat opens with one line in its voice on what it can do on the computer and that its documents go in the Vera folder, and two things to try, each one press. The line is the app's own: no model writes it, and it costs nothing.
 
 **The design.** The person picks the first job, and the app asks only for what that job needs. The agent wakes up during the setup, and its name and look are chosen while it does the first job, so the wait is used. Someone who is not technical is not asked about models. On a computer that already has omp, the app offers to import accounts, skills, rules, the reviewer and conversations without changing the original. An invited person sees who pays, what the team can see and what stays private.
 
@@ -617,6 +620,15 @@ Never in password fields. Voice prepares a payment, a message to others and a pu
 
 * **Screen.** The person shows one window, a part or everything, from the shortcut or the widget. The window shown has an outline in the agent's colour. Fields recognised as private are covered before the picture leaves. It ends when the panel closes. The agent can mark a point on the screen.
 * **Meetings.** The computer's audio and the microphone become text while people speak, with who said what. A sentence to warn the participants is ready. At the end: what was decided and what to do, as cards to approve. By default the audio is deleted and the text stays. The law on recording others differs by country and has to be checked.
+
+## Files and pictures
+
+* In the field a file is attached by pasting it, dropping it on the window or choosing it with the plus; on a phone the system offers its photos and camera there. Each one stays above the field with its name, its picture if it is one, and a cross.
+* Words and files leave together, in order, also when they wait for the agent to finish or for a connection.
+* The agent sees a picture. With a model that cannot, it is told where the file is. Other files are put in the job's folder.
+* In the conversation a picture is drawn and opens large; a PDF opens with the system's program; any file is saved to Downloads with one press and can be dragged out of the window.
+* A file the agent makes for the person comes the same way, beside its work. A path written in an answer gives nothing.
+* Not built yet: asking another model of the job to look when its own cannot, marking on a picture, choosing from Drive, photos or Notion, and the phone app.
 
 ## Waits
 

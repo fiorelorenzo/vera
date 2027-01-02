@@ -4,7 +4,8 @@
  * out as data, a helper never holds more than the job that started it, no tool reaches the data of the product, and
  * nothing outlives the session.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { findScopedSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgBashPatterns } from "@oh-my-pi/pi-coding-agent/exec/settings";
 import { cfgToolsApproval, cfgToolsApprovalMode } from "@oh-my-pi/pi-coding-agent/tools/settings";
@@ -31,7 +32,8 @@ type Config = Private & {
 	/** The names of the folders the person shared that the agent may propose, or nothing where it may propose none. */
 	folders: string[] | null;
 };
-type Words = { text: string; deliverAs?: "steer" | "followUp" };
+type Picture = { path: string; mimeType: string };
+type Words = { text: string; deliverAs?: "steer" | "followUp"; pictures?: Picture[] };
 type Note = { id: string; from: string; title: string; text: string; asks: boolean };
 type Question = {
 	id: string;
@@ -43,6 +45,7 @@ type Question = {
 type Answers = { kind: string; results?: { question: string; selectedOptions: string[]; customInput?: string }[] };
 type Job = { id: string; type: string; status: string; label: string; startTime: number };
 type Context = {
+	cwd: string;
 	agent: { kind: "main" | "sub" };
 	isIdle(): boolean;
 	abort(): void;
@@ -52,7 +55,7 @@ type Context = {
 		setStatus(key: string, text: string): void;
 		notify(message: string, type: "warning" | "error"): void;
 		askDialog(questions: Question[], options: { signal?: AbortSignal }): Promise<Answers | undefined>;
-		select(title: string, options: string[]): Promise<string | undefined>;
+		select(title: string, options: string[], how?: { signal?: AbortSignal }): Promise<string | undefined>;
 	};
 };
 type Message = { role: string; content: unknown };
@@ -85,7 +88,10 @@ type Host = {
 	): void;
 	getActiveTools(): string[];
 	setActiveTools(names: string[]): Promise<void>;
-	sendUserMessage(text: string, options?: { deliverAs: "steer" | "followUp" }): void;
+	sendUserMessage(
+		content: string | ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[],
+		options?: { deliverAs: "steer" | "followUp" },
+	): void;
 	sendMessage(message: object, options: { deliverAs?: "aside"; triggerTurn: boolean }): void;
 };
 
@@ -105,6 +111,17 @@ const joined = (value: unknown): unknown => {
 		return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, joined(v)]));
 	return value;
 };
+/** A picture that goes with words, as the model is given it. The runner put it in the folder of the job. */
+function picture({ path, mimeType }: Picture) {
+	try {
+		if (!lstatSync(path).isFile()) return [];
+		return [{ type: "image" as const, data: readFileSync(path).toString("base64"), mimeType }];
+	} catch {
+		// Gone since: the words still name it.
+		return [];
+	}
+}
+
 /** Inside an element, so that no text closes it. */
 const escaped = (value: string) => value.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
 const attribute = (value: string) => escaped(value).replaceAll('"', "&#34;");
@@ -187,8 +204,6 @@ function signal(pid: number, name: "SIGSTOP" | "SIGKILL") {
 const GATE = "vera:gate";
 /** The question by which the agent proposes a folder: the runner asks the person, or answers by itself. */
 const FOLDER = "vera:folder";
-/** Calls of the agent that only steer itself: nothing to decide. A helper's calls are decided one by one. */
-const OWN = ["ask", "propose_folder", "todo", "wait", "yield", "resolve", "reject"];
 /** What the agent reads of the answer to a folder it proposed. */
 const ANSWERED: Record<string, string> = {
 	yes: "The person said yes. Your work moves to that folder now: end your turn with one short line and make no other call. You will be started again there.",
@@ -197,6 +212,20 @@ const ANSWERED: Record<string, string> = {
 	unknown:
 		"No folder of that name is shared on this computer, and the person did not name it. Do not propose it again. If the work needs files you cannot see, say which folder you need.",
 };
+/** And the one it reads as a file for the person, with what it can answer. */
+const GIVE = "vera:give";
+const GIVEN: Record<string, string> = {
+	given: "The person has the file: they see it in the conversation.",
+	not_a_file: "There is no such file. Write it first.",
+	outside: "Only a file in the folder you work in, or in $TMPDIR, can be given: put it there and give it again.",
+	too_large: "The file is too large to give: the limit is 25 MB.",
+	not_sent: "The file did not reach the person. Try again later.",
+};
+/**
+ * Calls of the agent that only steer itself, or hand the person what it could as well write to them: nothing to decide.
+ * A helper's calls are decided one by one.
+ */
+const OWN = ["ask", "propose_folder", "todo", "wait", "yield", "resolve", "reject", "give_file"];
 type Asking = (facts: object) => Promise<boolean>;
 declare global {
 	/** Where the session of the job leaves its way to the runner: helpers have no one to ask. */
@@ -374,7 +403,12 @@ export default function vera(omp: Host) {
 		description: "Delivers words of the person exactly as written",
 		async handler(args) {
 			const words = JSON.parse(args) as Words;
-			omp.sendUserMessage(join(words.text), words.deliverAs ? { deliverAs: words.deliverAs } : undefined);
+			const text = join(words.text);
+			const pictures = (words.pictures ?? []).flatMap(picture);
+			omp.sendUserMessage(
+				pictures.length ? [{ type: "text", text }, ...pictures] : text,
+				words.deliverAs ? { deliverAs: words.deliverAs } : undefined,
+			);
 		},
 	});
 	omp.registerCommand("vera-note", {
@@ -465,6 +499,39 @@ export default function vera(omp: Host) {
 				moving = answer === "yes";
 				const text = ANSWERED[answer ?? ""] ?? "The person did not answer. Go on without that folder.";
 				return { content: [{ type: "text", text }] };
+			},
+		});
+	}
+
+
+	if (config.tools.includes("give_file")) {
+		omp.registerTool({
+			name: "give_file",
+			label: "Give file",
+			loadMode: "essential",
+			approval: "read",
+			description:
+				"Hands the person a file you made, such as a document or a picture: they see it in the conversation, open it and save it. Write the file first, in the folder you work in. A path written in your answer gives them nothing: only this does.",
+			parameters: z.object({ path: z.string() }),
+			async execute(
+				_id: string,
+				params: { path: string },
+				signal: AbortSignal | undefined,
+				_update: unknown,
+				ctx: Context,
+			) {
+				// As the disk names it: omp may name a folder through a link of the system. The runner reads only what is
+				// under the folders of the job with no link on the way, whatever is said here.
+				let path = resolve(ctx.cwd, params.path);
+				try {
+					path = realpathSync(path);
+				} catch {
+					// Not there: the runner says so.
+				}
+				const asked = JSON.stringify({ path });
+				const answer = await ctx.ui.select(`${GIVE}\n${asked}`, Object.keys(GIVEN), { signal });
+				const text = GIVEN[answer ?? ""] ?? GIVEN.not_sent;
+				return { content: [{ type: "text", text }], isError: answer !== "given" };
 			},
 		});
 	}

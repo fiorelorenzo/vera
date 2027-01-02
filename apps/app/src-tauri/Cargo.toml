@@ -30,9 +30,12 @@ tracing-subscriber.workspace = true
 vera-device = { workspace = true, features = ["keychain"] }
 uuid.workspace = true
 vera-protocol.workspace = true
+vera-domain.workspace = true
 
 # One copy of the app at a time, on the computers: two would race for the keychain and the copy.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# The system's own drag of a file out of the window: WebKit has none for a file of the app.
+drag = "2"
 gethostname = "1"
 # The system's picker, for a folder the person shares with the agents.
 tauri-plugin-dialog = "2"

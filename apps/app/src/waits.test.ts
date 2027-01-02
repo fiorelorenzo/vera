@@ -4,7 +4,7 @@
 /* No wait is still. Every known waiting state of the app is brought up and looked at twice, a while apart: what says
    that something is going on must have changed, also with less motion. */
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Page } from "puppeteer-core";
+import type { ElementHandle, Page } from "puppeteer-core";
 import { describe, expect, test } from "vitest";
 import {
 	announced,
@@ -76,6 +76,8 @@ const row = (page: Page, title: string) =>
 	}, title);
 
 const team = { agents: [ELIA], computers: [PORTATILE] };
+const VIDEO = { id: "v1", name: "Sopralluogo.mov", bytes: 18_000_000, media: "other" };
+const PHOTO = { id: "p1", name: "Cantiere.jpg", bytes: 240_000, media: "jpeg" };
 const signIn = (more: object) => ({
 	sign_in: {
 		id: "s1",
@@ -250,6 +252,33 @@ const STATES: Record<string, State> = {
 		},
 		mark: 'button[aria-label="Invia"] > [data-wait]',
 	},
+	"a file being taken into a field": {
+		seed: { state: world(), slow: { attach_file: 60_000 } },
+		go: async (page) => {
+			await openTalk(page, "Visita al cantiere");
+			const chooser = await page.waitForSelector("input[type=file]");
+			await (chooser as ElementHandle<HTMLInputElement>).uploadFile(import.meta.filename);
+		},
+		mark: "[data-wait-of] [data-wait]",
+	},
+	"a message sending its file": {
+		seed: {
+			state: world({
+				connection: "offline",
+				messages: { c2: [{ ...mine("m9", "Arrivo", "waiting"), files: [VIDEO], sending: 40 }] },
+			}),
+		},
+		go: (page) => openTalk(page, "Visita al cantiere"),
+		mark: "main [data-wait-of] [data-wait]",
+	},
+	"a picture of a conversation arriving": {
+		seed: {
+			state: world({ messages: { c2: [{ ...mine("m9", "Guarda"), files: [PHOTO] }] } }),
+			silent: ["file_content"],
+		},
+		go: (page) => openTalk(page, "Visita al cantiere"),
+		mark: "main [data-wait-of] [data-wait]",
+	},
 	"a work being stopped": {
 		seed: { state: atWork([], working()) },
 		go: async (page) => {
@@ -273,7 +302,7 @@ const STATES: Record<string, State> = {
 		seed: { state: world(), slow: { create_agent: 60_000 } },
 		go: async (page) => {
 			await press(page, "Nuovo agente");
-			await page.type("main form input[type=text]", "Ada");
+			await page.locator("main form input[type=text]").fill("Ada");
 			await press(page, "Crea Ada");
 		},
 		mark: "main form button[type=submit] > [data-wait]",
@@ -490,7 +519,7 @@ const FAILURES: Record<string, Failing> = {
 		seed: failing(world(), "create_agent", "offline"),
 		go: async (page) => {
 			await press(page, "Nuovo agente");
-			await page.type("main form input[type=text]", "Ada");
+			await page.locator("main form input[type=text]").fill("Ada");
 			await press(page, "Crea Ada");
 		},
 		mark: "main form [data-wait]",
@@ -665,7 +694,7 @@ test("a wait is said to who does not see it, and a busy button keeps its name", 
 	await announced(page, "Carico i dispositivi…");
 	await press(page, "Chiudi");
 	await press(page, "Nuovo agente");
-	await page.type("main form input[type=text]", "Ada");
+	await page.locator("main form input[type=text]").fill("Ada");
 	await press(page, "Crea Ada");
 	const button = await page.waitForSelector("main form button[type=submit][data-busy]");
 	expect((await page.accessibility.snapshot({ root: button as never }))?.name).toBe("Crea Ada");

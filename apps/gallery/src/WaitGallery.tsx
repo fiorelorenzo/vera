@@ -120,6 +120,8 @@ export function WaitStates() {
 		at: 0,
 		text,
 		state,
+		files: [],
+		sending: null,
 	});
 	return (
 		<LiveContext value={live}>

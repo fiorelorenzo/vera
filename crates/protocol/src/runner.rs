@@ -8,9 +8,9 @@
 //! missed.
 
 use crate::{
-    AccountId, ActionId, AgentId, Ask, ComputerId, ConversationId, Decision, Ending, Machine,
-    MessageId, Missing, Permissions, Piece, Progress, Refusal, Reply, RequestId, RuleId, Update,
-    What,
+    AccountId, ActionId, AgentId, Ask, ComputerId, ConversationId, Decision, Ending, FileRef,
+    Machine, MessageId, Missing, Permissions, Piece, Progress, Refusal, Reply, RequestId, RuleId,
+    Update, What,
 };
 use serde::{Deserialize, Serialize};
 
@@ -244,11 +244,16 @@ pub enum Order {
     Say {
         message: MessageId,
         text: String,
+        /// What came with them, which the computer takes from the server before it gives the words.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<FileRef>,
     },
     /// Words that wait for the work in hand to be done.
     Queue {
         message: MessageId,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<FileRef>,
     },
     /// A queued message enters the work now.
     SendNow {

@@ -307,3 +307,25 @@ async fn numbers_that_did_not_leave_or_were_given_up_do_not_reopen_on_the_browse
     again.forget_numbers().await;
     assert_eq!(*reopened().await.access().borrow(), out);
 }
+
+/// Closed at "what is your name", after an outside account, the app opens there again.
+#[tokio::test]
+async fn the_app_closed_at_the_name_opens_at_the_name() {
+    let answers: Answers = |asked| match asked {
+        a if a.starts_with("POST /api/entry") => ("200 OK", r#"{"is":"name"}"#),
+        _ => ("200 OK", r#"{"mail":true,"outside":"Google"}"#),
+    };
+    let server = server(answers).await;
+    let folder = Folder::new();
+    let kept = Kept::default();
+    let gate = open(&server, &folder.0, kept.clone(), false).await;
+    gate.sign_in_outside("en", "light").await.unwrap();
+    gate.link(&format!(
+        "{}://signin?outside=abc",
+        vera_protocol::APP_SCHEME
+    ))
+    .await;
+    assert_eq!(*gate.access().borrow(), Access::Naming);
+    let again = open(&server, &folder.0, kept, false).await;
+    assert_eq!(*again.access().borrow(), Access::Naming);
+}

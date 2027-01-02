@@ -32,8 +32,8 @@ use tokio::{
 };
 use vera_database::{Database, Error, Note, Session, StartWith};
 use vera_protocol::{
-    Asked, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Refusal,
-    TOO_MANY_CONNECTIONS, ToDevice, VERSION, What, Where,
+    Asked, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, MOST_FILES, MessageId,
+    Refusal, TOO_MANY_CONNECTIONS, ToDevice, VERSION, What, Where,
 };
 
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
@@ -83,15 +83,19 @@ fn admit(request: FromDevice) -> Queued {
             conversation,
             message,
             ref text,
+            ref files,
         }
         | FromDevice::Queue {
             conversation,
             message,
             ref text,
-        } if text.len() > LONGEST_MESSAGE => Queued::TooLong(Asked::Message {
-            conversation,
-            message,
-        }),
+            ref files,
+        } if text.len() > LONGEST_MESSAGE || files.len() > MOST_FILES => {
+            Queued::TooLong(Asked::Message {
+                conversation,
+                message,
+            })
+        }
         FromDevice::Start {
             conversation,
             ref title,
@@ -560,10 +564,13 @@ impl Device {
                 conversation,
                 message,
                 text,
+                files,
             } => {
                 let said = {
                     let _turn = turn(&self.account).await;
-                    self.db.say(account, conversation, message, &text).await
+                    self.db
+                        .words(account, conversation, message, &text, &files, false)
+                        .await
                 };
                 match said {
                     Ok(n) => self.taken(conversation, message, n).await,
@@ -574,10 +581,13 @@ impl Device {
                 conversation,
                 message,
                 text,
+                files,
             } => {
                 let queued = {
                     let _turn = turn(&self.account).await;
-                    self.db.queue(account, conversation, message, &text).await
+                    self.db
+                        .words(account, conversation, message, &text, &files, true)
+                        .await
                 };
                 match queued {
                     Ok(n) => self.taken(conversation, message, n).await,
@@ -974,6 +984,7 @@ mod tests {
             conversation,
             message,
             text: "a".repeat(length),
+            files: Vec::new(),
         };
         let longest = say(LONGEST_MESSAGE);
         assert_eq!(admit(longest.clone()), Queued::Request(longest));

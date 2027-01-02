@@ -73,6 +73,14 @@ impl Model {
         listing.to_string()
     }
 
+    /// The same, as a model that sees pictures.
+    #[allow(dead_code)]
+    pub fn seeing(&self) -> String {
+        let mut listing: Value = serde_json::from_str(&self.listing()).unwrap();
+        listing["providers"]["scripted"]["models"][0]["input"] = json!(["text", "image"]);
+        listing.to_string()
+    }
+
     /// What opened each request for an answer.
     pub fn proofs(&self) -> Vec<String> {
         self.proofs.lock().unwrap().clone()

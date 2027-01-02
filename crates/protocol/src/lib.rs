@@ -71,7 +71,71 @@ ids!(
     RuleId,
     /// Chosen by a device for something its person does that is not a message, so that sending it twice does it once.
     ActionId,
+    /// Chosen by whoever has the file, so that sending it twice does not keep two. One in its conversation.
+    FileId,
 );
+
+/// A file of a conversation, as the server knows it: every word of this is the server's, never the sender's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileRef {
+    pub id: FileId,
+    pub name: String,
+    /// How many bytes it is.
+    #[ts(type = "number")]
+    pub bytes: u64,
+    pub media: Media,
+}
+
+/// What the content of a file shows it to be, whatever its name says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Media {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+    Pdf,
+    #[serde(other)]
+    Other,
+}
+
+impl Media {
+    /// A picture a screen can show and a model can see.
+    #[must_use]
+    pub fn is_picture(self) -> bool {
+        matches!(self, Self::Png | Self::Jpeg | Self::Gif | Self::Webp)
+    }
+
+    #[must_use]
+    pub fn mime(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Gif => "image/gif",
+            Self::Webp => "image/webp",
+            Self::Pdf => "application/pdf",
+            Self::Other => "application/octet-stream",
+        }
+    }
+}
+
+/// The largest file, in bytes.
+pub const LARGEST_FILE: u64 = 25 * 1024 * 1024;
+/// The most files that leave with one message.
+pub const MOST_FILES: usize = 10;
+/// The largest part of a file sent at once, so that a slow line shows how far it got and goes on from there.
+pub const FILE_PART: usize = 1024 * 1024;
+
+/// What a part of a file sent to the server answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Uploaded {
+    /// How many bytes from the start the server holds: the next part begins there.
+    pub held: u64,
+    /// The file, once all of it is there.
+    pub file: Option<FileRef>,
+}
 
 /// The scheme of the links that open the app: its identifier.
 pub const APP_SCHEME: &str = "com.letsrebase.vera";
@@ -361,7 +425,12 @@ pub enum What {
         message: MessageId,
         author: Author,
         text: String,
+        /// What was sent with the words.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<FileRef>,
     },
+    /// An agent hands the person files it made.
+    Gave { files: Vec<FileRef> },
     /// An agent starts to answer. Its pieces follow outside the list.
     Began { message: MessageId, author: Author },
     /// The answer is over, with its whole text.
@@ -489,6 +558,7 @@ impl What {
                 | Self::Turn { .. }
                 | Self::Notice { .. }
                 | Self::RunsLater { .. }
+                | Self::Gave { .. }
         )
     }
 }
@@ -793,12 +863,17 @@ pub enum FromDevice {
         conversation: ConversationId,
         message: MessageId,
         text: String,
+        /// Files that leave with the words, sent to the server before them, in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<FileId>,
     },
     /// Words that wait until the work in hand is done.
     Queue {
         conversation: ConversationId,
         message: MessageId,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<FileId>,
     },
     /// A queued message of theirs enters the work now.
     SendNow {
@@ -1008,6 +1083,8 @@ pub enum Refusal {
     /// The person sees it but may not do this.
     NotAllowed,
     TooLong,
+    /// The account keeps as many bytes of files as it may.
+    NoRoom,
     /// Not now: the server is busy, or this device asks too much. What was refused can be sent again.
     Later,
     /// The request was answered already: its `Closed` event says from where.
@@ -1040,6 +1117,7 @@ mod tests {
                 message,
                 author: Author::Person(AccountId::new()),
                 text: "Perché no?".into(),
+                files: Vec::new(),
             },
         };
         let json = serde_json::to_value(&event).unwrap();

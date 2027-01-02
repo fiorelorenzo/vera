@@ -221,6 +221,8 @@ export function WorkStates() {
 		at: AT,
 		text,
 		state: { over: "done" },
+		files: [],
+		sending: null,
 	});
 	const marks = new Map<string, Mark>([
 		["p1", "pending"],

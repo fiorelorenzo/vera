@@ -11,6 +11,8 @@ const said = (id: string, kind: "person" | "agent"): Message => ({
 	at: 0,
 	text: id,
 	state: { over: "done" },
+	files: [],
+	sending: null,
 });
 
 test("a screen that builds the face anew each time does not redraw the messages", () => {

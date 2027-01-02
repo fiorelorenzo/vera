@@ -44,6 +44,10 @@ pub struct Message {
     pub at: i64,
     pub text: String,
     pub state: State,
+    /// What was sent with the words.
+    pub files: Vec<vera_protocol::FileRef>,
+    /// While it waits: how much of its files has left, out of 100.
+    pub sending: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -142,6 +146,10 @@ pub enum Did {
     },
     RunsLater {
         files: Vec<Later>,
+    },
+    /// Files the agent made for the person.
+    Gave {
+        files: Vec<vera_protocol::FileRef>,
     },
     /// Something this app is too old to understand: the page says that something is there.
     Unknown,
@@ -302,12 +310,15 @@ impl Conversation {
                 message,
                 author,
                 text,
+                files,
             } => self.add(Message {
                 id: message,
                 author,
                 at,
                 text,
                 state: State::Over(Ending::Done),
+                files,
+                sending: None,
             }),
             What::Began { message, author } => self.add(Message {
                 id: message,
@@ -315,6 +326,8 @@ impl Conversation {
                 at,
                 text: String::new(),
                 state: State::Writing,
+                files: Vec::new(),
+                sending: None,
             }),
             What::Ended { message, text, how } => {
                 // What is over stays as it ended.
@@ -488,6 +501,7 @@ impl Conversation {
             What::RunsLater { files } => {
                 self.did(None, event.n, at, Did::RunsLater { files });
             }
+            What::Gave { files } => self.did(None, event.n, at, Did::Gave { files }),
             What::Unknown => {
                 self.unread = true;
                 self.did(None, event.n, at, Did::Unknown);
@@ -601,6 +615,7 @@ mod tests {
                 message: MessageId::new(),
                 author: Author::Person(AccountId::new()),
                 text: text.into(),
+                files: Vec::new(),
             },
         }
     }
@@ -641,6 +656,7 @@ mod tests {
                 message,
                 author,
                 text,
+                files: Vec::new(),
             },
         );
         happen(
@@ -742,6 +758,7 @@ mod tests {
                 message,
                 author,
                 text,
+                files: Vec::new(),
             },
         );
         assert_eq!(talk.event(said), Outcome::Applied);

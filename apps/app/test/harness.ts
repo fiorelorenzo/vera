@@ -19,6 +19,7 @@ declare global {
 		core: {
 			state: {
 				drafts: Record<string, string>;
+				attached: Record<string, { id: string; name: string }[]>;
 				messages: Record<string, unknown[]>;
 				conversations: unknown[];
 				pick?: unknown;
@@ -85,8 +86,18 @@ export type Seeded = {
 	unreadable?: boolean;
 	/** The model commands go to a real core outside the page, at `window.__bridge`. */
 	bridge?: boolean;
+	/** The bytes of the files of the conversations, by their id, in base64. */
+	contents?: Record<string, string>;
 };
-export type Said = { id: string; author: { kind: string; id: string }; at: number; text: string; state: unknown };
+export type Said = {
+	id: string;
+	author: { kind: string; id: string };
+	at: number;
+	text: string;
+	state: unknown;
+	files: unknown[];
+	sending: number | null;
+};
 
 export const NOW = Date.now();
 export const DONE = { over: "done" };
@@ -96,6 +107,8 @@ export const mine = (id: string, text: string, state: unknown = DONE): Said => (
 	at: NOW,
 	text,
 	state,
+	files: [],
+	sending: null,
 });
 export const theirs = (id: string, text: string, state: unknown = DONE): Said => ({
 	id,
@@ -103,6 +116,8 @@ export const theirs = (id: string, text: string, state: unknown = DONE): Said =>
 	at: NOW,
 	text,
 	state,
+	files: [],
+	sending: null,
 });
 export const talk = (id: string, title: string, at = NOW, space = "s1") => ({
 	id,

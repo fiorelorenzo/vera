@@ -9,6 +9,7 @@ use crate::{
     agents::let_go,
     answers,
     conversations::{append, json, parsed, place, standing},
+    files::hold_files,
     requests::LONGEST_ID,
     secret,
     words::Word,
@@ -283,7 +284,7 @@ impl Database {
     }
 
     /// The conversation held for what its computer says of it, as its agent. Nothing when it is not its own.
-    async fn of_runner(
+    pub(crate) async fn of_runner(
         &self,
         runner: Runner,
         conversation: ConversationId,
@@ -498,7 +499,7 @@ impl Database {
 }
 
 /// A conversation as its runner stands to it.
-struct Mine {
+pub(crate) struct Mine {
     computer: ComputerId,
     agent: AgentId,
     reported: i64,
@@ -534,6 +535,17 @@ async fn apply(
     report: &Report,
 ) -> Result<()> {
     match report {
+        // What the computer says of the files is not kept: they are the ones it sent, as the server knows them.
+        Report::Add {
+            what: What::Gave { files },
+        } => {
+            let ids = files.iter().map(|file| file.id);
+            let files = hold_files(tx, conversation, ids, true).await?;
+            let gave = What::Gave { files };
+            charge(tx, conversation, json(&gave)?.len()).await?;
+            append(tx, conversation, &gave).await?;
+            Ok(())
+        }
         Report::Add { what } => {
             allowed(what, mine.agent)?;
             add(tx, conversation, mine, what).await

@@ -4,6 +4,7 @@ import type { Act } from "./Act";
 import type { Ask } from "./Ask";
 import type { Author } from "./Author";
 import type { Ending } from "./Ending";
+import type { FileRef } from "./FileRef";
 import type { Grounds } from "./Grounds";
 import type { HelperState } from "./HelperState";
 import type { How } from "./How";
@@ -17,7 +18,11 @@ import type { Running } from "./Running";
 import type { Usage } from "./Usage";
 import type { Where } from "./Where";
 
-export type What = { "what": "said", message: MessageId, author: Author, text: string, } | { "what": "began", message: MessageId, author: Author, } | { "what": "ended", message: MessageId, text: string, how: Ending, } | { "what": "pending", message: MessageId, later: boolean, } | { "what": "aside", message: MessageId, } | { "what": "heard", message: MessageId, } | { "what": "removing", message: MessageId, } | { "what": "removed", message: MessageId, } | { "what": "held", message: MessageId, } | { "what": "unread", message: MessageId, } | { "what": "step", step: string, tool: string, 
+export type What = { "what": "said", message: MessageId, author: Author, text: string, 
+/**
+ * What was sent with the words.
+ */
+files?: Array<FileRef>, } | { "what": "gave", files: Array<FileRef>, } | { "what": "began", message: MessageId, author: Author, } | { "what": "ended", message: MessageId, text: string, how: Ending, } | { "what": "pending", message: MessageId, later: boolean, } | { "what": "aside", message: MessageId, } | { "what": "heard", message: MessageId, } | { "what": "removing", message: MessageId, } | { "what": "removed", message: MessageId, } | { "what": "held", message: MessageId, } | { "what": "unread", message: MessageId, } | { "what": "step", step: string, tool: string, 
 /**
  * What the agent says it is doing.
  */

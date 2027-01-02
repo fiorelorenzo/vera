@@ -37,6 +37,8 @@ vi.mock("@vera/client", () => ({
 	stopWaiting: async () => {},
 	upkeep: async () => ({ copy_failed: false, disk_low: false }),
 	signOutDevice: async (device: string, name: string) => core.sent?.({ device, name }),
+	removeComputer: async (computer: string, name: string) => core.sent?.({ computer, name }),
+	giveUp: async () => {},
 }));
 
 const random = (seed: number) => () => {
@@ -295,4 +297,31 @@ test("a program that got in is said on Today, sent away with one act, or kept an
 	const again = await draw();
 	expect(again.node.textContent).not.toContain("Agente di sviluppo");
 	again.close();
+});
+
+test("the computers a program let in are asked about on Today", async () => {
+	const sent: unknown[] = [];
+	core.sent = (one) => sent.push(one);
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	await act(async () => {
+		root.render(
+			<Today
+				list={{ spaces: [], returned: [], conversations: [] } as unknown as Listing}
+				agents={[]}
+				connection="online"
+				onOpen={() => {}}
+				onUnsent={() => {}}
+				onModels={() => {}}
+				folders={NO_FOLDERS}
+				pending={[{ todo: { what: "decide", computer: "k1", name: "Server di casa" }, failed: null, running: false }]}
+			/>,
+		);
+	});
+	expect(node.textContent).toContain("Server di casa");
+	const remove = [...node.querySelectorAll("button")].find((one) => one.textContent === "Remove it");
+	await act(async () => remove?.click());
+	expect(sent).toEqual([{ computer: "k1", name: "Server di casa" }]);
+	await act(async () => root.unmount());
+	node.remove();
 });

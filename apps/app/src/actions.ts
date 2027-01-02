@@ -36,14 +36,20 @@ export async function begin(
 	origin?: ConversationId,
 	/** Where the job works. */
 	folder?: JobFolder,
+	/** What names the conversation when there are no words: the first file. */
+	file = "",
 ): Promise<ConversationId> {
-	const title = nameOf(text, longestTitle);
+	const title = nameOf(text.trim() ? text : file, longestTitle);
 	const conversation = await (agent
 		? startWith(space, title, "private", agent, origin, folder)
 		: start(space, title, "private"));
 	// The conversation is there also when the message was not saved: the text goes with it, to be sent from its field.
 	// It goes under what may already have been written there, and fails the whole send if it cannot be saved.
-	await say(conversation, text, null).catch(() => drafts.reclaim(conversation, text));
+	await say(conversation, text, null).catch(async () => {
+		await drafts.reclaim(conversation, text);
+		// Its files are still in the field they were attached in.
+		await drafts.move(null, conversation);
+	});
 	return conversation;
 }
 
@@ -60,7 +66,12 @@ export async function writeAsNew(drafts: Drafts, returned: readonly Returned[], 
 	const messages = returned.filter(
 		(other) => other.asked.kind === "message" && other.conversation === back.conversation,
 	);
-	for (const message of messages) await drafts.reclaim(null, message.text, message.asked);
+	for (const message of messages) {
+		const came = { conversation: message.conversation, files: message.files };
+		await drafts.reclaim(null, message.text, message.asked, undefined, came);
+	}
+	// What was attached in its field goes with it, before its refusal is let go.
+	await drafts.move(back.conversation, null);
 	// And what was begun in its field and never sent, once nothing is on its way there.
 	await drafts.settled(back.conversation);
 	const begun = drafts.read(back.conversation);

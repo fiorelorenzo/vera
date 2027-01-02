@@ -127,6 +127,9 @@ struct Asked {
     /// The browser was opened and has not come back: a reopened app waits for it only then.
     #[serde(default)]
     browser: bool,
+    /// What came back of an outside account while the name of somebody new is asked.
+    #[serde(default)]
+    naming: Option<String>,
     /// Of the mails of an account made on the way.
     #[serde(default)]
     language: String,
@@ -204,8 +207,6 @@ pub struct Gate {
     pub(crate) following: Following,
     /// One change of who is signed in at a time.
     turn: tokio::sync::Mutex<()>,
-    /// The code of an outside sign-in of somebody new, while their name is asked.
-    naming: Mutex<Option<String>>,
     /// A page for the fingerprint was opened: its link is taken.
     fingering: Mutex<bool>,
 }
@@ -296,7 +297,6 @@ impl Gate {
             standing: watch::Sender::default(),
             following: Following::default(),
             turn: tokio::sync::Mutex::default(),
-            naming: Mutex::default(),
             fingering: Mutex::default(),
         });
         let turn = gate.turn.lock().await;
@@ -319,15 +319,15 @@ impl Gate {
                 gate.enter(session).await;
             }
             Ok(_) => {
-                // Still waiting, if the system stopped the app while the browser was in front. Anything else is the start,
+                // Still at the name, or still waiting, if the system stopped the app while the browser was in front. Anything else is the start,
                 // where numbers waited for are asked about (`entrance`).
                 let invited = gate.invite().is_some();
-                if gate.asked().is_some_and(|asked| asked.browser) {
-                    let waiting = Access::Waiting { note: None };
-                    gate.state.send_replace(waiting);
-                } else {
-                    gate.state.send_replace(signed_out(None, invited));
-                }
+                let state = match gate.asked() {
+                    Some(asked) if asked.naming.is_some() => Access::Naming,
+                    Some(asked) if asked.browser => Access::Waiting { note: None },
+                    _ => signed_out(None, invited),
+                };
+                gate.state.send_replace(state);
             }
             Err(_) => {
                 let problem = Problem::Keychain;
@@ -459,6 +459,7 @@ impl Gate {
         }
         asked.email = None;
         asked.browser = true;
+        asked.naming = None;
         asked.language = language.into();
         // The time to come back starts over with the browser.
         asked.at = now();
@@ -486,6 +487,7 @@ impl Gate {
                 at: now(),
                 email: None,
                 browser: false,
+                naming: None,
                 language: String::new(),
             }),
         }
@@ -575,6 +577,7 @@ impl Gate {
         // Kept first: sent and not kept, they could not be typed.
         let before = asked.clone();
         asked.browser = false;
+        asked.naming = None;
         asked.email = Some(email.into());
         asked.language = language.into();
         asked.at = now();
@@ -617,8 +620,9 @@ impl Gate {
     /// The name of somebody new whom the outside provider let in.
     pub async fn name_newcomer(self: &Arc<Self>, name: &str) -> Result<(), Failure> {
         let _turn = self.turn.lock().await;
-        let code = lock(&self.naming).clone();
-        let (Some(code), Some(asked)) = (code, self.asked()) else {
+        let asked = self.asked();
+        let Some((code, asked)) = asked.and_then(|asked| Some((asked.naming.clone()?, asked)))
+        else {
             self.state
                 .send_replace(signed_out(None, self.invite().is_some()));
             return Err(Failure::Expired);
@@ -669,7 +673,6 @@ impl Gate {
             self.forget(INVITE);
         }
         self.forget(KNOWN);
-        *lock(&self.naming) = None;
         self.enter(session).await;
         self.standing.send_modify(|standing| standing.joined = team);
         Ok(false)
@@ -809,7 +812,6 @@ impl Gate {
             return;
         }
         self.forget(ASKED);
-        *lock(&self.naming) = None;
         self.state
             .send_replace(signed_out(None, self.invite().is_some()));
     }
@@ -885,9 +887,18 @@ impl Gate {
             }
             Proven::Outside(code) => {
                 self.state.send_replace(Access::Entering);
-                *lock(&self.naming) = Some(code.clone());
-                match self.enter_with(&asked, Proof::Outside(code), None).await {
+                match self
+                    .enter_with(&asked, Proof::Outside(code.clone()), None)
+                    .await
+                {
                     Ok(true) => {
+                        // Kept, so that the app closed here opens here again.
+                        let mut asked = asked.clone();
+                        asked.browser = false;
+                        asked.naming = Some(code);
+                        if let Err(failure) = self.write(ASKED, &asked) {
+                            tracing::warn!(?failure, "the name to be asked was not kept");
+                        }
                         self.state.send_replace(Access::Naming);
                         Ok(())
                     }

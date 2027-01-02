@@ -217,6 +217,31 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),
 	},
+	// A program was sent away from Today: the computer it let in is asked about there.
+	"today-computer-asks": {
+		seed: {
+			state: world({
+				todo: {
+					pending: [{ todo: { what: "decide", computer: "k1", name: "Server di casa" }, failed: null, running: false }],
+					kept: 0,
+				},
+			}),
+		},
+		go: (page) => has(page, "Server di casa").then(() => {}),
+	},
+	"way-invite-left": {
+		seed: {
+			state: {
+				access: { ...OUT, invited: true },
+				entrance: DOOR,
+				invitation: { email: "giulia@example.com", team: "Studio Nord", by: "Luca Ferri" },
+			},
+		},
+		async go(page, lang) {
+			await press(page, lang === "it" ? "Lascia l'invito" : "Leave the invitation");
+			await has(page, lang === "it" ? "Hai lasciato l'invito" : "You left the invitation");
+		},
+	},
 	"agent-asks-permission": {
 		seed: {
 			state: atWork([step("m2", "s1", "Legge le pagine", true), permission("m2", "r1", { cut: "00", step: "s1" })]),

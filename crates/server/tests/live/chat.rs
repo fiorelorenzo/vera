@@ -69,6 +69,7 @@ async fn two_devices_that_come_back_with_the_same_new_chat_are_both_taken() {
                 conversation,
                 message,
                 text: "Ci sei?".into(),
+                files: Vec::new(),
             };
             device.send(&say).await;
         }
