@@ -111,6 +111,8 @@ async fn every_kind_of_sign_in_from_a_desktop_and_a_phone() {
     let lucas = world.accounts(&luca).await;
     assert_eq!(lucas[0]["connection"], "key");
     assert_eq!(lucas[0]["plan"], false);
+    // An account of another kind, which the sign-in offers to who cannot get in.
+    world.connect(&luca, "luca", "kiro-company").await;
     let accounts = world.accounts(&sara).await;
     let of = |provider: &str| {
         accounts

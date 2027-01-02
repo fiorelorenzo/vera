@@ -10,4 +10,8 @@ plan: boolean,
 /**
  * The first is the one used; the next takes its place only where it cannot work. Empty when unavailable.
  */
-ways: Array<ModelWay>, unavailable: Unavailable | null, off: boolean, };
+ways: Array<ModelWay>, 
+/**
+ * For an account of another kind, offered to who cannot get in with the first.
+ */
+others: Array<ModelWay>, unavailable: Unavailable | null, off: boolean, };

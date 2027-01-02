@@ -1,6 +1,6 @@
 /** The service against the stand-ins, in this process. Import it in a process with a home of its own only. */
 import { authProviders } from "@oh-my-pi/pi-catalog/compat/auth";
-import { CHOSEN, PLANS, SETTINGS, SETTLED, STOPPED } from "../src/providers";
+import { CHOSEN, OTHERS, PLANS, SETTINGS, SETTLED, STOPPED, signInOf } from "../src/providers";
 import { serve } from "../src/service";
 import { StandIn } from "./standin";
 
@@ -28,7 +28,8 @@ export async function world(most?: number) {
 			...Object.keys(STOPPED),
 			...Object.keys(SETTINGS),
 			...Object.values(CHOSEN).flat(),
-			...Object.keys(SETTLED),
+			...Object.keys(SETTLED).map(signInOf),
+			...Object.keys(OTHERS),
 		],
 	};
 	return { standIn, secret, service };

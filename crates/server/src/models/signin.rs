@@ -130,7 +130,7 @@ pub async fn start(
     let (provider, way) = providers
         .iter()
         .find_map(|p| {
-            let way = p.ways.iter().find(|w| w.id == body.way)?;
+            let way = p.ways.iter().chain(&p.others).find(|w| w.id == body.way)?;
             Some((p.provider.clone(), way.clone()))
         })
         .ok_or(UNKNOWN)?;
