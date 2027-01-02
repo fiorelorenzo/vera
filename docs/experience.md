@@ -155,6 +155,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2027-01-01 | Lost every way in | Codes to keep, and a mail with a wait of 24 hours, during which every device can say it was not them |
 | 2027-01-01 | Faces of the agents | Two eyes. Sixteen characters, small things of the world and invented animals, each in one of the colours; or a letter, or a picture of one's own. An agent nobody chose for takes one from its id. Replaces the shape with one eye |
 | 2027-01-01 | Motion of the faces | A face at rest blinks now and then, also in a list, never all together. It reads while it works and hops when it waits. No blink when the window is not in front, on a low battery where the system says so, or with reduced motion |
+| 2027-01-02 | Using Vera without an account | On one's own computer, where Vera runs there whole: the name, filled in, and one button. One plain line says what is missing. An account is proposed where it would help, each time once and with "Not now", and is always in the settings. Making it keeps the person and the chats |
 
 ## Mini apps
 
@@ -192,6 +193,8 @@ Changes are grouped by subject with one sentence of explanation, and by file wit
 | The line in the code | Not in omp as a field. We ask the reviewer to name it and check that it still exists |
 
 ## First run
+
+Where Vera runs whole on the person's own computer, it opens on one question, their name, filled in as the computer knows it, and one button: no browser, passkey, code or address. Under it one plain line says what is missing without an account (only this computer; no phone or other computers; lost with the computer; nobody to invite). Getting in also connects that computer. Signed out there, one button with their name lets them back in. An account is proposed where they look for another device and after the first days of use, once each with "Not now", and stays in the settings.
 
 The person picks the first job, and the app asks only for what that job needs. The agent wakes up during the setup, and its name and look are chosen while it does the first job, so the wait is used. Someone who is not technical is not asked about models. On a computer that already has omp, the app offers to import accounts, skills, rules, the reviewer and conversations without changing the original. An invited person sees who pays, what the team can see and what stays private.
 

@@ -68,14 +68,28 @@ impl Api {
         // The same rule as `/live`, said once there.
         crate::link::Server::new(server, "x").map_err(|_| Failure::NoServer)?;
         let origin = Url::parse(server).map_err(|_| Failure::NoServer)?;
-        let http = reqwest::Client::builder()
+        let http = Self::client().build().map_err(|_| Failure::Failed)?;
+        Ok(Self { origin, http })
+    }
+
+    /// The server of this machine through its owner's socket, the file at `socket`.
+    #[cfg(unix)]
+    pub(crate) fn owner(socket: &std::path::Path) -> Result<Self, Failure> {
+        // The name goes nowhere: every request goes through the socket.
+        let origin = Url::parse("http://localhost").map_err(|_| Failure::NoServer)?;
+        let http = Self::client().unix_socket(socket).build();
+        Ok(Self {
+            origin,
+            http: http.map_err(|_| Failure::Failed)?,
+        })
+    }
+
+    fn client() -> reqwest::ClientBuilder {
+        reqwest::Client::builder()
             .use_rustls_tls()
             // Following one would carry the token wherever the answer says.
             .redirect(reqwest::redirect::Policy::none())
             .timeout(PATIENCE)
-            .build()
-            .map_err(|_| Failure::Failed)?;
-        Ok(Self { origin, http })
     }
 
     /// An address of the server.

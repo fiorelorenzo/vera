@@ -57,7 +57,7 @@ const WORDS = {
 		notMac: "Questa installazione è per il Mac.",
 		need: (what, how) => `Serve ${what}, e non l'ho trovato nel PATH né nei posti soliti. ${how}`,
 		nobody: "Nessuno è entrato allo schermo di questo Mac: entra con il tuo utente, poi riprova.",
-		unasked: "Qui non c'è nessuno a cui chiedere: usa --yes e --email tu@example.com.",
+		unasked: "Qui non c'è nessuno a cui chiedere: usa --yes.",
 		disk: (free, need) => `Il disco è quasi pieno: liberi ${free} GB, ne servono ${need}.`,
 		port: (port) => `La porta ${port} è già usata da un altro programma: scegline un'altra con --port.`,
 		installed: "Vera è già installata: per aggiornarla usa `update`.",
@@ -68,7 +68,6 @@ const WORDS = {
 			`Installo Vera per te sola/o, senza password di amministratore.\n  Dati:      ${data}\n  Programmi: ${programs}\nLa prima volta compilo tutto: ci vogliono diversi minuti.`,
 		proceed: "Procedo? [s/N] ",
 		yes: /^s(i|ì)?$/i,
-		email: "Il tuo indirizzo email, per il tuo account: ",
 		step: (what) => `\n▸ ${what}`,
 		build: "Compilo Vera",
 		sign: "Firmo Vera con il tuo certificato",
@@ -76,10 +75,8 @@ const WORDS = {
 		unsigned: (why) => `La firma non è riuscita: ${why}`,
 		postgres: "Preparo il database",
 		start: "Avvio Vera",
-		invite: "Apro l'app e l'invito nel browser. Crea lì la tua passkey, poi nell'app premi Accedi.",
-		unopened: (file) =>
-			`L'invito è in ${file}, leggibile solo da te: aprilo sullo schermo di questo Mac con \`open "$(cat "${file}")"\`.`,
-		back: "Ci sono già i tuoi dati: apri l'app e accedi con la tua passkey.",
+		first: "Si apre Vera: scrivi il tuo nome e premi Inizia.",
+		back: "Ci sono già i tuoi dati: apri Vera e premi il pulsante con il tuo nome.",
 		done: (programs) => `Fatto. Per stato, log e rimozione: "${programs}/vera" status | logs | remove`,
 		updating: "Aggiorno Vera",
 		updated: "Vera è aggiornata.",
@@ -108,7 +105,7 @@ const WORDS = {
 		notMac: "This install is for the Mac.",
 		need: (what, how) => `${what} is needed, and is neither in PATH nor in the usual places. ${how}`,
 		nobody: "Nobody is signed in at the screen of this Mac: sign in with your user, then try again.",
-		unasked: "There is nobody to ask here: use --yes and --email you@example.com.",
+		unasked: "There is nobody to ask here: use --yes.",
 		disk: (free, need) => `The disk is almost full: ${free} GB free, ${need} needed.`,
 		port: (port) => `Port ${port} is used by another program: choose another with --port.`,
 		installed: "Vera is installed already: update it with `update`.",
@@ -119,7 +116,6 @@ const WORDS = {
 			`I install Vera for you alone, with no administrator password.\n  Data:     ${data}\n  Programs: ${programs}\nThe first time everything is compiled: it takes several minutes.`,
 		proceed: "Go on? [y/N] ",
 		yes: /^y(es)?$/i,
-		email: "Your email address, for your account: ",
 		step: (what) => `\n▸ ${what}`,
 		build: "Building Vera",
 		sign: "Signing Vera with your certificate",
@@ -127,11 +123,8 @@ const WORDS = {
 		unsigned: (why) => `The signature did not work: ${why}`,
 		postgres: "Getting the database ready",
 		start: "Starting Vera",
-		invite:
-			"Opening the app and the invitation in the browser. Make your passkey there, then press Sign in in the app.",
-		unopened: (file) =>
-			`The invitation is in ${file}, readable by you alone: open it on the screen of this Mac with \`open "$(cat "${file}")"\`.`,
-		back: "Your data is here already: open the app and sign in with your passkey.",
+		first: "Vera opens: type your name and press Start.",
+		back: "Your data is here already: open Vera and press the button with your name.",
 		done: (programs) => `Done. For status, logs and removal: "${programs}/vera" status | logs | remove`,
 		updating: "Updating Vera",
 		updated: "Vera is up to date.",
@@ -217,6 +210,8 @@ const runnerProgram = (cfg) => path.join(appBundle(cfg), "Contents/MacOS/vera-ru
 const runnerData = (cfg) => path.join(cfg.data, "runner");
 /** Where the supervisor, the runner and the app speak: what runs, what is wrong, whether the runner is held. */
 const control = (cfg) => path.join(cfg.data, "supervisor");
+/** Where the app is let in with no account, in a folder that only its person opens: the app is built to look here. */
+const ownerSocket = (cfg) => path.join(cfg.data, "owner/sock");
 /** What runs a command of the runner, which then makes no service of its own. */
 const runnerEnv = (cfg) => ({ ...process.env, VERA_SUPERVISOR: control(cfg) });
 const secretsFile = (cfg) => path.join(cfg.data, "secrets/secrets.json");
@@ -281,6 +276,7 @@ function serverEnv(cfg) {
 		VERA_ACCOUNTS_URL: `http://127.0.0.1:${cfg.ports.accounts}`,
 		VERA_ACCOUNTS_SECRET: held.accounts,
 		VERA_MASTER_KEYS: path.join(cfg.data, "secrets/master.keys"),
+		VERA_OWNER_SOCKET: ownerSocket(cfg),
 		...(cfg.developmentSignIn && { VERA_DEVELOPMENT_SIGN_IN: "true" }),
 	};
 }
@@ -310,6 +306,8 @@ function writeServices(cfg) {
 	const runner = runnerData(cfg);
 	const speaks = (file) => path.join(control(cfg), file);
 	fs.mkdirSync(control(cfg), { recursive: true, mode: 0o700 });
+	// There before the server is: by it the app knows that it is let in this way.
+	fs.mkdirSync(path.dirname(ownerSocket(cfg)), { recursive: true, mode: 0o700 });
 	const spec = {
 		control: control(cfg),
 		services: [
@@ -827,19 +825,11 @@ async function ask(question) {
 // ---- The commands.
 
 /**
- * Invites the first person, and opens the invitation on the screen. The link is a key to the account, so it is never
- * printed: where it is not opened it is left in a file that only they can read.
+ * Keeps the address the person gave for their account, as an invitation that waits: the app lets them in with it. Its
+ * link is a key to the account and is used by nobody, so it is neither printed nor opened.
  */
-async function invite(cfg, options) {
-	const email = options.email ?? (await ask(say.email));
-	const link = out(serverProgram(cfg), ["invite", "--link", "--email", email], {
-		env: { ...process.env, ...serverEnv(cfg) },
-	});
-	console.log(say.step(say.invite));
-	const file = path.join(cfg.data, "invitation.url");
-	if (!options["no-open"] && ok("open", [link])) return remove(file);
-	write(file, `${link}\n`);
-	console.log(say.unopened(file));
+function keepAddress(cfg, email) {
+	out(serverProgram(cfg), ["invite", "--link", "--email", email], { env: { ...process.env, ...serverEnv(cfg) } });
 }
 
 const nobodyYet = (cfg) => sql(cfg, "vera", "select count(*) from account") === "0";
@@ -853,10 +843,11 @@ function unregister(cfg) {
 async function install(cfg, options) {
 	preflight(cfg);
 	if (cfg.installed && !cfg.unfinished) {
-		// Installed, and nobody made the account: run again, it invites again.
+		// Installed, and nobody got in yet: run again, it takes the address again.
 		await startAll(cfg);
 		if (!nobodyYet(cfg)) throw new Stop(say.installed);
-		await invite(cfg, options);
+		if (options.email) keepAddress(cfg, options.email);
+		console.log(say.step(say.first));
 		console.log(say.done(cfg.programs));
 		return;
 	}
@@ -888,8 +879,9 @@ async function install(cfg, options) {
 	await startAll(cfg);
 	keepConfig(cfg);
 
-	if (nobodyYet(cfg)) await invite(cfg, options);
-	else console.log(say.step(say.back));
+	const first = nobodyYet(cfg);
+	if (first && options.email) keepAddress(cfg, options.email);
+	console.log(say.step(first ? say.first : say.back));
 	// A signed app is let read what it wrote, also after an update.
 	if (!cfg.sign) console.log(say.keychain);
 	console.log(say.done(cfg.programs));
@@ -1036,7 +1028,7 @@ async function removeAll(cfg, options) {
 		else console.error(say.foreign(folder));
 	}
 	if (keep) {
-		for (const what of ["runner", "app", "logs", "before-update", "supervisor", "invitation.url", MARKER])
+		for (const what of ["runner", "app", "logs", "before-update", "supervisor", "owner", "invitation.url", MARKER])
 			remove(path.join(cfg.data, what));
 		keepConfig(cfg, { removed: true });
 	} else remove(cfg.data);
@@ -1151,7 +1143,8 @@ async function restore(cfg, file) {
 
 const HELP = `node scripts/mac/vera.mjs <command>
 
-  install [--email you@example.com] [--yes]   builds and installs everything for you on this Mac
+  install [--email you@example.com] [--yes]   builds and installs everything for you on this Mac; the address is kept
+                                              on your person, for the account you may make later
   update                                      builds the sources as they are now; goes back if they do not start
   remove [--keep-conversations | --delete-everything]
   status                                      what runs

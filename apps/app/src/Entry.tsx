@@ -1,13 +1,15 @@
 import { type Access, watchAccess } from "@vera/client";
 import { useEffect, useState } from "react";
 import { App } from "./App";
-import { SignIn } from "./SignIn";
 import { ANSWER_MS, Stopped } from "./Stopped";
+import { Welcome } from "./Welcome";
 
 /** What is on the screen depends first on whether somebody is signed in on this device. */
 export function Entry() {
 	const [access, setAccess] = useState<Access>();
 	const [broken, setBroken] = useState(false);
+	/** Getting in on one's own machine is also the yes to that computer working for the person. */
+	const [connect, setConnect] = useState(false);
 	useEffect(() => watchAccess(setAccess, () => setBroken(true)), []);
 	useEffect(() => {
 		if (access) return;
@@ -24,10 +26,10 @@ export function Entry() {
 	if (!access) return null;
 	switch (access.is) {
 		case "signed_in":
-			return <App />;
+			return <App connectNow={connect} />;
 		case "stopped":
 			return <Stopped why={access.problem} />;
 		default:
-			return <SignIn access={access} />;
+			return <Welcome access={access} onEntering={setConnect} />;
 	}
 }

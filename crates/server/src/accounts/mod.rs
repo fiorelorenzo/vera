@@ -5,6 +5,8 @@
 mod api;
 mod back;
 mod outside;
+#[cfg(unix)]
+pub mod owner;
 pub mod pages;
 mod passkey;
 mod ways;
@@ -463,6 +465,10 @@ pub fn tell(app: &App, account: AccountId, happened: Happened, only_outside: boo
             Ok(None) => return,
             Err(error) => return tracing::warn!("a notice was not sent: {error}"),
         };
+        // Whoever was let in on their own machine may have given no address.
+        if info.email.is_empty() {
+            return;
+        }
         let provider = provider.unwrap_or_default();
         let notice = match &happened {
             Happened::DeviceSignedIn(name) => mail::Notice::Device(name),

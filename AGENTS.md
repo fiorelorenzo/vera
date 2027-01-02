@@ -12,7 +12,8 @@
 
 ## Shape
 
-- The app connects the computer it runs on with the runner beside it (`vera_device::Runner`): it approves only the code that runner printed, and only on the person's yes. A change there never takes a code from anywhere else.
+- The app connects the computer it runs on with the runner beside it (`vera_device::Runner`): it approves only the code that runner printed, and only on the person's yes. A change there never takes a code from anywhere else. In an install of everything on one machine, the press that lets the person in is that yes.
+- The owner's socket (`accounts::owner`, `VERA_OWNER_SOCKET`) lets in with nothing shown: its file is the proof. It is a Unix socket only, never a route of the ports, and only a server that this machine alone reaches opens it.
 - The README lists the folders. `server` and `runner` never depend on Tauri, and only `packages/client` knows that the core is reached through it. `ci` checks the first.
 - **A rule goes in `crates/domain`, once.** Server and app both use it. Who may do what is `access::allows`; the rules of the database are a second wall behind it, never the only one and never left out.
 - **Everything people write is read and written inside `Database::seen_by`.** A new table gets row-level security, a policy for `vera_app`, and a test where the query forgets its condition and still returns nothing of others.

@@ -1,0 +1,37 @@
+.way {
+	display: grid;
+	align-content: center;
+	justify-items: center;
+	gap: var(--space-4);
+	min-height: 100dvh;
+	padding: calc(var(--space-6) + env(safe-area-inset-top)) var(--space-5)
+		calc(var(--space-6) + env(safe-area-inset-bottom));
+	text-align: center;
+}
+.way h1 {
+	font: var(--text-hero);
+	letter-spacing: var(--tracking-title);
+	text-wrap: balance;
+}
+.way > p {
+	max-width: var(--measure-text);
+	color: var(--muted);
+	text-wrap: balance;
+}
+.way > [data-tone] {
+	max-width: var(--measure);
+	text-align: left;
+}
+.actions {
+	display: grid;
+	gap: var(--space-3);
+	width: 100%;
+	max-width: var(--entry);
+	text-align: left;
+}
+.actions button {
+	min-height: var(--button-tall);
+}
+.way > .without {
+	font: var(--text-small);
+}

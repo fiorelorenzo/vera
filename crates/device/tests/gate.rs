@@ -88,6 +88,7 @@ async fn open(server: &str, folder: &Path, kept: Kept, signed_in: bool) -> Arc<G
         name: "Studio".into(),
         kind: DeviceKind::Desktop,
         development: signed_in.then(|| (server.into(), "token".into())),
+        owner: None,
     };
     Gate::open(settings, kept).await
 }

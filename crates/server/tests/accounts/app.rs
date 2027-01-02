@@ -16,7 +16,7 @@ use vera_protocol::DeviceKind;
 
 /// A keychain in memory, which outlives the gates opened over it.
 #[derive(Clone, Default)]
-struct Kept(Arc<Mutex<HashMap<String, Vec<u8>>>>);
+pub(crate) struct Kept(Arc<Mutex<HashMap<String, Vec<u8>>>>);
 
 impl Vault for Kept {
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
@@ -33,16 +33,16 @@ impl Vault for Kept {
 }
 
 /// A folder of this run, gone with it.
-struct Folder(std::path::PathBuf);
+pub(crate) struct Folder(std::path::PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let name = format!("vera-app-{}", uuid::Uuid::new_v4());
         let path = std::env::temp_dir().join(name);
         std::fs::create_dir(&path).unwrap();
         Self(path)
     }
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -73,6 +73,7 @@ async fn open(server: &str, folder: &Path, kept: Kept, name: &str, kind: DeviceK
         name: name.into(),
         kind,
         development: None,
+        owner: None,
     };
     Gate::open(settings, kept).await
 }

@@ -21,6 +21,7 @@ import {
 import { Button, Icon, IconButton, Menu, plural, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./App.module.css";
+import { AccountOffer } from "./account";
 import { writeAsNew } from "./actions";
 import { ConnectionBar } from "./ConnectionBar";
 import { Drafts, type Field } from "./drafts";
@@ -99,7 +100,7 @@ function fading(node: HTMLDivElement | null) {
 /**
  * The shell: the list and the open conversation side by side where there is room, one at a time where there is not.
  */
-export function App() {
+export function App({ connectNow }: { connectNow: boolean }) {
 	const say = useWords(all);
 	const [list, setList] = useState<Listing>();
 	const [team, setTeam] = useState<Team>({ agents: [], computers: [] });
@@ -114,7 +115,7 @@ export function App() {
 	const route = useRoute();
 	const [searching, setSearching] = useState(false);
 	const { settings, jobs, open, close, openJobs, openSettings, openPage, openModels, closeSettings } = route;
-	const computer = useThisComputer(team.computers);
+	const computer = useThisComputer(team.computers, connectNow);
 	const newAgent = useCallback(() => open({ making: true }), [open]);
 	const firstUse = useFirstUse({
 		computer,
@@ -430,7 +431,7 @@ export function App() {
 											{
 												id: "you",
 												label: me.name,
-												detail: me.email,
+												...(me.email ? { detail: me.email } : {}),
 												art: <Icon name="person" />,
 												onSelect: () => {
 													openSettings();
@@ -492,6 +493,7 @@ export function App() {
 							drafts={drafted.size}
 							standing={standing}
 							computer={computer}
+							me={me}
 						/>
 					</main>
 				) : (
@@ -557,6 +559,7 @@ export function App() {
 										onUnsent={openJobs}
 										onModels={openModels}
 										first={firstUse}
+										offer={list.conversations.length > 0 && <AccountOffer me={me} moment="days" />}
 									/>
 									<Start {...start} me={me} folders={folders} />
 								</>

@@ -8,7 +8,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout};
 use vera_device::{
-    Access, AccessNote, Change, Connection, Gate, Listed, Listing, Problem, Settings, Team, Using,
+    Access, AccessNote, Change, Connection, Gate, Listed, Listing, Settings, Team, Using,
     WorkChange, WorkState,
 };
 use vera_domain::conversation::{Message, Work};
@@ -54,30 +54,15 @@ pub struct Live {
 pub async fn gate(home: &Home, follow: bool) -> Result<Arc<Gate>, Stop> {
     let kept = home.settings()?;
     let folder = home.copy(follow);
-    let open = || {
-        let settings = Settings {
-            folder: folder.clone(),
-            server: kept.server.clone(),
-            name: kept.name.clone(),
-            kind: DeviceKind::Program,
-            development: None,
-        };
-        Gate::open(settings, home.vault())
+    let settings = Settings {
+        folder,
+        server: kept.server,
+        name: kept.name,
+        kind: DeviceKind::Program,
+        development: None,
+        owner: None,
     };
-    let gate = open().await;
-    let unreadable = matches!(
-        *gate.access().borrow(),
-        Access::Stopped {
-            problem: Problem::WrongKey
-        }
-    );
-    // Left by a session whose key is gone: the other copy was the one erased when it ended.
-    if unreadable {
-        drop(gate);
-        std::fs::remove_dir_all(&folder)?;
-        return Ok(open().await);
-    }
-    Ok(gate)
+    Ok(Gate::open(settings, home.vault()).await)
 }
 
 /// Why there is no device to work with.
