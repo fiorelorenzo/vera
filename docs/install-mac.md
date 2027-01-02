@@ -49,7 +49,7 @@ The app is built on your Mac and not downloaded, so macOS opens it without the w
 
 ## For development
 
-For who develops Vera, `--development-sign-in` at `install` or `update` lets [`vera-line`](../crates/line/README.md) be signed in with one touch: any program of the Mac can then ask for a sign-in, which the page says before it is given. `status` says when it is on, updates keep it, and `--no-development-sign-in` takes it back.
+[`vera-line`](../crates/line/README.md), a device on the command line for who develops Vera, gets into an install with `vera-line sign-in --install`: by the same door as the app, into your account, listed among your devices as a program. Today says at once that it got in, with one act to send it away.
 
 ## In the background
 

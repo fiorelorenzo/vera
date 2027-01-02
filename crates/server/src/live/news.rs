@@ -17,7 +17,7 @@ pub enum Job {
     Now(ConversationId),
     /// What is happening in all of them: asked once for a device that just connected.
     Nows,
-    /// The agents and computers of the person.
+    /// The agents, computers and programs of the person.
     Team,
 }
 
@@ -73,6 +73,7 @@ impl News {
                 self.now.insert(conversation);
             }
             Note::Computer { account: whose, .. } if whose == account => self.team = true,
+            Note::Program { account: whose } if whose == account => self.team = true,
             Note::Agent {
                 account: whose,
                 space,

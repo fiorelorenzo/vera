@@ -732,19 +732,25 @@ impl Device {
                 Ok(())
             }
             Job::Team => {
-                let (agents, computers) = {
+                let (agents, computers, programs) = {
                     let _turn = turn(&self.account).await;
                     (
                         self.db.agents(account).await?,
                         self.db.computers(account).await?,
+                        self.db.programs(account).await?,
                     )
                 };
-                let none = agents.is_empty() && computers.is_empty();
+                let none = agents.is_empty() && computers.is_empty() && programs.is_empty();
                 if none && !self.team_told {
                     return Ok(());
                 }
                 self.team_told = !none;
-                self.send(&ToDevice::Team { agents, computers }).await
+                self.send(&ToDevice::Team {
+                    agents,
+                    computers,
+                    programs,
+                })
+                .await
             }
         }
     }

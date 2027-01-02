@@ -20,13 +20,13 @@ use vera_device::{Access, AccessNote, Gate, Owner, Settings, Vault};
 use vera_protocol::{Account, DeviceKind};
 
 /// The install of one person: a folder for the socket, short enough for the system, and the server over it.
-struct Install {
-    folder: PathBuf,
-    world: World,
+pub(crate) struct Install {
+    pub folder: PathBuf,
+    pub world: World,
 }
 
 impl Install {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         Self::told(&[]).await
     }
 
@@ -54,7 +54,7 @@ impl Install {
     }
 
     /// How the app of the install is set up, with its copies in `copies`.
-    fn settings(&self, copies: &Path) -> Settings {
+    pub(crate) fn settings(&self, copies: &Path) -> Settings {
         Settings {
             folder: copies.into(),
             server: Some(self.world.origin.clone()),
@@ -69,7 +69,7 @@ impl Install {
         Gate::open(self.settings(copies), kept).await
     }
 
-    async fn count(&self, table: &str) -> i64 {
+    pub(crate) async fn count(&self, table: &str) -> i64 {
         let mut db = self.world.t.place.connect().await.unwrap();
         let statement = format!("select count(*) from {table}");
         sqlx::query_scalar(sqlx::AssertSqlSafe(statement))
@@ -86,7 +86,7 @@ impl Install {
             .unwrap();
     }
 
-    async fn end(self) {
+    pub(crate) async fn end(self) {
         self.world.end().await;
         let _ = std::fs::remove_dir_all(self.folder);
     }

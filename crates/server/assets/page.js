@@ -16,25 +16,9 @@
 
 addEventListener("DOMContentLoaded", () => {
 	const main = document.querySelector("main");
-	const { invite, challenge, page, go, link, stop, back } = main.dataset;
-	// A program on this machine that asked to have the code at an address of its own, as `vera-line` does (RFC 8252).
-	// The server names one only when it is itself on loopback. Kept for the pages after this one in the tab, back from
-	// outside included, and forgotten by the next sign-in that names none.
-	if (challenge) {
-		if (back) sessionStorage.setItem("back", back);
-		else sessionStorage.removeItem("back");
-	}
-	const toApp = (link) => {
-		const own = sessionStorage.getItem("back");
-		const { search } = new URL(link);
-		return own && search.startsWith("?code=") ? own + search : link;
-	};
+	const { invite, challenge, page, go, link, stop } = main.dataset;
 	// Back from outside: straight into the app. The button stays for a browser that asks first.
-	if (go) {
-		const to = toApp(go);
-		for (const a of main.querySelectorAll(`a[href="${CSS.escape(go)}"]`)) a.href = to;
-		location.assign(to);
-	}
+	if (go) location.assign(go);
 	const locale = document.documentElement.lang === "it" ? "it-IT" : "en-GB";
 	const date = new Intl.DateTimeFormat(locale, { dateStyle: "long" });
 	for (const time of document.querySelectorAll("time[data-at]")) {
@@ -90,8 +74,7 @@ addEventListener("DOMContentLoaded", () => {
 			throw error;
 		}
 	};
-	const finish = (given) => {
-		const link = toApp(given);
+	const finish = (link) => {
 		const done = document.getElementById("done");
 		done.querySelector("a").href = link;
 		// The app was waiting: this was its sign-in too.

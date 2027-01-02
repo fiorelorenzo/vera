@@ -174,6 +174,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2027-01-02 | An invitation | The same page, with Google or the mail, and the person is in the team. Their chats and passwords stay their own |
 | 2027-01-02 | The whole experience | Fluid and intuitive. Waiting is always shown by motion, in one way everywhere |
 | 2027-01-02 | The repository | It presents itself well, and its documents follow every product choice |
+| 2027-01-02 | A program that gets in | Today says at once that a program signed in as the person, with one act to send it away and one to say it is theirs |
 
 ## Mini apps
 

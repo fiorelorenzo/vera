@@ -29,6 +29,7 @@ vi.mock("@vera/client", () => ({
 	openStep: async () => null,
 	stopRunning: async () => {},
 	upkeep: async () => ({ copy_failed: false, disk_low: false }),
+	signOutDevice: async (device: string, name: string) => core.sent?.({ device, name }),
 }));
 
 const random = (seed: number) => () => {
@@ -241,3 +242,45 @@ test("what a press on Today sends is what was on the card under it", async () =>
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 }, 60_000);
+
+test("a program that got in is said on Today, sent away with one act, or kept and not said again", async () => {
+	localStorage.clear();
+	const sent: Record<string, unknown>[] = [];
+	core.sent = (one) => sent.push(one);
+	const list = { account: "a1", spaces: [], returned: [], conversations: [], sent: 0 } as unknown as Listing;
+	const programs = [{ id: "d1", name: "Agente di sviluppo" }];
+	const draw = async () => {
+		const node = document.body.appendChild(document.createElement("div"));
+		const root = createRoot(node);
+		await act(async () =>
+			root.render(
+				<Today
+					list={list}
+					agents={[]}
+					programs={programs}
+					connection="online"
+					onOpen={() => {}}
+					onUnsent={() => {}}
+					onModels={() => {}}
+				/>,
+			),
+		);
+		const press = (label: string) =>
+			act(async () => node.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)?.click());
+		const close = () => {
+			act(() => root.unmount());
+			node.remove();
+		};
+		return { node, press, close };
+	};
+	const first = await draw();
+	expect(first.node.textContent).toContain("Agente di sviluppo");
+	await first.press("Send it away");
+	expect(sent).toEqual([{ device: "d1", name: "Agente di sviluppo" }]);
+	await first.press("It is mine");
+	expect(first.node.textContent).not.toContain("Agente di sviluppo");
+	first.close();
+	const again = await draw();
+	expect(again.node.textContent).not.toContain("Agente di sviluppo");
+	again.close();
+});
