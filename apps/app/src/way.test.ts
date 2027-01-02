@@ -634,7 +634,7 @@ describe("no dead end, and nothing lost", () => {
 		await has(invited, "Studio Nord");
 		await press(invited, "Lascia l'invito");
 		await title(invited, "Crea il tuo account");
-		await has(invited, "Lo ritrovi nella mail che l'ha portato");
+		await has(invited, "riapri il link nella mail");
 		await invited.done();
 		const kept = await open({
 			state: { ...out, entrance: { ...mailed, numbers_sent_to: null, finger: "Luca Ferri" } },

@@ -207,7 +207,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		},
 		async go(page, lang) {
 			await press(page, lang === "it" ? "Lascia l'invito" : "Leave the invitation");
-			await has(page, lang === "it" ? "Invito lasciato" : "Invitation left");
+			await has(page, lang === "it" ? "Hai lasciato l'invito" : "You left the invitation");
 		},
 	},
 	"agent-asks-permission": {
