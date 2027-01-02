@@ -80,7 +80,12 @@ const all = words({
 		unsavedMore: "Restano nella copia: non entrano nel progetto finché l'agente non le salva (commit).",
 		orphans: "Commenti su file che non sono più nell'elenco",
 		merge: "Porta nel progetto",
-		mergeTip: (into: string) => `Unisce nel ramo ${into} le versioni salvate (merge)`,
+		mergeTip: (into: string, one: boolean) =>
+			`Unisce nel ramo ${into} le versioni salvate${one ? ", in un solo commit" : " (merge)"}`,
+		rewritten: "La storia del progetto è cambiata da quando il lavoro è cominciato: prima va ripreso com'è ora.",
+		catchUp: "Riprendi il progetto",
+		asks: "Aspetta una tua risposta.",
+		answer: "Rispondi",
 		inProject: (into: string) => `Il lavoro è nel progetto (ramo ${into}).`,
 		detached: "Il progetto non è su un ramo, quindi il lavoro resta nella copia.",
 		publish: "Apri una pull request",
@@ -144,7 +149,12 @@ const all = words({
 		unsavedMore: "They stay in the copy, and are not part of the project until the agent saves (commits) them.",
 		orphans: "Comments on files that are no longer listed",
 		merge: "Add to the project",
-		mergeTip: (into: string) => `Merges the saved versions into ${into}`,
+		mergeTip: (into: string, one: boolean) =>
+			`Merges the saved versions into ${into}${one ? ", as a single commit" : ""}`,
+		rewritten: "The project's history changed since this work began: it has to take the project as it is now first.",
+		catchUp: "Take the project in",
+		asks: "It is waiting for your answer.",
+		answer: "Answer",
 		inProject: (into: string) => `The work is in the project (branch ${into}).`,
 		detached: "The project isn't on a branch, so the work stays in the copy.",
 		publish: "Open a pull request",
@@ -178,6 +188,10 @@ export type ReviewProps = {
 	onMerge(): void;
 	publishing: boolean;
 	onPublish(): void;
+	/** Brings the job onto the project as it is now, whose commit is named. */
+	onCatchUp(commit: string): void;
+	/** The agent waits for an answer, which the conversation holds. */
+	asks?: boolean;
 	/** What was written could not be kept on this device. */
 	unsaved?: boolean;
 	/** What was pressed of the two could not be asked. */
@@ -275,6 +289,14 @@ export function Review(props: ReviewProps) {
 				<IconButton icon="close" label={say.close} onClick={props.onClose} />
 			</header>
 			<div className={look.body}>
+				{/* Where the changes took the place of the conversation, as on a phone, its card is behind them. */}
+				{props.asks && (
+					<div className={look.asks}>
+						<Notice tone="warning" action={{ label: say.answer, icon: "back", onAct: props.onClose }}>
+							{say.asks}
+						</Notice>
+					</div>
+				)}
 				{waiting && (
 					<Skeleton of="lines" label={say.loading} long={{ action: { label: say.retry, onAct: props.onRetry } }} />
 				)}
@@ -389,7 +411,7 @@ export function Review(props: ReviewProps) {
 										kind="main"
 										busy={props.merging}
 										disabled={asleep}
-										tip={say.mergeTip(branch.into)}
+										tip={say.mergeTip(branch.into, branch.squashed)}
 										onClick={props.onMerge}
 									>
 										{say.merge}
@@ -400,6 +422,12 @@ export function Review(props: ReviewProps) {
 										{say.publish}
 									</Button>
 								)}
+							</div>
+						)}
+						{branch.rewritten && <Notice tone="warning">{say.rewritten}</Notice>}
+						{branch.rewritten && props.yours && (
+							<div className={look.actions}>
+								<Button onClick={() => props.onCatchUp(branch.rewritten as string)}>{say.catchUp}</Button>
 							</div>
 						)}
 						{props.unasked && <p role="alert">{say.notSentFailed}</p>}
@@ -740,9 +768,9 @@ function Difference({
 		</div>
 	);
 
-	const composer = (row: Row): ReactNode =>
-		begun?.removed === row.removed &&
-		(begun.last ?? begun.line) === row.number && (
+	const writingOn = (row: Row) => begun?.removed === row.removed && (begun.last ?? begun.line) === row.number;
+	const composer = (): ReactNode =>
+		begun && (
 			<form
 				className={look.composer}
 				onSubmit={(event) => {
@@ -784,6 +812,8 @@ function Difference({
 	return (
 		<div className={look.difference}>
 			{placed.above.map(note)}
+			{/* The line it was opened on is no longer in the difference: what was typed stays in sight. */}
+			{!rows.some(writingOn) && composer()}
 			{parts.map((part) => (
 				<div key={part[0]?.row.key} className={look.hunk}>
 					{part.map(({ line, row, marks }) => {
@@ -813,7 +843,7 @@ function Difference({
 									</code>
 								</div>
 								{placed.under.get(row.key)?.map(note)}
-								{composer(row)}
+								{writingOn(row) && composer()}
 							</div>
 						);
 					})}

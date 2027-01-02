@@ -92,9 +92,13 @@ pub struct Branch {
     pub ahead: u32,
     /// All of its commits.
     pub commits: u32,
-    /// The last commit of the job in the person's repository, which the list is of: what is merged or published is
-    /// exactly it.
+    /// The commit that is merged or published, whose changes to the project the list shows. None while the job has
+    /// none, or while it cannot go.
     pub commit: Option<String>,
+    /// That commit was made out of the job's, which held more than the list shows.
+    pub squashed: bool,
+    /// The project's history no longer holds what the job built on: the commit it is at now, for the job to take in.
+    pub rewritten: Option<String>,
     /// The address of the pull request, or of the branch pushed, once published.
     pub published: Option<String>,
 }
@@ -169,6 +173,8 @@ pub enum NotMerged {
     Moved,
     /// The project is on another branch than when the person looked.
     Switched,
+    /// The project's history was rewritten since the job began.
+    Rewritten,
     /// A merge of the person's own is under way.
     Busy,
     /// The project keeps large files with Git LFS, which this does not move.

@@ -290,7 +290,8 @@ impl Engine {
                         address: plan.address.clone(),
                         branch: plan.branch.clone(),
                         repository: plan.repository.clone(),
-                        commit: plan.commit.clone(),
+                        squashed: plan.squashed,
+                        replaces: plan.replaces.is_some(),
                     };
                     locked(&conversation.gates)
                         .plans

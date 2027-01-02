@@ -125,6 +125,8 @@ const changes = {
 						ahead: 1,
 						commits: 1,
 						commit: "4f2a9c1e",
+						squashed: false,
+						rewritten: null,
 						published: null,
 					},
 					in_place: false,

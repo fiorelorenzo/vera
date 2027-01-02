@@ -79,7 +79,16 @@ const REVIEW = {
 			{ title: "Pagina contatti", why: "Mancava l'indirizzo dello studio.", files: ["src/pagine/contatti.tsx"] },
 		],
 	},
-	branch: { name: "vera/orari-visite", into: "main", ahead: 1, commits: 1, commit: "4f2a9c1e", published: null },
+	branch: {
+		name: "vera/orari-visite",
+		into: "main",
+		ahead: 1,
+		commits: 1,
+		commit: "4f2a9c1e",
+		squashed: false,
+		rewritten: null,
+		published: null,
+	},
 	in_place: false,
 };
 const DIFFS = {
@@ -316,6 +325,37 @@ test("a comment on a line like many others says when it can no longer be told wh
 	await openFile(page, "disponibilita.ts");
 	await has(page, "La riga è stata cambiata");
 	await page.done();
+}, 30_000);
+
+test("the box stays when its line leaves the difference, and a request already there is said on a phone", async () => {
+	const page = await looking(world(), { width: 390 });
+	await line9(page);
+	await page.type(`${REGION} textarea`, "Vale anche");
+	await page.evaluate(
+		(diff) => {
+			const core = window.core as unknown as { state: { files: Record<string, unknown> } };
+			for (const path of Object.keys(core.state.files)) core.state.files[path] = diff;
+		},
+		{ ...DIFF, hunks: [{ old: 1, new: 1, lines: [line("same", "altro")] }] } as never,
+	);
+	await changedAgain(page, { ...REVIEW, more: 1 });
+	await page.waitForFunction(() => !document.body.innerText.includes("inZona"));
+	expect(await written(page)).toBe("Vale anche");
+	await page.done();
+	const asked = await looking(
+		{
+			state: atWork(
+				[did("m2", { did: "changed", files: 4, added: 25, removed: 1 }), permission("m2", "r9")],
+				beside(),
+				{ reviews: { c1: { review: REVIEW, at: NOW } }, files: DIFFS },
+			),
+		},
+		{ width: 390 },
+	);
+	await has(asked, "Aspetta una tua risposta.");
+	await press(asked, "Rispondi");
+	await asked.waitForSelector("[data-request] footer button", { visible: true });
+	await asked.done();
 }, 30_000);
 
 // ---- Pictures, to be looked at. `VERA_PICTURES=<folder>` writes them.

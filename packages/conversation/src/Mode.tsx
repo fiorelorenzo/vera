@@ -9,10 +9,10 @@ const grounds = words({
 		message: "Manda un messaggio ad altri",
 		payment: "Spende soldi",
 		publication: "Pubblica qualcosa",
-		publishes: (branch: string, address: string, repository: string | null) =>
-			repository
-				? `Invia il ramo ${branch} a ${address} e apre la pull request su ${repository}.`
-				: `Invia il ramo ${branch} a ${address}.`,
+		publishes: (branch: string, address: string, repository: string | null, one: boolean, replaces: boolean) =>
+			`Invia il ramo ${branch}${one ? ", in un solo commit," : ""} a ${address}` +
+			(repository ? ` e apre la pull request su ${repository}.` : ".") +
+			(replaces ? " Sostituisce quello che avevi già pubblicato lì." : ""),
 		no_model: "Nessun modello per controllarla",
 		// The runner waits this long for the model that looks.
 		slow: "Il controllo non ha risposto in 10 secondi",
@@ -29,10 +29,10 @@ const grounds = words({
 		message: "Sends a message to other people",
 		payment: "Spends money",
 		publication: "Publishes something",
-		publishes: (branch: string, address: string, repository: string | null) =>
-			repository
-				? `Sends the branch ${branch} to ${address} and opens the pull request on ${repository}.`
-				: `Sends the branch ${branch} to ${address}.`,
+		publishes: (branch: string, address: string, repository: string | null, one: boolean, replaces: boolean) =>
+			`Sends the branch ${branch}${one ? ", as a single commit," : ""} to ${address}` +
+			(repository ? ` and opens the pull request on ${repository}.` : ".") +
+			(replaces ? " It replaces what you published there before." : ""),
 		no_model: "No model to check it",
 		slow: "The check did not answer within 10 seconds",
 		broken: "The check did not answer as it should",
@@ -54,7 +54,7 @@ export function useGrounds(): (why: Grounds) => string {
 			case "leaves":
 				return say[why.kind];
 			case "publishes":
-				return say.publishes(why.branch, why.address, why.repository);
+				return say.publishes(why.branch, why.address, why.repository, why.squashed, why.replaces);
 			default:
 				return say[why.by];
 		}

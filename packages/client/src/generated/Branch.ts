@@ -18,10 +18,18 @@ ahead: number,
  */
 commits: number, 
 /**
- * The last commit of the job in the person's repository, which the list is of: what is merged or published is
- * exactly it.
+ * The commit that is merged or published, whose changes to the project the list shows. None while the job has
+ * none, or while it cannot go.
  */
 commit: string | null, 
+/**
+ * That commit was made out of the job's, which held more than the list shows.
+ */
+squashed: boolean, 
+/**
+ * The project's history no longer holds what the job built on: the commit it is at now, for the job to take in.
+ */
+rewritten: string | null, 
 /**
  * The address of the pull request, or of the branch pushed, once published.
  */

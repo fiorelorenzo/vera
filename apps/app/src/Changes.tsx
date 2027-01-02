@@ -17,8 +17,16 @@ import { type Look, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 const all = words({
-	it: { publish: "Apri una pull request con queste modifiche." },
-	en: { publish: "Open a pull request with these changes." },
+	it: {
+		publish: "Apri una pull request con queste modifiche.",
+		catchUp: (commit: string) =>
+			`La storia del progetto è cambiata: porta i tuoi commit su ${commit}, il progetto com'è ora (git rebase --onto).`,
+	},
+	en: {
+		publish: "Open a pull request with these changes.",
+		catchUp: (commit: string) =>
+			`The project's history changed: put your commits on ${commit}, the project as it is now (git rebase --onto).`,
+	},
 });
 
 /** What of the work says the list is not the one it was. */
@@ -38,6 +46,7 @@ export function Changes({
 	face,
 	computer,
 	online,
+	asks,
 	onOpenLink,
 	onClose,
 }: {
@@ -48,6 +57,8 @@ export function Changes({
 	face: Look;
 	computer: Computer | null | undefined;
 	online: boolean;
+	/** The agent waits for an answer. */
+	asks: boolean;
 	onOpenLink(address: string): void;
 	onClose(): void;
 }) {
@@ -178,6 +189,8 @@ export function Changes({
 			publishing={asked?.what === "publish"}
 			onPublish={() => ask("publish", retry(conversation, say.publish))}
 			unasked={unasked}
+			onCatchUp={(commit) => void retry(conversation, say.catchUp(commit)).catch(() => setUnasked(true))}
+			asks={asks}
 			onOpenLink={onOpenLink}
 			onClose={onClose}
 		/>

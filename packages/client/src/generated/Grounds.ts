@@ -14,6 +14,10 @@ address: string, branch: string,
  */
 repository: string | null, 
 /**
- * The commit that is sent.
+ * The job's commits go as one.
  */
-commit: string, } | { "by": "model", why: string, } | { "by": "no_model" } | { "by": "slow" } | { "by": "broken" } | { "by": "too_long" } | { "by": "unkept" } | { "by": "said_no" } | { "by": "your_rule" } | { "by": "yolo" };
+squashed: boolean, 
+/**
+ * What was pushed there before is replaced.
+ */
+replaces: boolean, } | { "by": "model", why: string, } | { "by": "no_model" } | { "by": "slow" } | { "by": "broken" } | { "by": "too_long" } | { "by": "unkept" } | { "by": "said_no" } | { "by": "your_rule" } | { "by": "yolo" };

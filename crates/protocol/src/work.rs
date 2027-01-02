@@ -526,8 +526,10 @@ pub enum Grounds {
         branch: String,
         /// The repository on GitHub the pull request is opened on; none when the person opens it there.
         repository: Option<String>,
-        /// The commit that is sent.
-        commit: String,
+        /// The job's commits go as one.
+        squashed: bool,
+        /// What was pushed there before is replaced.
+        replaces: bool,
     },
     /// The model that looked at it, with its reason in a few words.
     Model { why: String },

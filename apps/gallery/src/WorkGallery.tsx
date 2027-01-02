@@ -213,7 +213,16 @@ const REVIEW: Listed = {
 		summary: "Le visite ora si salvano con l'ora di Roma.",
 		parts: [{ title: "Orari", why: "Le 15 venivano salvate come 14.", files: ["src/prenota/disponibilita.ts"] }],
 	},
-	branch: { name: "vera/visite", into: "main", ahead: 2, commits: 2, commit: "4f2a9c1e", published: null },
+	branch: {
+		name: "vera/visite",
+		into: "main",
+		ahead: 2,
+		commits: 2,
+		commit: "4f2a9c1e",
+		squashed: false,
+		rewritten: null,
+		published: null,
+	},
 	in_place: false,
 };
 
@@ -274,6 +283,7 @@ function Changes({ asleep }: { asleep?: boolean }) {
 			publishing={false}
 			onPublish={() => {}}
 			onOpenLink={() => {}}
+			onCatchUp={() => {}}
 			onClose={() => {}}
 		/>
 	);

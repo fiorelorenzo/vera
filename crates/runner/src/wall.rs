@@ -458,8 +458,7 @@ impl Place {
                 more,
             });
         };
-        let (repository, base, at, copy) = git::sides(&self.conversation)
-            .ok_or_else(|| wrong("the copy of the repository is gone"))?;
+        let (repository, base, at, copy) = git::sides(&self.conversation).await?;
         let committed = git::listed(&repository, &base, &at).await?;
         let diff = self
             .said_inside(&[
@@ -470,6 +469,7 @@ impl Place {
                 "-z",
                 "--raw",
                 "--numstat",
+                "--ignore-submodules=none",
                 &at,
                 "--",
             ])

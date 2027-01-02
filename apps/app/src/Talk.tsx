@@ -690,6 +690,7 @@ export function Talk({
 							computer={state.now?.computer}
 							online={connection === "online"}
 							onOpenLink={openAddress}
+							asks={waitsFor !== undefined}
 							onClose={onReviewed}
 						/>
 					)}

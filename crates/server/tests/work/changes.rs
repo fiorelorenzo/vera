@@ -282,7 +282,8 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
             .iter()
             .any(|l| l.text.ends_with("Italia\""))
     );
-    assert_eq!(review.branch.unwrap().ahead, 2);
+    // The two commits change the same line: they go as one, which the list shows whole.
+    assert_eq!((seen.ahead, seen.squashed), (1, true));
 
     // Brought into the project: the person's branch holds the commits.
     desk.app
