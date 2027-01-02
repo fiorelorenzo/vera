@@ -4,12 +4,12 @@
    what moves on it is moved by the compositor, and the page wakes only for what a face does now and then. */
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, test } from "vitest";
-import { atWork, open, openTalk, type Seeded, serveApp, step, working } from "../test/harness";
+import { atWork, open, openTalk, serveApp, step, working } from "../test/harness";
 
 serveApp();
 
 /** A job at work, with a step of it running and another agent's request waiting. */
-const busy = (): Seeded => atWork([step("m2", "s1", "Controllo le prove", null)], working());
+const busy = () => atWork([step("m2", "s1", "Controllo le prove", null)], working());
 
 test("with a job at work the page is woken for the faces alone", async () => {
 	const page = await open({ state: busy() });
