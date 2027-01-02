@@ -261,6 +261,8 @@ impl Service {
         person: AccountId,
         account: SecretId,
         provider: &str,
+        // What the runner calls the provider.
+        name: &str,
         credential: &[u8],
         body: Bytes,
     ) -> anyhow::Result<Response> {
@@ -271,6 +273,7 @@ impl Service {
             .headers(headers)
             .header("x-vera-method", method)
             .header("x-vera-provider", provider)
+            .header("x-vera-name", name)
             .header("x-vera-credential-bytes", credential.len())
             .header(header::CONTENT_LENGTH, length)
             .body(Body::wrap_stream(stream::iter(parts)))

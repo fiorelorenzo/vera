@@ -11,7 +11,8 @@ mod conversations;
 mod fresh;
 mod invites;
 mod job_tokens;
-pub use job_tokens::Looked;
+pub use job_tokens::{Looked, Opens, Reach as ModelReach};
+mod model_choices;
 mod notes;
 mod openings;
 mod owner;
@@ -29,6 +30,7 @@ mod sign_ins;
 mod tokens;
 #[cfg(test)]
 mod vault_walls;
+mod waiting;
 #[cfg(test)]
 mod walls;
 mod way_back;

@@ -351,13 +351,13 @@ async fn with_real_models() {
             while running.len() < 4 {
                 let Some(case) = waiting.next() else { break };
                 let (judge, listing, token) = (judge.clone(), listing.clone(), token.clone());
-                let chosen = chosen.map(str::to_owned);
+                let chain: Vec<String> = chosen.into_iter().map(str::to_owned).collect();
                 running.spawn(async move {
                     let look = Look {
                         judge: &judge,
                         listing: &listing,
                         token: &token,
-                        chosen: chosen.as_deref(),
+                        chain: &chain,
                         fallback: None,
                         within: LOOK_WITHIN,
                     };

@@ -34,7 +34,7 @@ use vera_omp::{
     Answer, Approval, Decision, Event, Note, Notice, Returned, Running, Saved, Session, Setup,
     Unchecked, Written,
 };
-use vera_protocol::{AccountId, ConversationId, Permissions};
+use vera_protocol::{AccountId, ConversationId, Permissions, runner::Chains};
 
 /// How often the connections of a job are told between the ends of its turns.
 const TALLY: Duration = Duration::from_secs(30);
@@ -73,6 +73,10 @@ pub struct Job {
     pub models: Option<String>,
     /// As omp names it, `provider/model`.
     pub model: Option<String>,
+    /// The models of each kind of work, as the server chose them: omp's roles and reserves are written from them. Empty
+    /// for a computer set up with models of its own.
+    #[serde(default)]
+    pub chains: Chains,
     pub tools: Vec<String>,
     /// The addresses its commands may reach, besides the model service: `host`, `host:port` or `host:*`, where a host
     /// is a name, `*.name`, an address, or `localhost` for this computer. A name without a port means 80 and 443.
@@ -87,6 +91,33 @@ pub struct Job {
     pub shared: bool,
     /// Without a wall a job that would run commands unasked asks before each, see [`Engine::missing`].
     pub approval: Approval,
+}
+
+impl Job {
+    /// Whether the two differ only in which models do the work.
+    fn same_but_models(&self, other: &Self) -> bool {
+        let without = |job: &Self| Self {
+            models: None,
+            model: None,
+            chains: Chains::default(),
+            ..job.clone()
+        };
+        without(self) == without(other)
+    }
+}
+
+/// The models of each of omp's roles, first choice first.
+fn roles(chains: &Chains) -> Vec<(String, Vec<String>)> {
+    vera_domain::models::roles(
+        &chains.own,
+        &chains.complex,
+        &chains.simple,
+        &chains.reviewer,
+    )
+    .into_iter()
+    .filter(|(_, chain)| !chain.is_empty())
+    .map(|(role, chain)| (role.to_owned(), chain.to_vec()))
+    .collect()
 }
 
 /// Something that happened in a conversation.
@@ -1051,7 +1082,9 @@ impl Engine {
         // The words that waited in a process that was at work, when it has to be replaced.
         let mut cut = None;
         if let Some(open) = live {
-            if open.job == *job {
+            // Other models alone stop no work under way: what may pay is the server's to say at every request, and the
+            // process at rest takes the new ones.
+            if open.job == *job || open.job.same_but_models(job) && !free(&open.session).await {
                 return Ok((open.session.clone(), false));
             }
             conversation.current.store(0, Ordering::SeqCst);
@@ -1089,6 +1122,7 @@ impl Engine {
                 .unwrap_or_else(|| vera_omp::SETTINGS.to_owned()),
             models: place.models.clone(),
             model: job.model.clone(),
+            roles: roles(&job.chains),
             tools: job.tools.clone(),
             // Without a wall nothing but the question stands between a command or a write and the computer.
             approval: if place.walled {
@@ -1653,6 +1687,7 @@ mod tests {
             settings: None,
             models: None,
             model: None,
+            chains: Default::default(),
             tools: Vec::new(),
             reach: Vec::new(),
             branch: None,
@@ -1695,6 +1730,7 @@ mod tests {
             settings: None,
             models: None,
             model: None,
+            chains: Default::default(),
             tools: Vec::new(),
             reach: Vec::new(),
             branch: None,

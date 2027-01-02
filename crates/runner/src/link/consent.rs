@@ -161,7 +161,11 @@ fn readable_notice(notice: &mut Notice) {
         | Notice::NotDelivered { why, .. }
         | Notice::Failed { why }
         | Notice::Retrying { why } => tidy(why),
-        Notice::FellBack { to } => tidy(to),
+        Notice::FellBack { from, to, .. } => {
+            tidy(from);
+            tidy(to);
+        }
+        Notice::Back { to } => tidy(to),
         Notice::Said { text, .. } => tidy(text),
         Notice::ToolsMissing { tools } => tools.iter_mut().for_each(tidy),
         Notice::JobStopped { tool, wrote } => {

@@ -11,6 +11,7 @@ mod kit;
 #[path = "../../../database/tests/it/fresh.rs"]
 mod fresh;
 
+mod chains;
 mod look;
 mod omp;
 mod page;
@@ -24,6 +25,7 @@ use tokio::{
     net::{TcpListener, TcpStream},
     time,
 };
+use vera_database::{Opens, SecretId};
 use vera_protocol::{
     Character, Colour, ConversationId, Fault, Figure, Look, Notice, Reach, SpaceKind, What,
 };
@@ -1008,10 +1010,17 @@ async fn a_renewal_runs_to_its_end_when_whoever_asked_has_left() {
 async fn a_job_whose_account_cannot_answer_says_so_in_its_conversation() {
     let world = World::new().await;
     let sara = world.person("Sara").await;
-    // Two accounts of one provider.
+    // Two accounts of one provider, both in the chain of the job.
     let first = world.connect(&sara, "sara", "anthropic").await;
-    world.connect(&sara, "sara-work", "anthropic").await;
+    let second = world.connect(&sara, "sara-work", "anthropic").await;
     let model = world.model(&sara, &first, "haiku").await;
+    // As omp names the second, which asks by that name for it.
+    let also = model.replacen(
+        "anthropic",
+        &format!("anthropic~{}", &second.replace('-', "")[20..]),
+        1,
+    );
+    let accounts = [&first, &second].map(|id| SecretId(id.parse().unwrap()));
 
     let db = &world.t.db;
     let look = Look {
@@ -1046,7 +1055,10 @@ async fn a_job_whose_account_cannot_answer_says_so_in_its_conversation() {
             computer,
             conversation,
             1,
-            &["anthropic".into()],
+            &Opens {
+                accounts: accounts.to_vec(),
+                own: accounts.to_vec(),
+            },
             Duration::from_secs(600),
         )
         .await
@@ -1063,25 +1075,27 @@ async fn a_job_whose_account_cannot_answer_says_so_in_its_conversation() {
             })
             .collect::<Vec<_>>()
     };
-    let limited = |notice: &Notice| match notice {
-        Notice::Account {
-            provider,
-            fault: Fault::Limited { back_at: Some(_) },
-            other,
-        } => (provider == "anthropic").then_some(*other),
-        _ => None,
+    let limited = |notice: &Notice| {
+        matches!(
+            notice,
+            Notice::Account {
+                provider,
+                fault: Fault::Limited { back_at: Some(_) },
+                ..
+            } if provider == "anthropic"
+        )
     };
 
-    // The first reaches its limit: the other one of hers goes on.
+    // The first reaches its limit: the other one of hers takes over, and who moves to it says so.
     world.set(json!({ "limited": true })).await;
     assert_eq!(world.answered(token, &model).await.0, 429);
-    assert_eq!(limited(&notices().await[0]), Some(true));
-    // And then that one too.
-    assert_eq!(world.answered(token, &model).await.0, 429);
-    assert_eq!(limited(&notices().await[1]), Some(false));
+    assert_eq!(notices().await, []);
+    // And then that one too: nobody is left.
+    assert_eq!(world.answered(token, &also).await.0, 429);
+    assert!(limited(&notices().await[0]), "{:?}", notices().await);
     // Refused again before either is back: said already.
-    assert_eq!(world.answered(token, &model).await.0, 429);
-    assert_eq!(notices().await.len(), 2, "{:?}", notices().await);
+    assert_eq!(world.answered(token, &also).await.0, 429);
+    assert_eq!(notices().await.len(), 1, "{:?}", notices().await);
 
     // Removed in the middle of an answer.
     world.set(json!({ "limited": false, "slowMs": 8000 })).await;
@@ -1095,15 +1109,9 @@ async fn a_job_whose_account_cannot_answer_says_so_in_its_conversation() {
     let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
     assert_eq!(status, 204);
     cut(answer, removed, Duration::from_millis(1500)).await;
-    let end = Instant::now() + Duration::from_secs(10);
-    let gone = Notice::Account {
-        provider: "anthropic".into(),
-        fault: Fault::Removed,
-        other: true,
-    };
-    while !notices().await.contains(&gone) {
-        assert!(Instant::now() < end, "{:?}", notices().await);
-        time::sleep(Duration::from_millis(100)).await;
-    }
+    // The second is free to take over, and the removed one answers nobody.
+    time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(notices().await.len(), 1, "{:?}", notices().await);
+    assert_eq!(world.answered(token, &model).await.0, 200);
     world.end().await;
 }

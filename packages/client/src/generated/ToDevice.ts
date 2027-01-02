@@ -9,6 +9,7 @@ import type { Event } from "./Event";
 import type { MessageId } from "./MessageId";
 import type { Now } from "./Now";
 import type { Piece } from "./Piece";
+import type { ProgramDevice } from "./ProgramDevice";
 import type { Refusal } from "./Refusal";
 import type { Space } from "./Space";
 import type { Summary } from "./Summary";
@@ -24,4 +25,8 @@ more: boolean, } | { "is": "changed", conversation: Summary, } | { "is": "gone",
 /**
  * The text so far of an answer that is being written, with the last events only.
  */
-draft: Piece | null, more: boolean, } | { "is": "piece", conversation: ConversationId, piece: Piece, } | { "is": "started", conversation: ConversationId, } | { "is": "taken", conversation: ConversationId, message: MessageId, n: number, } | { "is": "refused", asked: Asked, why: Refusal, } | { "is": "done", conversation: ConversationId, action: ActionId, } | { "is": "detail", conversation: ConversationId, step: string, input: string | null, output: string | null, } | { "is": "now", conversation: ConversationId, now: Now, } | { "is": "team", agents: Array<Agent>, computers: Array<Computer>, } | { "is": "unknown" };
+draft: Piece | null, more: boolean, } | { "is": "piece", conversation: ConversationId, piece: Piece, } | { "is": "started", conversation: ConversationId, } | { "is": "taken", conversation: ConversationId, message: MessageId, n: number, } | { "is": "refused", asked: Asked, why: Refusal, } | { "is": "done", conversation: ConversationId, action: ActionId, } | { "is": "detail", conversation: ConversationId, step: string, input: string | null, output: string | null, } | { "is": "now", conversation: ConversationId, now: Now, } | { "is": "team", agents: Array<Agent>, computers: Array<Computer>, 
+/**
+ * The programs that are signed in as the person.
+ */
+programs: Array<ProgramDevice>, } | { "is": "unknown" };

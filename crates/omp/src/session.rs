@@ -30,6 +30,7 @@ use std::{
 };
 use tokio::{process::Command, sync::mpsc, time::timeout};
 use uuid::Uuid;
+use vera_protocol::Fault;
 
 /// Our side of every session, written into the home of the product and loaded by omp.
 const EXTENSION: &str = include_str!("extension.ts");
@@ -56,6 +57,34 @@ pub const SETTINGS: &str = r#"{
   "telemetry": { "otlpExportEnabled": false },
   "update": { "auto": false }
 }"#;
+
+/// A model as omp names it, without how much it thinks: `provider/model:medium` is `provider/model`. A `:` of the
+/// model's own name stays.
+fn bare(mut selector: String) -> String {
+    const LEVELS: &[&str] = &[
+        "off", "minimal", "low", "medium", "high", "xhigh", "max", "auto", "inherit",
+    ];
+    if let Some((model, level)) = selector.rsplit_once(':')
+        && LEVELS.contains(&level)
+    {
+        selector.truncate(model.len());
+    }
+    selector
+}
+
+/// Why omp left a model, as far as the status in its error says: the server knows more of the account.
+fn heard(why: &str) -> Fault {
+    let status = why
+        .split(|c: char| !c.is_ascii_digit())
+        .find(|n| n.len() == 3);
+    match status {
+        Some("401") => Fault::Ended,
+        Some("403") => Fault::Off,
+        Some("404") => Fault::Gone,
+        Some("429") => Fault::Limited { back_at: None },
+        _ => Fault::Unreachable,
+    }
+}
 
 /// What a session relies on, over whatever the settings of the run say: the rule of the data reads the paths of an edit
 /// right in one of omp's ways of editing only, a tool outside the list would escape the check
@@ -111,6 +140,24 @@ fn needed(setup: &Setup) -> Result<String, Error> {
     let mut needed: Value = serde_json::from_str(NEEDED)
         .map_err(|e| Error::Protocol(format!("the settings a run needs: {e}")))?;
     needed["disabledProviders"] = off.into();
+    if !setup.roles.is_empty() {
+        let (mut firsts, mut reserves) = (Map::new(), Map::new());
+        for (role, chain) in &setup.roles {
+            let Some((first, then)) = chain.split_first() else {
+                continue;
+            };
+            firsts.insert(role.clone(), first.as_str().into());
+            // None is said too: omp is to pass to no model the person did not put there.
+            reserves.insert(role.clone(), then.into());
+        }
+        needed["modelRoles"] = firsts.into();
+        // A limit passes to the next model at once, not after the same one was tried again and again.
+        needed["retry"] = json!({
+            "fallbackChains": reserves,
+            "modelFallback": true,
+            "rateLimitWalksChain": true,
+        });
+    }
     Ok(needed.to_string())
 }
 
@@ -179,6 +226,8 @@ pub struct Setup {
     ///
     /// As omp names it, `provider/model`. The one of the settings when absent.
     pub model: Option<String>,
+    /// The models of each of omp's roles, first choice first, over what the settings say: none keeps omp's own.
+    pub roles: Vec<(String, Vec<String>)>,
     /// The tools of the job: exactly these, or the session does not start.
     pub tools: Vec<String>,
     pub approval: Approval,
@@ -864,7 +913,13 @@ impl Listener {
                 self.notice(Notice::Said { error, text }).await;
             }
             RpcAgentEvent::RetryFallbackApplied(fallback) => {
-                self.notice(Notice::FellBack { to: fallback.to }).await;
+                let notice = Notice::FellBack {
+                    why: fallback.reason.as_deref().map(heard),
+                    from: bare(fallback.from),
+                    to: bare(fallback.to),
+                    paid: false,
+                };
+                self.notice(notice).await;
             }
             _ => {}
         }
@@ -922,6 +977,14 @@ impl Listener {
                 let why = error.to_string();
                 self.notice(Notice::Failed { why }).await;
             }
+        }
+        // The answer names the provider that served it. Which of the job's models that was, one of two accounts of a
+        // provider included, only the session knows.
+        if turn.model.is_some()
+            && let Ok(state) = self.rpc.call(GetStateCommand {}).await
+            && let Some(model) = state.model
+        {
+            turn.model = Some(format!("{}/{}", model.provider, model.id));
         }
         if let Some((provider, _)) = turn.model.as_deref().and_then(|m| m.split_once('/')) {
             let command = GetLogoutAccountsCommand {

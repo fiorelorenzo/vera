@@ -495,7 +495,11 @@ impl Reading {
 
     async fn take(&mut self, value: Value, size: usize) -> Result<(), String> {
         let kind = value["type"].as_str().unwrap_or_default().to_owned();
-        // Read here: the generated type holds the delay as a whole number, and omp can say it with a fraction.
+        // Read here: the generated type holds the delay as a whole number, and omp can say it with a fraction. A try
+        // with no wait is another model or account taking over, which is said on its own.
+        if kind == "auto_retry_start" && value["delayMs"].as_f64() == Some(0.0) {
+            return Ok(());
+        }
         let said = if kind == "auto_retry_start" {
             Said::Retry(
                 value["errorMessage"]

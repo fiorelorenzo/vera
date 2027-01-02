@@ -65,6 +65,12 @@ fn private(options: &mut OpenOptions) -> &mut OpenOptions {
     options
 }
 
+/// The data of an install of Vera on this Mac, where its installer keeps it.
+pub fn install() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    cfg!(target_os = "macos").then(|| home.join("Library/Application Support/Vera"))
+}
+
 impl Home {
     pub fn open() -> Result<Self, Stop> {
         let named = std::env::var_os("VERA_LINE_HOME").map(PathBuf::from);

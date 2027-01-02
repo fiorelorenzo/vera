@@ -1092,6 +1092,7 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
         settings: None,
         models,
         model: record.model.clone(),
+        chains: Default::default(),
         tools: TOOLS.split(',').map(str::to_owned).collect(),
         reach: vec![vera_runner::INTERNET.to_owned()],
         branch: None,

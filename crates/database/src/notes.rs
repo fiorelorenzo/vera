@@ -52,18 +52,20 @@ pub enum Note {
     Membership { account: AccountId },
     /// It was closed.
     Session { session: SessionId },
+    /// A program of this person was let in, or is no longer.
+    Program { account: AccountId },
     /// The mode of a conversation the computer has changed.
     Mode {
         computer: ComputerId,
         conversation: ConversationId,
     },
+    /// Which models do each kind of work changed for this person.
+    Models { account: AccountId },
     /// The folder chosen for a conversation the computer has changed.
     Folder {
         computer: ComputerId,
         conversation: ConversationId,
     },
-    /// The model this person wants to decide in auto changed.
-    Judge { account: AccountId },
     /// A person asked something of the computer that has the conversation. A nil id: none has it.
     Command {
         computer: ComputerId,
@@ -124,6 +126,9 @@ impl Note {
             "membership" => Self::Membership {
                 account: AccountId(id()?),
             },
+            "program" => Self::Program {
+                account: AccountId(id()?),
+            },
             "session" => Self::Session {
                 session: SessionId(id()?),
             },
@@ -135,7 +140,7 @@ impl Note {
                 computer: ComputerId(id()?),
                 conversation: ConversationId(id()?),
             },
-            "judge" => Self::Judge {
+            "models" => Self::Models {
                 account: AccountId(id()?),
             },
             "command" => Self::Command {

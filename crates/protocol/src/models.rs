@@ -2,6 +2,7 @@
 //! The account service says most of it, the server passes it on, and nothing here is a secret.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -235,4 +236,139 @@ pub enum SignInTyped {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountLabel {
     pub label: Option<String>,
+}
+
+/// The most places one chain takes: the first choice and three reserves, as the page has room for.
+pub const LONGEST_CHAIN: usize = 4;
+
+/// What a model is asked to do. Each has a chain of models: the first choice, and what follows when it cannot answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ModelKind {
+    /// The answers in a chat with an agent.
+    Chat,
+    /// The work of a job, and of the helpers it starts.
+    Complex,
+    /// Titles, summaries and the other small things omp asks by itself.
+    Simple,
+    /// The second model that reads every turn, when the reviewer is on.
+    Reviewer,
+    /// The small model that looks at a call before it runs, in auto.
+    Check,
+}
+
+impl ModelKind {
+    /// In the order the page shows them.
+    pub const ALL: [Self; 5] = [
+        Self::Chat,
+        Self::Complex,
+        Self::Simple,
+        Self::Reviewer,
+        Self::Check,
+    ];
+}
+
+/// How the models of a person's accounts are chosen for each kind of work, by a rule and not by their names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ModelProfile {
+    Fast,
+    #[default]
+    Balanced,
+    Best,
+}
+
+/// One place in a chain: a model of one account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModelPick {
+    pub account: Uuid,
+    /// As omp names it, without its provider.
+    pub model: String,
+}
+
+/// What a person chose, for themselves or for one of their agents: a profile, and the chains of the kinds of work
+/// they changed by hand. The other kinds follow the profile.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModelChoice {
+    pub profile: ModelProfile,
+    #[serde(default)]
+    pub chains: BTreeMap<ModelKind, Vec<ModelPick>>,
+}
+
+/// Whether a place in a chain can answer now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ModelState {
+    Ready,
+    /// The plan's limit is reached for a while.
+    Limited,
+    /// The sign-in has ended.
+    Expired,
+    /// Switched off by the administrator.
+    Off,
+    /// The account no longer has this model.
+    Gone,
+    /// The account was disconnected.
+    Removed,
+}
+
+/// A model of one of the person's accounts, as a chain shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModelShown {
+    pub pick: ModelPick,
+    /// Empty when the account is gone.
+    pub provider: String,
+    /// The model's own name, or its id when the account does not say which models it has.
+    pub name: String,
+    /// The account's name, when another account of its provider is connected too.
+    pub account: Option<String>,
+    pub state: ModelState,
+    /// When a limited plan starts again, in milliseconds since 1970.
+    #[ts(type = "number | null")]
+    pub back_at: Option<i64>,
+    /// Paid by use, and not by a plan.
+    pub by_use: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModelRow {
+    pub kind: ModelKind,
+    /// First choice first. Empty when no account has a model for it.
+    pub chain: Vec<ModelShown>,
+}
+
+/// The choice of the models as the page shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModelChoices {
+    pub choice: ModelChoice,
+    /// The agent asked for has a choice of its own, and not the one of the person.
+    pub own: bool,
+    pub rows: Vec<ModelRow>,
+    /// Every model a chain can take, of every account.
+    pub offered: Vec<ModelShown>,
+    /// An account did not say which models it has: what is shown may lack some.
+    pub unlisted: bool,
+    /// Whether the person's chains go on with what is paid by use when their plans cannot: nothing when they have not
+    /// both a plan and an account paid by use, and there is nothing to say.
+    pub paid_goes_on: Option<bool>,
+}
+
+/// The person's yes to what is paid by use for one job that waits: with `always`, for every job from now on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoOnPaid {
+    pub always: bool,
+}
+
+/// The person's yes or no to [`ModelChoices::paid_goes_on`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaidGoesOn {
+    pub on: bool,
 }

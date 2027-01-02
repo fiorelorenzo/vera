@@ -20,7 +20,7 @@ use uuid::Uuid;
 use vera_protocol::{
     APP_SCHEME, Account, AccountId, AgentId, Approve, Approved, ComputerId, DeviceKind,
     DeviceSession, Exchange, JoinAsking, JoinCode, Look, Made, NewAgent, NewLook, NewSession, Page,
-    PermissionSettings, Permissions, Unshare,
+    Permissions, Unshare,
 };
 #[cfg(unix)]
 use vera_protocol::{EnterAsOwner, Owner as Person};
@@ -421,6 +421,7 @@ impl Gate {
         let body = EnterAsOwner {
             name: name.map(Into::into),
             device: self.settings.name.clone(),
+            kind: self.settings.kind,
             language: language.into(),
         };
         let given: NewSession = Api::owner(socket)?
@@ -447,18 +448,6 @@ impl Gate {
     /// also their yes to this computer working for them.
     pub(crate) fn own_machine(&self) -> bool {
         self.settings.owner.is_some()
-    }
-
-    /// The address of a sign-in whose answer the page brings to `back`, for a program on the server's own machine.
-    /// Nothing when the page does not take it, as that of a server not started for development.
-    pub async fn sign_in_back(&self, address: &str, back: &str) -> Result<Option<String>, Failure> {
-        let mut url = Url::parse(address).map_err(|_| Failure::Failed)?;
-        url.query_pairs_mut()
-            .append_pair("back", back)
-            .append_pair("name", &self.settings.name);
-        let server = url.origin().ascii_serialization();
-        let page = Api::new(&server)?.page(&url).await?;
-        Ok(page.contains("data-back=").then(|| url.into()))
     }
 
     /// Gives up the sign-in that was asked for: its link, if it still comes, opens nothing.
@@ -801,8 +790,8 @@ impl Gate {
         Ok(devices)
     }
 
-    /// What new conversations take, and the models that can decide in auto.
-    pub async fn permissions(&self) -> Result<PermissionSettings, Failure> {
+    /// What new conversations take.
+    pub async fn permissions(&self) -> Result<Permissions, Failure> {
         self.ask(Method::GET, "/api/permissions", None::<&()>).await
     }
 

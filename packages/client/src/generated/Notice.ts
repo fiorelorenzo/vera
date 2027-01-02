@@ -8,4 +8,20 @@ import type { Unchecked } from "./Unchecked";
  * What the agent or its computer has to say, as a kind that each app words in the person's language. The `why` of one
  * is the error as the program gave it.
  */
-export type Notice = { "notice": "gave_up", tries: number, } | { "notice": "not_resumed", why: string, } | { "notice": "not_delivered", tries: number, why: string, } | { "notice": "failed", why: string, } | { "notice": "skipped" } | { "notice": "retrying", why: string, } | { "notice": "fell_back", to: string, } | { "notice": "said", error: boolean, text: string, } | { "notice": "too_large" } | { "notice": "connected", to: Array<Traffic>, } | { "notice": "too_many_places", to: string, } | { "notice": "more_runs_later", more: number, } | { "notice": "too_many_asks", to: string, again: boolean, } | { "notice": "committed", branch: string, commit: string, } | { "notice": "unchecked", places: Array<Unchecked>, } | { "notice": "not_shared", folder: string, } | { "notice": "tools_missing", tools: Array<string>, } | { "notice": "job_stopped", tool: string, wrote: string, } | { "notice": "no_account" } | { "notice": "ask_plan", space: SpaceId, } | { "notice": "account", provider: string, fault: Fault, other: boolean, } | { "notice": "disk_full" } | { "notice": "unknown" };
+export type Notice = { "notice": "gave_up", tries: number, } | { "notice": "not_resumed", why: string, } | { "notice": "not_delivered", tries: number, why: string, } | { "notice": "failed", why: string, } | { "notice": "skipped" } | { "notice": "retrying", why: string, } | { "notice": "fell_back", from: string, to: string, why: Fault | null, paid: boolean, } | { "notice": "back", to: string, } | { "notice": "said", error: boolean, text: string, } | { "notice": "too_large" } | { "notice": "connected", to: Array<Traffic>, } | { "notice": "too_many_places", to: string, } | { "notice": "more_runs_later", more: number, } | { "notice": "too_many_asks", to: string, again: boolean, } | { "notice": "committed", branch: string, commit: string, } | { "notice": "unchecked", places: Array<Unchecked>, } | { "notice": "not_shared", folder: string, } | { "notice": "tools_missing", tools: Array<string>, } | { "notice": "job_stopped", tool: string, wrote: string, } | { "notice": "no_account" } | { "notice": "ask_plan", space: SpaceId, } | { "notice": "account", provider: string, fault: Fault, 
+/**
+ * An account of theirs paid by use could go on, and does not because they have not said it may.
+ */
+paid_off: boolean, 
+/**
+ * The provider as people call it.
+ */
+name: string, 
+/**
+ * Which account, when they have more than one of the provider.
+ */
+account: string | null, 
+/**
+ * The account is paid by use, and not by a plan.
+ */
+by_use: boolean, } | { "notice": "still_limited", tries: number, } | { "notice": "paid_now", to: string, } | { "notice": "disk_full" } | { "notice": "unknown" };

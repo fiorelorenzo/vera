@@ -98,11 +98,57 @@ export const USAGE = {
 
 export const TEAM = { id: "s2", kind: "team", name: "Studio Nord", role: "member" };
 
+const model = (account: string, provider: string, id: string, name: string, more: object = {}) => ({
+	pick: { account, model: id },
+	provider,
+	name,
+	account: null,
+	state: "ready",
+	back_at: null,
+	by_use: false,
+	...more,
+});
+const studio = { account: "Studio Nord" };
+const paused = { state: "limited", back_at: NOW + 7_200_000, by_use: true };
+
+/** What the accounts above have, as the server would show each model. */
+export const OFFERED = [
+	model("a1", "anthropic", "claude-opus-5-6", "Claude Opus 5.6", { account: "luca@example.com" }),
+	model("a1", "anthropic", "claude-sonnet-5-6", "Claude Sonnet 5.6", { account: "luca@example.com" }),
+	model("a1", "anthropic", "claude-haiku-5-5", "Claude Haiku 5.5", { account: "luca@example.com" }),
+	model("a2", "anthropic", "claude-opus-5-6", "Claude Opus 5.6", studio),
+	model("a2", "anthropic", "claude-sonnet-5-6", "Claude Sonnet 5.6", studio),
+	model("a4", "deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro", paused),
+	model("a4", "deepseek", "deepseek-v4-flash", "DeepSeek V4 Flash", paused),
+	model("a6", "github-copilot", "gpt-6.2-sol", "GPT-6.2 Sol"),
+];
+
+const pick = (account: string, id: string) => ({ account, model: id });
+const each = (chat: object[], complex: object[], simple: object[]) => ({
+	chat,
+	complex,
+	simple,
+	reviewer: complex.toReversed(),
+	check: simple,
+});
+const haiku = [pick("a1", "claude-haiku-5-5"), pick("a4", "deepseek-v4-flash")];
+const sonnet = [pick("a1", "claude-sonnet-5-6"), pick("a2", "claude-sonnet-5-6"), pick("a6", "gpt-6.2-sol")];
+const opus = [pick("a1", "claude-opus-5-6"), pick("a2", "claude-opus-5-6"), pick("a6", "gpt-6.2-sol")];
+
+/** What each profile takes of them. */
+export const PROFILES = {
+	fast: each(sonnet, sonnet, haiku),
+	balanced: each(sonnet, opus, haiku),
+	best: each(opus, opus, sonnet),
+};
+
 export const models = (more: object = {}) =>
 	world({
 		spaces: [{ id: "s1", kind: "personal", name: "Luca", role: "owner" }, TEAM],
 		providers: PROVIDERS,
 		accounts: ACCOUNTS,
+		offered: OFFERED,
+		profiles: PROFILES,
 		usage: USAGE,
 		...more,
 	});
