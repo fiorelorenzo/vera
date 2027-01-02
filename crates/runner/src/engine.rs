@@ -3,6 +3,11 @@
 //! opens or closes a process of a conversation holds its one lock, so there are never two.
 
 mod gate;
+/// The scripted model of the tests of the whole engine.
+#[cfg(test)]
+#[path = "../tests/omp/model.rs"]
+#[allow(clippy::unwrap_used, dead_code)]
+mod model;
 
 use crate::{
     files::Attached,
@@ -24,7 +29,7 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 use tokio::{
     sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard, mpsc},
@@ -198,30 +203,11 @@ struct Conversation {
     current: AtomicU64,
     /// What is decided of the calls of the agent.
     gates: Mutex<gate::Gates>,
-    /// What omp had saved when it was last read, and how the files stood then: reading the whole of a long
+    /// What omp had saved when it was last read, and how its file stood then: reading the whole of a long
     /// conversation again is not done twice for the same.
-    read: Mutex<Option<(Stamp, Arc<Saved>)>>,
+    read: Mutex<Option<(Option<vera_omp::Stamp>, Arc<Saved>)>>,
     /// Since when the turn of the process that is there has been over: omp may write what it took in a little later.
     over: Mutex<Option<Instant>>,
-}
-
-/// How the files of a saved conversation stand: how many, their bytes and the last change.
-type Stamp = (usize, u64, Option<SystemTime>);
-
-fn stamp(folder: &Path) -> io::Result<Stamp> {
-    let entries = match std::fs::read_dir(folder) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((0, 0, None)),
-        Err(error) => return Err(error),
-    };
-    let mut stamp = (0, 0, None);
-    for entry in entries {
-        let about = entry?.metadata()?;
-        stamp.0 += 1;
-        stamp.1 += about.len();
-        stamp.2 = stamp.2.max(about.modified().ok());
-    }
-    Ok(stamp)
 }
 
 impl Conversation {
@@ -243,7 +229,7 @@ impl Conversation {
     fn saved(&self) -> io::Result<Arc<Saved>> {
         let folder = self.folder.join("session");
         // Taken before the reading: what is added meanwhile is read the next time.
-        let stamp = stamp(&folder)?;
+        let stamp = vera_omp::stamp(&folder)?;
         if let Some((read, saved)) = &*locked(&self.read)
             && *read == stamp
         {
@@ -286,8 +272,8 @@ struct Said<'a> {
     files: &'a [Attached],
     id: Option<Uuid>,
     how: Delivery,
-    /// Something of the runner's own that the agent reads before them, in the same turn.
-    told: Option<&'a str>,
+    /// Something of the runner's own that the agent reads before them, in the same turn, and its own id.
+    told: Option<(Uuid, &'a str)>,
 }
 
 impl<'a> Said<'a> {
@@ -492,14 +478,14 @@ impl Engine {
 
     /// The same, for words that came with files: `written` is what the person wrote of `text`, and the files were
     /// staged with [`Engine::stage`]. `told` is something of the runner's own that the agent reads before them, in the
-    /// same turn.
+    /// same turn: its id counts as taken with theirs, and it stays with them however often they have to be said.
     pub(crate) async fn deliver_with(
         &self,
         person: AccountId,
         conversation: ConversationId,
         job: &Job,
         id: Uuid,
-        (text, written, files, told): (&str, &str, &[Attached], Option<&str>),
+        (text, written, files, told): (&str, &str, &[Attached], Option<(Uuid, &str)>),
         queued: bool,
     ) -> Result<(), Error> {
         let how = if queued {
@@ -599,6 +585,9 @@ impl Engine {
         self.record(&conversation, |j| {
             j.job = job.clone();
             j.said(text, written, &saved, words, files);
+            if let Some((id, told)) = told {
+                j.told(id, told);
+            }
         })?;
         let sent = match self.open(&conversation, &mut live, job).await {
             Ok((session, _)) => {
@@ -607,7 +596,7 @@ impl Engine {
                     .map(|live| (live.place.root.clone(), live.place.folder.clone()));
                 match at.map(|(root, folder)| self.lay(&conversation, &root, &folder, files)) {
                     Some(Ok(pictures)) => session
-                        .words_after(told, text, &pictures, how)
+                        .words_after(told.map(|(_, told)| told), text, &pictures, how)
                         .await
                         .map_err(Error::from),
                     Some(Err(error)) => Err(error),
@@ -634,7 +623,9 @@ impl Engine {
                         Some(words) => j.forget_id(words),
                         None => j.forget(text),
                     }
-                    j.given.retain(|given| Some(*given) != words);
+                    let told = told.map(|(id, _)| id);
+                    j.given
+                        .retain(|given| Some(*given) != words && Some(*given) != told);
                 })?;
                 Err(error)
             }
@@ -1765,7 +1756,9 @@ impl Engine {
             } else {
                 Delivery::Queue
             };
-            session.words(&words.text, &pictures, how).await?;
+            session
+                .words_after(words.told.as_deref(), &words.text, &pictures, how)
+                .await?;
         }
         Ok(())
     }
@@ -1914,6 +1907,14 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &conversation.saved().unwrap()));
         std::fs::write(&file, said("uno") + &said("due")).unwrap();
         assert_eq!(conversation.saved().unwrap().words, ["uno", "due"]);
+        // The first save of a conversation: written whole under another name and renamed, as omp does. Read
+        // between the two, there is nothing yet, and the rename changes neither the bytes nor the time.
+        std::fs::remove_file(&file).unwrap();
+        let writing = folder.join("session").join(".2.jsonl.0a1b.tmp");
+        std::fs::write(&writing, said("tre")).unwrap();
+        assert!(conversation.saved().unwrap().words.is_empty());
+        std::fs::rename(writing, folder.join("session").join("2.jsonl")).unwrap();
+        assert_eq!(conversation.saved().unwrap().words, ["tre"]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
@@ -1988,6 +1989,76 @@ mod tests {
         assert!(engine.is_unfinished(person, id).unwrap());
         engine.shutdown().await;
         std::fs::remove_dir_all(data).unwrap();
+    }
+
+    async fn settled(heard: &mut mpsc::Receiver<Happened>) {
+        while !matches!(heard.recv().await.unwrap().event, Event::Settled(_)) {}
+    }
+
+    /// A job goes on with "go on" told beside the words that waited. Its process is found dead as they are given, and
+    /// they are said again: with what was told, which is then not to be said by itself.
+    #[tokio::test]
+    async fn what_is_told_with_words_goes_with_them_when_they_are_said_again() {
+        let Some(omp) = std::env::var_os("VERA_OMP") else {
+            return;
+        };
+        let model = model::Model::start().await;
+        let temporary = std::env::temp_dir().canonicalize().unwrap();
+        let data = temporary.join(format!("vera-told-{}", Uuid::new_v4()));
+        let folder = data.with_extension("job");
+        std::fs::create_dir_all(&folder).unwrap();
+        let job = Job {
+            folder: folder.clone(),
+            settings: None,
+            models: Some(model.listing()),
+            model: Some("scripted/scripted".into()),
+            chains: Default::default(),
+            tools: Vec::new(),
+            reach: Vec::new(),
+            branch: None,
+            in_place: false,
+            project: None,
+            shared: false,
+            approval: Approval::Always,
+        };
+        let config = Config {
+            omp: omp.into(),
+            data: data.clone(),
+            idle: Duration::from_secs(60),
+            walls: crate::Walls::Off,
+        };
+        let (engine, mut heard) = Engine::start(config).await.unwrap();
+        let (person, id) = (AccountId::new(), ConversationId::new());
+        engine.say(person, id, &job, "@@say uno").await.unwrap();
+        settled(&mut heard).await;
+        let [(.., pid)] = engine.processes().await[..] else {
+            panic!("one conversation, one process");
+        };
+        // Nothing is awaited between its end and the words: nobody has seen it yet when they are given.
+        let killed = std::process::Command::new("kill")
+            .args(["-9", &pid.to_string()])
+            .status()
+            .unwrap();
+        assert!(killed.success());
+        let (words, go_on) = (Uuid::new_v4(), Uuid::new_v4());
+        let said = (
+            "@@say due",
+            "@@say due",
+            &[][..],
+            Some((go_on, "Go on with the work.")),
+        );
+        engine
+            .deliver_with(person, id, &job, words, said, false)
+            .await
+            .unwrap();
+        settled(&mut heard).await;
+        let asked = model.asked().pop().unwrap()["messages"].to_string();
+        assert!(asked.contains("Go on with the work."), "{asked}");
+        // Asked for by itself, as after a runner that died before it wrote down what it did: it is taken already.
+        assert!(engine.has_taken(person, id, go_on).unwrap());
+        engine.shutdown().await;
+        std::fs::remove_dir_all(data).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// A computer that leaves keeps nothing of ours: what an engine makes in its data folder is on the list of what is

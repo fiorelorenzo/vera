@@ -85,6 +85,9 @@ pub(crate) struct Words {
     /// What came with them.
     #[serde(default)]
     pub files: Vec<Attached>,
+    /// Something of the runner's own that the agent reads before them: said again, they take it again.
+    #[serde(default)]
+    pub told: Option<String>,
 }
 
 impl Journal {
@@ -201,13 +204,27 @@ impl Journal {
             heard: false,
             id,
             files: files.to_vec(),
+            told: None,
         });
         if let Some(id) = id {
-            if self.given.len() == REMEMBERED {
-                self.given.pop_front();
-            }
-            self.given.push_back(id);
+            self.give(id);
         }
+    }
+
+    /// The words just written down go with `told`. It is known by its own id from now on, so that it is not said by
+    /// itself as well.
+    pub(crate) fn told(&mut self, id: Uuid, told: &str) {
+        if let Some(words) = self.pending.last_mut() {
+            words.told = Some(told.to_owned());
+        }
+        self.give(id);
+    }
+
+    fn give(&mut self, id: Uuid) {
+        if self.given.len() == REMEMBERED {
+            self.given.pop_front();
+        }
+        self.given.push_back(id);
     }
 
     /// The words of this id that the agent has not read.

@@ -881,7 +881,7 @@ impl Conversation {
         for tries in 1..=DELIVERIES {
             let delivered = match self.fetch(&job, &files).await {
                 Ok(()) => {
-                    let told = going_on.map(|_| GO_ON);
+                    let told = going_on.map(|resume| (resume.0, GO_ON));
                     let words = (text.as_str(), written.as_str(), files.as_slice(), told);
                     self.engine
                         .deliver_with(self.person, self.id, &job, message.0, words, queued)
