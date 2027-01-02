@@ -25,7 +25,7 @@ People who want agents to do real work on their own machines and accounts, witho
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/today-dark.png">
-  <img alt="Today in Vera: one request waits for an answer, with the command the agent wants to run and the computer it would run on." src="docs/images/today-light.png">
+  <img alt="Today in Vera: an agent asks when to publish the catalogue, with two answers and the advised one already chosen." src="docs/images/today-light.png">
 </picture>
 
 ## What is coming

@@ -8,6 +8,7 @@ import { test } from "vitest";
 import {
 	ADA,
 	beside,
+	did,
 	ELIA,
 	frames,
 	mine,
@@ -41,6 +42,28 @@ const PUBLISH = permission("m2", "r1", {
 	why: { by: "leaves", kind: "publication" },
 });
 
+const QUESTION = did("m2", {
+	did: "request",
+	request: "r2",
+	ask: {
+		kind: "question",
+		questions: [
+			{
+				id: "q1",
+				text: "When do we publish the catalogue?",
+				header: null,
+				options: [
+					{ label: "2 March", description: "A Monday, and Sara Riva expects it" },
+					{ label: "19 March", description: "After the two photos have arrived" },
+				],
+				multi: false,
+				recommended: 0,
+			},
+		],
+	},
+	closed: null,
+});
+
 const team = { agents: [ELIA, ADA], computers: [LAPTOP] };
 /* A connected plan, so that no card asks for one. */
 const accounts = [{ id: "m1", provider: "anthropic" }];
@@ -64,7 +87,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page): Promise<void> }> 
 				accounts,
 				conversations: conversations("asks"),
 				messages: asked,
-				work: { c1: [PUBLISH] },
+				work: { c1: [QUESTION] },
 				standing: { c1: beside({ now: onLaptop }) },
 			},
 		},
