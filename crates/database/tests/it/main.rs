@@ -6,6 +6,7 @@ mod accounts;
 mod chat;
 mod conversations;
 mod entry;
+mod files;
 mod fresh;
 mod people;
 mod vault;

@@ -3,6 +3,8 @@
 //! runs the `vera-runner` built beside `vera-server`: `cargo test --workspace` builds both.
 
 use crate::world::{Person, World};
+use base64::{Engine, prelude::BASE64_STANDARD};
+use serde_json::Value;
 use sqlx::ConnectOptions;
 use std::{
     io::{BufRead, BufReader},
@@ -11,9 +13,10 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::time;
+use vera_database::FilePart;
 use vera_protocol::{
-    Character, Colour, ConversationId, Ending, Fault, Figure, Look, MessageId, ModelChoice,
-    ModelKind, ModelPick, ModelProfile, Notice, Reach, SpaceKind, What,
+    AgentId, Character, Colour, ConversationId, Ending, Fault, Figure, FileId, Look, MessageId,
+    ModelChoice, ModelKind, ModelPick, ModelProfile, Notice, Reach, SpaceKind, What,
 };
 
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -793,5 +796,257 @@ async fn a_key_answers_at_the_plans_limit_only_after_a_yes() {
     assert!(!world.t.db.paid_goes_on(sara.account).await.unwrap());
 
     drop(computer);
+    world.end().await;
+}
+
+/// A picture of one dot.
+const DOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/// The agent gets a job whose words come with a picture.
+async fn show(world: &World, person: &Person, agent: AgentId) -> ConversationId {
+    let db = &world.t.db;
+    let spaces = db.spaces(person.account).await.unwrap();
+    let own = spaces
+        .iter()
+        .find(|s| s.kind == SpaceKind::Personal)
+        .unwrap();
+    let conversation = ConversationId::new();
+    db.start_with(
+        person.account,
+        conversation,
+        own.id,
+        "La foto",
+        Reach::Private,
+        Some(agent),
+    )
+    .await
+    .unwrap();
+    let bytes = BASE64_STANDARD.decode(DOT).unwrap();
+    let file = FileId::new();
+    let part = FilePart {
+        file,
+        name: "image.png",
+        total: bytes.len() as u64,
+        from: 0,
+        bytes: &bytes,
+    };
+    db.upload(person.account, conversation, part).await.unwrap();
+    db.words(
+        person.account,
+        conversation,
+        MessageId::new(),
+        "Guarda la foto",
+        &[file],
+        false,
+    )
+    .await
+    .unwrap();
+    conversation
+}
+
+/// The bodies of the model calls made with `account`'s sign-in.
+async fn bodies(world: &World, account: &str) -> Vec<String> {
+    let seen = world.stand_in(serde_json::json!({})).await;
+    let calls = seen["calls"].as_array().unwrap().iter();
+    calls
+        .filter(|c| c["account"] == account)
+        .map(|c| c["body"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// An agent of the person whose jobs go through `chain`, each place a model as the choices page offers it.
+async fn chosen(world: &World, person: &Person, chain: &[&Value]) -> AgentId {
+    let look = Look {
+        colour: Colour::Coral,
+        figure: Figure::Character(Character::Pebble),
+    };
+    let agent = world
+        .t
+        .db
+        .add_agent(person.account, "Elia", Some(&look), None)
+        .await
+        .unwrap();
+    let picks: Vec<&Value> = chain.iter().map(|model| &model["pick"]).collect();
+    let path = format!("/api/models/choices?agent={}", agent.0);
+    let chains = if picks.is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::json!({ "complex": picks })
+    };
+    let body = serde_json::json!({ "profile": "balanced", "chains": chains });
+    let (status, said) = world.api(&person.session, "PUT", &path, Some(body)).await;
+    assert_eq!(status, 200, "{said}");
+    agent
+}
+
+/// The row of the jobs of an agent on the choices page.
+async fn jobs_of(world: &World, person: &Person, agent: AgentId) -> (Value, Vec<Value>) {
+    let path = format!("/api/models/choices?agent={}", agent.0);
+    let (status, said) = world.api(&person.session, "GET", &path, None).await;
+    assert_eq!(status, 200, "{said}");
+    let rows = said["rows"].as_array().unwrap();
+    let row = rows.iter().find(|row| row["kind"] == "complex").unwrap();
+    (row.clone(), said["offered"].as_array().unwrap().clone())
+}
+
+/// A picture and a model that cannot see: the choices say it and name one that can; with that one the real omp sends
+/// the picture. A reserve or a first choice that cannot see gets what omp makes of it, and the conversation says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_reaches_a_model_that_sees_and_one_that_cannot_is_said() {
+    let Some(omp) = std::env::var_os("VERA_OMP").map(PathBuf::from) else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "VERA_OMP is not set: ci has to try omp through the server"
+        );
+        eprintln!("skipped: VERA_OMP does not name the pinned omp");
+        return;
+    };
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    world.connect(&sara, "sarakey", "deepseek").await;
+    let _computer = Computer::new(&world, &sara, &omp).await;
+
+    // The choices say what each model takes, as omp's catalogue has it.
+    let none = chosen(&world, &sara, &[]).await;
+    let (_, offered) = jobs_of(&world, &sara, none).await;
+    let blind = offered
+        .iter()
+        .find(|m| m["provider"] == "deepseek" && m["images"] == false)
+        .unwrap_or_else(|| panic!("{offered:#?}"));
+    let agent = chosen(&world, &sara, &[blind]).await;
+    let (row, _) = jobs_of(&world, &sara, agent).await;
+    assert_eq!(row["unseeing"]["model"]["pick"], blind["pick"], "{row:#}");
+    let instead = &row["unseeing"]["instead"];
+    assert_eq!(instead["model"]["images"], true, "{row:#}");
+    assert_eq!(instead["model"]["provider"], "anthropic", "{row:#}");
+    let seeing = instead["model"].clone();
+
+    // The one press: the chain the server gave, and the picture goes to that model.
+    let path = format!("/api/models/choices?agent={}", agent.0);
+    let body =
+        serde_json::json!({ "profile": "balanced", "chains": { "complex": instead["chain"] } });
+    let (status, said) = world.api(&sara.session, "PUT", &path, Some(body)).await;
+    assert_eq!(status, 200, "{said}");
+    let conversation = show(&world, &sara, agent).await;
+    let events = until(&world, &sara, conversation, turned).await;
+    answered(&events, "sara");
+    let sent = bodies(&world, "sara").await;
+    assert!(
+        sent.iter().any(|body| body.contains("\"type\":\"image\"")),
+        "{sent:#?}"
+    );
+    assert!(bodies(&world, "sarakey").await.is_empty());
+
+    // A model that cannot see, with one in its chain that can: omp has that one describe the picture.
+    let agent = chosen(&world, &sara, &[blind, &seeing]).await;
+    let conversation = show(&world, &sara, agent).await;
+    let events = until(&world, &sara, conversation, turned).await;
+    answered(&events, "sarakey");
+    let sent = bodies(&world, "sarakey").await;
+    assert!(
+        sent.iter()
+            .any(|body| body.contains("<image") && body.contains("hello from sara")),
+        "{sent:#?}"
+    );
+    assert!(
+        !sent.iter().any(|body| body.contains("image_url")),
+        "{sent:#?}"
+    );
+
+    // The reserve takes over and cannot see: one line says both.
+    world
+        .set(serde_json::json!({ "failing": { "sara": { "status": 503 } } }))
+        .await;
+    let agent = chosen(&world, &sara, &[&seeing, blind]).await;
+    let before = bodies(&world, "sarakey").await.len();
+    let conversation = show(&world, &sara, agent).await;
+    let events = until(&world, &sara, conversation, turned).await;
+    answered(&events, "sarakey");
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            What::Notice {
+                notice: Notice::FellBack { unseeing: true, .. }
+            }
+        )),
+        "{events:#?}"
+    );
+    let sent = bodies(&world, "sarakey").await.split_off(before);
+    assert!(sent.iter().any(|body| body.contains("<image")), "{sent:#?}");
+    assert!(
+        !sent.iter().any(|body| body.contains("image_url")),
+        "{sent:#?}"
+    );
+
+    world.end().await;
+}
+
+/// The one press keeps a chain that is then the person's own: it spends nothing they did not choose, today or after
+/// their yes to what is paid by use is taken back, and it drops none of their places.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chain_of_the_press_keeps_what_was_chosen_and_spends_nothing_else() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    // A plan with no model that takes pictures, before one that sees, and two keys.
+    world.connect(&sara, "saradevin", "devin").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    world.connect(&sara, "sarakey", "deepseek").await;
+    world.connect(&sara, "sarapaid", "openai").await;
+    let yes = async |on: bool| {
+        let body = serde_json::json!({ "on": on });
+        let (status, said) = world
+            .api(&sara.session, "PUT", "/api/models/choices/paid", Some(body))
+            .await;
+        assert_eq!(status, 200, "{said}");
+    };
+    let paid = |row: &Value| {
+        let chain = row["chain"].as_array().unwrap();
+        chain.iter().filter(|m| m["by_use"] == true).count()
+    };
+    let keep = async |agent: AgentId, chain: &Value| {
+        let path = format!("/api/models/choices?agent={}", agent.0);
+        let body = serde_json::json!({ "profile": "balanced", "chains": { "complex": chain } });
+        let (status, said) = world.api(&sara.session, "PUT", &path, Some(body)).await;
+        assert_eq!(status, 200, "{said}");
+    };
+
+    // With the yes on, what the profile takes has keys in it: the press keeps none of them.
+    yes(true).await;
+    let agent = chosen(&world, &sara, &[]).await;
+    let (row, offered) = jobs_of(&world, &sara, agent).await;
+    assert!(paid(&row) > 0, "{row:#}");
+    let instead = &row["unseeing"]["instead"];
+    assert_eq!(instead["model"]["by_use"], false, "{row:#}");
+    keep(agent, &instead["chain"]).await;
+    yes(false).await;
+    let (row, _) = jobs_of(&world, &sara, agent).await;
+    assert_eq!(paid(&row), 0, "{row:#}");
+
+    // A place chosen by hand stays, also while its account cannot answer.
+    let of = |provider: &str, images: bool| {
+        offered
+            .iter()
+            .find(|m| m["provider"] == provider && m["images"] == images)
+            .unwrap_or_else(|| panic!("{provider}: {offered:#?}"))
+    };
+    let (blind, dear) = (of("deepseek", false), of("openai", true));
+    let agent = chosen(&world, &sara, &[blind, dear]).await;
+    sqlx::raw_sql("update provider_account set ends_at = now() where provider = 'openai'")
+        .execute(&mut world.t.place.connect().await.unwrap())
+        .await
+        .unwrap();
+    let (row, _) = jobs_of(&world, &sara, agent).await;
+    let chain = row["unseeing"]["instead"]["chain"].as_array().unwrap();
+    assert_eq!(
+        row["unseeing"]["instead"]["model"]["by_use"], false,
+        "{row:#}"
+    );
+    assert_eq!(
+        chain[1..],
+        [blind["pick"].clone(), dear["pick"].clone()],
+        "{row:#}"
+    );
+
     world.end().await;
 }

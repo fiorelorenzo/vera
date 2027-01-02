@@ -224,6 +224,7 @@ impl Models {
             price: Option<f64>,
             class: String,
             revision: Vec<u32>,
+            images: bool,
         }
         self.providers().await?;
         let (account, credential) = self
@@ -245,6 +246,7 @@ impl Models {
                     price: row.price,
                     class: row.class,
                     revision: row.revision,
+                    images: row.images,
                 })
             })
             .collect();

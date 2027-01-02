@@ -8,6 +8,7 @@ use crate::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
 use vera_device::Error;
 use vera_domain::conversation::{Did, Message, State};
 use vera_protocol::{Ending, FileRef, LARGEST_FILE, Media, Reach, Role};
@@ -299,6 +300,68 @@ async fn an_agent_hands_the_person_a_file_of_its_job_and_no_other() {
         .collect();
     assert_eq!(results, [true, false]);
     drop(computer);
+    t.end().await;
+}
+
+/// A link that drops in the middle of a file: what arrived whole is held, the part that was cut is not, and the sender
+/// goes on from there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_cut_on_its_way_goes_on_from_what_is_held() {
+    let t = Fresh::new().await;
+    let server = Server::start(&t);
+    let (luca, token, _) = with_agent(&t, "Luca").await;
+    let spaces = t.db.spaces(luca).await.unwrap();
+    let talk = vera_protocol::ConversationId::new();
+    t.db.start(luca, talk, spaces[0].id, "Catalogo", Reach::Private)
+        .await
+        .unwrap();
+    let content: Vec<u8> = (0..1_500_000u32).map(|n| (n % 251) as u8).collect();
+    let id = uuid::Uuid::now_v7();
+    let path = format!(
+        "/api/files/{}/{id}?name=video.bin&total={}",
+        talk.0,
+        content.len()
+    );
+    let http = reqwest::Client::new();
+    let send = async |from: usize, to: usize| -> Value {
+        let answer = http
+            .put(format!("http://{}{path}&from={from}", server.address))
+            .bearer_auth(&token)
+            .body(content[from..to].to_vec())
+            .send()
+            .await
+            .unwrap();
+        serde_json::from_str(&answer.text().await.unwrap()).unwrap()
+    };
+    let part = vera_protocol::FILE_PART;
+    assert_eq!(send(0, part).await["held"], part);
+
+    // The second part: half of it, and the line is gone.
+    let mut line = tokio::net::TcpStream::connect(&server.address)
+        .await
+        .unwrap();
+    let head = format!(
+        "PUT {path}&from={part} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n",
+        server.address,
+        content.len() - part,
+    );
+    line.write_all(head.as_bytes()).await.unwrap();
+    line.write_all(&content[part..part + 100_000])
+        .await
+        .unwrap();
+    drop(line);
+
+    // Asked again with nothing, the server says how far it got.
+    assert_eq!(send(0, 0).await["held"], part);
+    let whole = send(part, content.len()).await;
+    assert_eq!(whole["held"], content.len());
+    assert_eq!(
+        t.db.file(luca, talk, vera_protocol::FileId(id))
+            .await
+            .unwrap()
+            .1,
+        content
+    );
     t.end().await;
 }
 

@@ -74,7 +74,9 @@ A file is attached in a conversation, up to 25 MB, ten to a message, and 2 GB or
 | The folder of the job, on the computer that works on it | Until the job leaves that computer | Plain files in `vera-files/`, which git ignores. The agent and whatever it runs can read them |
 | A file you open, save or drag out | Saved files stay; the others go when the app starts again or you sign out | Plain copies, made for the program that reads them |
 
-Nobody else reads a file unless you share its conversation. A file goes to the model's provider when the agent reads it, and a picture as soon as you send it. One sent before any message is deleted after seven days, the next time you send a file.
+Nobody else reads a file unless you share its conversation. A file goes to the model's provider when the agent reads it, and a picture as soon as you send it. When the model that answers cannot see pictures, the picture goes to the provider of another model of the same job, which describes it; that is always one of your own accounts that the job already uses. One sent before any message is deleted after seven days, the next time you send a file.
+
+The server sends so many files at once: six for one person or computer, thirty-two in all. A download whose reader takes nothing for a minute is cut, so that a stalled one does not hold its place.
 
 The name and the kind of a file are never trusted. The server takes the name apart and decides the kind from the bytes, the computer writes it only inside the job's folder and through no link, and the app never opens or runs one by itself: a picture is drawn, a PDF is opened only when you press it, and anything else is only saved. An agent gives you a file only from its job's folder or its temporary one.
 

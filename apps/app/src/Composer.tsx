@@ -3,6 +3,7 @@ import { address } from "@vera/conversation";
 import { announce, FileTile, IconButton, MessageField, plural, useFormats, useWords, words } from "@vera/ui";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Attached, Drafts, Field, LeftOut } from "./drafts";
+import { type Reader, Unseen } from "./Unseen";
 
 const all = words({
 	it: {
@@ -60,6 +61,7 @@ export function Composer({
 	focus = false,
 	stop,
 	before,
+	reader,
 	onSend,
 }: {
 	drafts: Drafts;
@@ -72,6 +74,8 @@ export function Composer({
 	stop?: Parameters<typeof MessageField>[0]["stop"];
 	/** What goes left of the text. */
 	before?: Parameters<typeof MessageField>[0]["before"];
+	/** Whose model a picture of this field would reach, where there is one. */
+	reader?: Reader | undefined;
 	/** Resolves once the text and the files of the field are safe in the core. */
 	onSend(text: string, files: readonly Attached[]): Promise<void>;
 }) {
@@ -157,7 +161,7 @@ export function Composer({
 	// Counted only when it can matter: a character is three bytes at the most.
 	const size = text.length * 3 > limits.message * 0.9 ? bytes.encode(text).length : 0;
 	const over = size - limits.message;
-	return (
+	const written = (
 		<MessageField
 			ref={area}
 			label={say.message}
@@ -242,6 +246,12 @@ export function Composer({
 				drafts.send(field, onSend).catch(() => {});
 			}}
 		/>
+	);
+	return (
+		<>
+			{reader && files.some((file) => file.picture) && <Unseen reader={reader} />}
+			{written}
+		</>
 	);
 }
 

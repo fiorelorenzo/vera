@@ -28,6 +28,7 @@ const all = words({
 		fellOff: (model: string) => `${model} è spento`,
 		fellGone: (model: string) => `${model} non c'è più`,
 		fellSilent: (model: string) => `${model} non risponde`,
+		unseeing: (model: string) => `${model} non vede le immagini: al massimo ne riceve una descrizione.`,
 		goesOn: (model: string) => `continua ${model}`,
 		paidByUse: "Si paga a consumo.",
 		back: (model: string) => `${model} risponde di nuovo.`,
@@ -111,6 +112,7 @@ const all = words({
 		fellOff: (model: string) => `${model} is switched off`,
 		fellGone: (model: string) => `${model} is not there any more`,
 		fellSilent: (model: string) => `${model} does not answer`,
+		unseeing: (model: string) => `${model} can’t see pictures: at most it gets a description of them.`,
 		goesOn: (model: string) => `${model} goes on`,
 		paidByUse: "Paid by use.",
 		back: (model: string) => `${model} answers again.`,
@@ -214,7 +216,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 		);
 	};
 	/** Which model stopped, why, and which one goes on: one line. */
-	const fellBack = ({ from, to, why, paid }: Extract<Notice, { notice: "fell_back" }>) => {
+	const fellBack = ({ from, to, why, paid, unseeing }: Extract<Notice, { notice: "fell_back" }>) => {
 		const happened = ((): string => {
 			switch (why?.is) {
 				case "ended":
@@ -237,7 +239,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 					return say.fellSilent(from);
 			}
 		})();
-		return `${happened}: ${say.goesOn(to)}.${paid ? ` ${say.paidByUse}` : ""}`;
+		return `${happened}: ${say.goesOn(to)}.${paid ? ` ${say.paidByUse}` : ""}${unseeing ? ` ${say.unseeing(to)}` : ""}`;
 	};
 	const text = (): React.ReactNode => {
 		switch (notice.notice) {

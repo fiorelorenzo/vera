@@ -386,6 +386,9 @@ pub enum Notice {
         why: Option<Fault>,
         #[serde(default)]
         paid: bool,
+        /// The one that goes on cannot take pictures and the conversation holds one: the server says it.
+        #[serde(default)]
+        unseeing: bool,
     },
     /// The first choice answers again.
     Back { to: String },

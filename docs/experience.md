@@ -640,10 +640,12 @@ Never in password fields. Voice prepares a payment, a message to others and a pu
 
 * In the field a file is attached by pasting it, dropping it on the window or choosing it with the plus; on a phone the system offers its photos and camera there. Each one stays above the field with its name, its picture if it is one, and a cross.
 * Words and files leave together, in order, also when they wait for the agent to finish or for a connection.
-* The agent sees a picture. With a model that cannot, it is told where the file is. Other files are put in the job's folder.
+* The agent sees a picture. Other files are put in the job's folder.
+* With a picture in the field and a model that cannot see pictures, one line says so before sending. One press gives this agent, for this kind of work (its chat or its jobs), a model of the person's accounts that can: of a plan before one paid by use, one already among the reserves before the one the profile would take among those that see and can answer now, never spending money the choice of models would not. Where the only one is paid by use, the line says so. The chain kept keeps the places chosen by hand, and none of the reserves paid by use that a yes had added by itself. The change is the agent's choice in Models and accounts, and stays until changed there. With no such model the line says that the agent gets the file, and the message leaves all the same.
+* When a model that cannot see answers anyway, as a reserve may, it gets at most a description: another model of the job that can see writes it, and where none can, or describing pictures is switched off in the settings, the model is only told there was a picture. The line that says which reserve took over says this too, when the conversation holds a picture.
 * In the conversation a picture is drawn and opens large; a PDF opens with the system's program; any file is saved to Downloads with one press and can be dragged out of the window.
 * A file the agent makes for the person comes the same way, beside its work. A path written in an answer gives nothing.
-* Not built yet: asking another model of the job to look when its own cannot, marking on a picture, choosing from Drive, photos or Notion, and the phone app.
+* Not built yet: choosing a model for one message alone, marking on a picture, choosing from Drive, photos or Notion, and the phone app.
 
 ## Waits
 
