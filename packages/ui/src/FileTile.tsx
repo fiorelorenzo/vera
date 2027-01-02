@@ -9,7 +9,7 @@ import { useWords, words } from "./language";
 const all = words({
 	it: {
 		open: "Apri",
-		remove: "Rimuovi",
+		remove: "Togli",
 		save: "Salva",
 		show: "Mostra nella cartella",
 		picture: "Immagine",
@@ -18,7 +18,7 @@ const all = words({
 		open: "Open",
 		remove: "Remove",
 		save: "Save",
-		show: "Show in its folder",
+		show: "Show in folder",
 		picture: "Picture",
 	},
 });
@@ -85,12 +85,15 @@ export function FileTile({
 	);
 	const about_ = (
 		<span className={look.words}>
-			<span className={look.name}>{name}</span>
+			{/* Cut short where there is no room, and whole under the pointer. */}
+			<span className={look.name} title={name}>
+				{name}
+			</span>
 			<span id={about} className={failed ? look.failed : look.detail}>
 				{detail}
 				{wait !== undefined && (
 					<>
-						{" "}
+						{wait && " · "}
 						{wait} {thumbnail && <Dots />}
 					</>
 				)}
@@ -102,21 +105,24 @@ export function FileTile({
 			{onOpen ? (
 				<button
 					type="button"
-					className={look.open}
-					aria-label={`${say.open} ${name}`}
-					aria-describedby={about}
+					className={drawn ? look.frame : look.open}
+					// With words in it, it is named by them after what it does: what is seen is part of what is heard.
+					{...(drawn ? { "aria-label": `${say.open} ${name}`, "aria-describedby": about } : {})}
 					onClick={onOpen}
 					{...drag}
 				>
+					{!drawn && <span className="unseen">{say.open} </span>}
 					{face}
-					{about_}
+					{!drawn && about_}
 				</button>
 			) : (
-				<div className={look.open} {...drag}>
+				<div className={drawn ? look.frame : look.open} {...drag}>
 					{face}
-					{about_}
+					{!drawn && about_}
 				</div>
 			)}
+			{/* Under a picture drawn large, beside what can be done with it. */}
+			{drawn && about_}
 			{onSave && !saved && <IconButton icon="save" label={`${say.save} ${name}`} tip={say.save} onClick={onSave} />}
 			{saved && onShow && <IconButton icon="check" label={`${say.show}: ${name}`} tip={say.show} onClick={onShow} />}
 			{onRemove && <IconButton icon="close" label={`${say.remove} ${name}`} tip={say.remove} onClick={onRemove} />}

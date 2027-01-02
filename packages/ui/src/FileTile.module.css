@@ -15,16 +15,23 @@
 	grid-template-columns: minmax(0, 1fr) auto auto;
 	max-width: var(--file-large);
 }
-.large .open {
-	display: contents;
-}
-.large .picture {
+.large .frame {
 	grid-column: 1 / -1;
-	grid-row: 1;
+	min-width: 0;
 }
 .large .words {
 	grid-column: 1;
 	padding: var(--space-1) var(--space-2);
+}
+.frame {
+	display: block;
+	border: 0;
+	border-radius: var(--radius-chip);
+	background: none;
+	padding: 0;
+}
+button.frame {
+	cursor: pointer;
 }
 .open {
 	display: flex;
@@ -65,7 +72,6 @@ button.open {
 	border-radius: var(--radius-chip);
 	object-fit: contain;
 	background: var(--surface);
-	cursor: pointer;
 }
 .words {
 	display: grid;

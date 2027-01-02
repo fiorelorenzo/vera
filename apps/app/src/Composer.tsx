@@ -16,9 +16,9 @@ const all = words({
 		notKept: "La bozza non viene salvata sul dispositivo.",
 		attach: "Allega",
 		drop: "Rilascia per allegare",
-		large: "Non allegato, supera il limite di",
+		large: "Troppo grande, il limite è",
 		many: plural({ one: "Al massimo {n} file per messaggio.", other: "Al massimo {n} file per messaggio." }),
-		unread: "Non è stato possibile allegare",
+		unread: "Non riesco ad allegare",
 	},
 	en: {
 		message: "Message",
@@ -31,9 +31,9 @@ const all = words({
 		notKept: "The draft is not being saved on the device.",
 		attach: "Attach",
 		drop: "Drop to attach",
-		large: "Not attached, over the limit of",
+		large: "Too large, the limit is",
 		many: plural({ one: "At most {n} file in a message.", other: "At most {n} files in a message." }),
-		unread: "It could not be attached:",
+		unread: "Couldn’t attach",
 	},
 });
 

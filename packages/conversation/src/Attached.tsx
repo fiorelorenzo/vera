@@ -7,19 +7,17 @@ import { address, type Files, isPicture, useFiles } from "./files";
 const all = words({
 	it: {
 		saved: "Salvato in Download",
-		notSaved: "Non è stato possibile salvarlo",
-		notOpened: "Non è stato possibile aprirlo",
-		away: "Non disponibile senza connessione",
-		loading: "Caricamento",
+		notSaved: "Non salvato",
+		notOpened: "Non si apre",
+		away: "Serve la connessione",
 		sending: "Invio",
 		save: "Salva",
 	},
 	en: {
 		saved: "Saved in Downloads",
-		notSaved: "It could not be saved",
-		notOpened: "It could not be opened",
-		away: "Not available without a connection",
-		loading: "Loading",
+		notSaved: "Not saved",
+		notOpened: "It won’t open",
+		away: "Needs a connection",
 		sending: "Sending",
 		save: "Save",
 	},
@@ -93,7 +91,7 @@ function One({ file, sending }: { file: FileRef; sending: number | undefined }) 
 		sending !== undefined
 			? `${say.sending} ${sending}%`
 			: picture && !thumbnail.url && !thumbnail.away && files
-				? say.loading
+				? ""
 				: undefined;
 	return (
 		<div ref={here} className={look.one}>
