@@ -151,10 +151,15 @@ async fn a_device_that_signed_itself_out_comes_back_as_it_left() {
     let twice = enter(db, luca, Some(&word), true).await;
     assert!(twice.held_until.is_some());
 
-    // Held when it left, held when it comes back: leaving is no way around the wait.
+    // Held when it left: its word is worth nothing, so that the wait is not sat out while it is not listed.
     let word = db.leave(luca, twice.session).await.unwrap();
-    let again = enter(db, luca, Some(&word), false).await;
-    assert_eq!(again.held_until, twice.held_until);
+    sql(
+        &t,
+        "update known_device set held_until = now() - interval '1 hour'",
+    )
+    .await;
+    let again = enter(db, luca, Some(&word), true).await;
+    assert!(again.held_until.is_some());
 
     // "Sign out all the others" forgets them too.
     let word = db.leave(luca, back.session).await.unwrap();

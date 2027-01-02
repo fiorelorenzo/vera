@@ -191,13 +191,15 @@ impl Database {
         })
     }
 
-    /// The device of `session` signs itself out. The word it gets brings it back as it leaves: not as a new one.
+    /// The device of `session` signs itself out. The word it gets brings it back as it left: not as a new one. A held
+    /// device's word is worth nothing: it comes back new, so that the wait is never sat out while it is not listed.
     pub async fn leave(&self, account: AccountId, session: SessionId) -> Result<String> {
         let token = secret::new();
         let mut tx = self.gate.begin().await?;
         sqlx::query(
             "insert into known_device (token, account_id, held_until)
-             select $1, account_id, held_until from session where id = $2 and account_id = $3",
+             select $1, account_id, held_until from session
+             where id = $2 and account_id = $3 and coalesce(held_until <= now(), true)",
         )
         .bind(secret::hash(&token).as_slice())
         .bind(session.0)
