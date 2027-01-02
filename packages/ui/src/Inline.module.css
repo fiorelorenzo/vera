@@ -44,7 +44,8 @@
 }
 .words {
 	flex: 1;
-	min-width: 0;
+	/* A long word on the right breaks before the name is squeezed to a letter a line. */
+	min-width: calc(2 * var(--button));
 	overflow-wrap: anywhere;
 }
 .words b {

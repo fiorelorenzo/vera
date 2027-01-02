@@ -61,9 +61,17 @@
 .kind fieldset :not(:checked) + span {
 	background: var(--surface);
 }
-.kind fieldset span > span[aria-hidden="true"] {
-	width: var(--line);
-	height: var(--line);
+.kind fieldset input + span {
+	grid-template-columns: auto minmax(0, 1fr);
+	align-content: center;
+	align-items: center;
+	column-gap: var(--space-3);
+}
+.kind fieldset input + span > [aria-hidden="true"] {
+	grid-row: span 2;
+}
+.kind fieldset input + span > small {
+	grid-column: 2;
 }
 .saved {
 	margin: 0;

@@ -31,9 +31,14 @@
 	font-weight: var(--weight-strong);
 	cursor: pointer;
 }
-.page .phone {
+.page > .phone {
 	justify-self: start;
 	width: auto;
+	margin-inline: max(0px, (100% - var(--measure)) / 2) 0;
+}
+/* The search stands on the ground: its box is white, as the sections are. */
+.pages :global(div:has(> input)) {
+	background: var(--surface);
 }
 .title {
 	margin: 0;

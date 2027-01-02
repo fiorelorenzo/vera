@@ -734,7 +734,10 @@ function Account({
 				always={
 					<>
 						{account.state === "limited" && account.limited_until !== null && (
-							<p className={look.limited}>{`${say.limited}, ${resetting(account.limited_until)}`}</p>
+							<p className={look.limited}>
+								{" "}
+								{resetting(account.limited_until).replace(/^./, (first) => first.toUpperCase())}
+							</p>
 						)}
 						{readable &&
 							(usage === undefined ? (
