@@ -230,6 +230,8 @@ The app lets a person in by itself: with an outside account through the system's
 
 Whoever reads the mail of a person can get in, so a new device of a known account is held for seven days: its session reads and writes, and the server refuses it what is delicate, agents and invitations included. A device that is not held can lift the hold or sign it out, and the account's mailbox is told. A fingerprint (a passkey, kept on the device through the browser) and a recovery code are not the mailbox, and hold nothing. With the box beside it, a recovery code also removes every other way in, device and computer.
 
+A device that signs itself out keeps a word that brings it back without waiting, for 90 days; signing the other devices out takes those words back.
+
 Decided on 2 January and not built: a code shown by a device from before, framed by the new one, and an account proposed later to whoever started without one.
 
 On an install of one Mac the app gets in by a socket that only its person opens. `vera-line`, for who develops Vera, takes the same door, into an account that is there already and never making one. Such a program is its own kind of device: the person's other devices are told as soon as it is let in or out, and Today says so.

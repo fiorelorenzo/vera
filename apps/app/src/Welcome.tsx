@@ -3,7 +3,7 @@
  * the server offers one, with "try without an account" under it; where it offers none, or once they are let in, their
  * name is asked once and then one press gets them in, with no account to make.
  */
-import { enterAsOwner, entrance, type Failure, type Owner, owner } from "@vera/client";
+import { enterAsOwner, entrance, type Failure, type Owner, owner, restartVera } from "@vera/client";
 import {
 	announce,
 	Button,
@@ -29,6 +29,8 @@ const all = words({
 		opening: "Apro Vera",
 		soon: "Può volerci qualche secondo",
 		shut: "Vera non si apre",
+		again: "Riavvia Vera",
+		again_doing: "Riavvio Vera",
 		restart: "Riavvia il Mac per farla ripartire.",
 		ask: "Come ti chiami?",
 		name: "Il tuo nome",
@@ -46,6 +48,8 @@ const all = words({
 		opening: "Opening Vera",
 		soon: "It can take a few seconds",
 		shut: "Vera does not open",
+		again: "Restart Vera",
+		again_doing: "Restarting Vera",
 		restart: "Restart the Mac to start it again.",
 		ask: "What is your name?",
 		name: "Your name",
@@ -160,11 +164,21 @@ function Own({
 	const [failed, setFailed] = useState<Failure>();
 	const [long, setLong] = useState(false);
 	const starting = who.is === "starting";
+	/** Vera was asked to start again: waited for once more, and past that only the Mac is left. */
+	const [restart, setRestart] = useState<"asked" | "failed">();
 	useEffect(() => {
-		if (!starting) return;
+		if (!starting || long) return;
 		const timer = window.setTimeout(() => setLong(true), LONG_MS);
 		return () => window.clearTimeout(timer);
-	}, [starting]);
+	}, [starting, long]);
+	const again = () => {
+		setRestart("asked");
+		setLong(false);
+		restartVera().catch(() => {
+			setRestart("failed");
+			setLong(true);
+		});
+	};
 	const name = typed ?? (who.is === "new" ? who.suggested : "");
 	const { attending, attends } = useAttention(who.is);
 
@@ -190,6 +204,8 @@ function Own({
 
 	let title = who.is === "new" ? say.ask : say.back;
 	if (starting) title = long ? say.shut : say.starting;
+	// Once tried, Vera has no more to offer than the Mac does.
+	const offered = starting && long && restart === undefined;
 	let mood: Mood | undefined;
 	if (why || (starting && long)) mood = "sorry";
 	else if (starting || busy) mood = "busy";
@@ -205,10 +221,17 @@ function Own({
 			{/* It says by itself that it does not open, so the line says nothing of being long. */}
 			{starting && !long && (
 				<Waiting long={false} className={look.said ?? ""}>
-					{say.soon}
+					{restart ? say.again_doing : say.soon}
 				</Waiting>
 			)}
-			{starting && long && <p>{say.restart}</p>}
+			{offered && (
+				<div className={look.actions}>
+					<Button {...attends} kind="main" onClick={again}>
+						{say.again}
+					</Button>
+				</div>
+			)}
+			{starting && long && !offered && <p>{say.restart}</p>}
 			{why && <Notice tone="warning">{why}</Notice>}
 			{who.is !== "starting" && (
 				<form className={look.actions} onSubmit={enter}>
