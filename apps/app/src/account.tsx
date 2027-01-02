@@ -30,8 +30,8 @@ const all = words({
  */
 export const AccountWay = createContext<(() => void) | null>(null);
 
-/** No passkey and no outside account: only this computer lets them in. */
-export const accountless = (me: Account) => me.passkeys === 0 && !me.outside?.joined;
+/** Only this computer lets them in: no mailbox, no passkey, nothing to get in with from elsewhere. */
+export const accountless = (me: Account) => me.local;
 
 /** How long somebody uses Vera before an account is proposed by itself. */
 const DAYS = 3 * 24 * 60 * 60 * 1000;

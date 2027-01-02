@@ -1,5 +1,6 @@
 import {
 	type Account,
+	admitDevice,
 	type Computer,
 	type DeviceSession,
 	eraseKept,
@@ -44,6 +45,9 @@ const all = words({
 		loading: "Carico i dispositivi…",
 		retry: "Riprova",
 		here: "Questo dispositivo",
+		newOne: "Nuovo: password e account chiusi fino al {date}",
+		admit: "Sì, è mio",
+		admitOne: "Apri password e account a",
 		desktop: "Computer",
 		phone: "Telefono",
 		program: "Programma",
@@ -109,6 +113,9 @@ const all = words({
 		loading: "Loading devices…",
 		retry: "Retry",
 		here: "This device",
+		newOne: "New: passwords and accounts closed until {date}",
+		admit: "Yes, it is mine",
+		admitOne: "Open passwords and accounts to",
 		desktop: "Computer",
 		phone: "Phone",
 		program: "Program",
@@ -262,10 +269,13 @@ export function Devices({
 
 	const unsent = list.conversations.reduce((n, c) => n + c.unsent, list.returned.length);
 	const others = devices?.filter((device) => !device.current) ?? [];
+	/** A new device changes nothing of who gets in: what the server refuses it is not offered. */
+	const held = me?.held_until ?? null;
 	const detail = (device: DeviceSession) =>
 		`${device.current ? say.here : say[device.kind]} · ${
 			device.current ? say[device.kind] : `${say.used} ${format.dateTime(device.used_at)}`
 		}`;
+	const admit = (device: DeviceSession) => admitDevice(device.id).then(load, (error) => setFailed(failureOf(error)));
 	/** What is wrong with a computer, a sentence each. */
 	const wrong = ({ missing, machine }: Computer) => [
 		...(missing ? [say.asks] : []),
@@ -340,20 +350,33 @@ export function Devices({
 								title={device.name}
 								detail={detail(device)}
 								trailing={
-									<IconButton
-										icon={device.current ? "leave" : "unlink"}
-										label={device.current ? say.leaveOne : `${say.out} ${device.name}`}
-										onClick={() => setConfirm(device.current ? { what: "this" } : { what: "one", device })}
-									/>
+									(device.current || held === null) && (
+										<>
+											{device.held_until !== null && held === null && (
+												<Button aria-label={`${say.admitOne} ${device.name}`} onClick={() => void admit(device)}>
+													{say.admit}
+												</Button>
+											)}
+											<IconButton
+												icon={device.current ? "leave" : "unlink"}
+												label={device.current ? say.leaveOne : `${say.out} ${device.name}`}
+												onClick={() => setConfirm(device.current ? { what: "this" } : { what: "one", device })}
+											/>
+										</>
+									)
 								}
-							/>
+							>
+								{device.held_until !== null && (
+									<span className={look.wrong}>{say.newOne.replace("{date}", format.day(device.held_until))}</span>
+								)}
+							</Row>
 						))}
 					</List>
 				</div>
 			)}
 			{/* Without the list, this device can still be left: offline, or with the server gone. */}
 			{!devices && failed && <Button onClick={() => setConfirm({ what: "this" })}>{say.leaveOne}</Button>}
-			{others.length > 1 && (
+			{others.length > 1 && held === null && (
 				<Button aria-label={say.others} tip={say.others} onClick={() => setConfirm({ what: "others" })}>
 					<Icon name="unlink" />
 					{say.othersShort}
@@ -381,11 +404,13 @@ export function Devices({
 												: `${say.off} ${format.dateTime(computer.since)}`
 									}
 									trailing={
-										<IconButton
-											icon="trash"
-											label={`${say.remove} ${computer.name}`}
-											onClick={() => setConfirm({ what: "computer", computer })}
-										/>
+										held === null && (
+											<IconButton
+												icon="trash"
+												label={`${say.remove} ${computer.name}`}
+												onClick={() => setConfirm({ what: "computer", computer })}
+											/>
+										)
 									}
 								>
 									{wrong(computer).map((sentence) => (
@@ -416,7 +441,7 @@ export function Devices({
 			{(computer.here === "not_connected" || (computer.now && computer.now.is !== "done")) && (
 				<ThisComputer computer={computer} level={3} />
 			)}
-			<Join />
+			{held === null && <Join />}
 			<AccountOffer me={me} moment="devices" />
 			{stuck && <Notice tone="warning">{say.notErased}</Notice>}
 			{standing.kept > 0 && (

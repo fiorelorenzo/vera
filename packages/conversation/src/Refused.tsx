@@ -12,6 +12,7 @@ const all = words({
 		tooLong: "Il testo supera la lunghezza massima. Modificalo e invialo di nuovo.",
 		later: "Il server è occupato. Invia di nuovo tra poco.",
 		answered: "A questa richiesta è già stata data una risposta.",
+		held: "Questo dispositivo è nuovo: gli agenti lavorano per lui dopo un sì da un tuo dispositivo, o tra qualche giorno.",
 		edit: "Modifica",
 		again: "Scrivi di nuovo",
 		copy: "Copia",
@@ -28,6 +29,7 @@ const all = words({
 		tooLong: "The text is longer than allowed. Edit it and send it again.",
 		later: "The server is busy. Send it again in a moment.",
 		answered: "This request has already been answered.",
+		held: "This device is new: agents work for it after a yes from a device of yours, or in a few days.",
 		edit: "Edit",
 		again: "Write again",
 		copy: "Copy",
@@ -44,6 +46,7 @@ const REASONS = {
 	too_long: "tooLong",
 	later: "later",
 	answered: "answered",
+	held: "held",
 } as const satisfies Record<Refusal, keyof (typeof all)["en"]>;
 
 /** What the server refused, with why and what can be done. The text is shown whole: it is the person's. */

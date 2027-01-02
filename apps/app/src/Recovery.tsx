@@ -1,50 +1,71 @@
 /**
- * What the person is told about getting back into their account: a request by mail that waits, a code that was used,
- * a vault still closed, and, until they make them, the codes to keep.
+ * What the person is told about who gets into their account: that this device is new and what is closed to it, that
+ * another one is and waits for their yes, an invitation whose link they opened, a code that was used, and, until they
+ * make them, the codes to keep.
  */
-import { type Account, openWays, stopWayBack } from "@vera/client";
+import {
+	type Account,
+	acceptInvitation,
+	admitDevice,
+	type DeviceSession,
+	forgetInvitation,
+	type Invitation,
+	invitation,
+	joinedSaid,
+	type Standing,
+	signOutDevice,
+} from "@vera/client";
 import { announce, Button, Dialog, IconButton, Notice, useFormats, useWords, words } from "@vera/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { accountless } from "./account";
+import { CodesDialog } from "./Codes";
 import { failureOf, failures } from "./failures";
 import look from "./Recovery.module.css";
-import { useShown } from "./shown";
 
 const all = words({
 	it: {
-		asked: "Qualcuno ha chiesto di rientrare nel tuo account con la mail. Il link parte il {date}.",
-		notMe: "Non sono io",
-		sure: "Fermare la richiesta?",
-		who: "Chiesta il {date} da {address}",
-		block: "Chi l'ha chiesta non potrà richiederla per 24 ore. Se l'hai fatta tu, lascia stare.",
-		keep: "Lascia stare",
-		confirm: "Ferma",
-		stopped: "Richiesta fermata.",
-		codeUsed:
-			"Il {date} è stato usato un codice di recupero. Se non sei stato tu, controlla i dispositivi e i modi di accedere.",
+		closed: "Password e account collegati sono chiusi fino al {date}.",
+		confirm: "Per aprirli subito, dì di sì da un tuo dispositivo.",
+		newTitle: { desktop: "È il tuo nuovo computer?", phone: "È il tuo nuovo telefono?", program: "Sei tu?" },
+		newMore: "{name} è appena entrato con la tua mail. Se è tuo, gli apri password e account.",
+		yes: "Sì, è mio",
+		no: "No, scollegalo",
+		admitted: "Aperto a {name}.",
+		thrown: "{name} è scollegato. Metti al sicuro la tua mail.",
+		codeUsed: "Il {date} è stato usato un codice di recupero. Se non sei stato tu, controlla i dispositivi.",
 		seen: "Ho visto",
-		held: "Sei rientrato con la mail: quello che era in cassaforte resta chiuso fino al {date}. Accedi con un modo che avevi già per riaprirlo.",
-		codes: "I codici di recupero ti fanno rientrare se perdi la passkey.",
+		codes: "I codici di recupero ti fanno rientrare se perdi la mail.",
 		spent: "Hai usato tutti i codici di recupero. Creane di nuovi.",
 		make: "Crea",
 		later: "Più tardi",
+		invitedTitle: "{by} ti invita in {team}",
+		invitedMore: "Il team vede i lavori di {team}. Chat e password restano solo tue.",
+		join: "Entra",
+		notNow: "Non ora",
+		joined: "Sei in {team}.",
+		close: "Ho visto",
 	},
 	en: {
-		asked: "Somebody asked to get back into your account by mail. The link leaves on {date}.",
-		notMe: "Not me",
-		sure: "Stop the request?",
-		who: "Asked on {date} from {address}",
-		block: "Whoever asked cannot ask again for 24 hours. If it was you, let it be.",
-		keep: "Let it be",
-		confirm: "Stop it",
-		stopped: "Request stopped.",
-		codeUsed: "A recovery code was used on {date}. If it was not you, check your devices and ways to sign in.",
+		closed: "Passwords and connected accounts are closed until {date}.",
+		confirm: "To open them now, say yes from a device of yours.",
+		newTitle: { desktop: "Is this your new computer?", phone: "Is this your new phone?", program: "Is this you?" },
+		newMore: "{name} just got in with your mail. If it is yours, you open passwords and accounts to it.",
+		yes: "Yes, it is mine",
+		no: "No, sign it out",
+		admitted: "Open to {name}.",
+		thrown: "{name} is signed out. Make your mailbox safe.",
+		codeUsed: "A recovery code was used on {date}. If it was not you, check your devices.",
 		seen: "I have seen it",
-		held: "You got back in by mail: what was in your vault stays closed until {date}. Sign in with a way you already had to open it.",
-		codes: "Recovery codes get you back in if you lose your passkey.",
+		codes: "Recovery codes get you back in if you lose your mailbox.",
 		spent: "You have used all your recovery codes. Make new ones.",
 		make: "Make them",
 		later: "Later",
+		invitedTitle: "{by} invites you to {team}",
+		invitedMore: "The team sees the work of {team}. Chats and passwords stay yours.",
+		join: "Join",
+		notNow: "Not now",
+		joined: "You are in {team}.",
+		close: "I have seen it",
 	},
 });
 
@@ -56,61 +77,30 @@ const kept = (key: string, account: Account) => Number(localStorage.getItem(`ver
 const keep = (key: string, account: Account, value: number) =>
 	localStorage.setItem(`vera.${key}.${account.id}`, String(value));
 
-/** Above every page: what can still be stopped, and what has happened. */
-export function Warnings({ me, onChanged }: { me: Account; onChanged(): void }) {
+/** Above every page: what this device may not do yet, who waits for a yes, and what has happened. */
+export function Warnings({ me, standing, onChanged }: { me: Account; standing: Standing; onChanged(): void }) {
 	const say = useWords(all);
-	const said = useWords(failures);
 	const format = useFormats();
-	const [stopping, setStopping] = useState(false);
-	const [failed, setFailed] = useState<string>();
-	const [asking, setAsking] = useState(false);
 	const [seen, setSeen] = useState(() => kept("code-used", me));
-	const on = (at: number, text: string) => text.replace("{date}", format.dateTime(at));
-
-	const stop = () => {
-		setStopping(true);
-		setFailed(undefined);
-		setAsking(false);
-		stopWayBack()
-			.then(
-				() => announce(say.stopped),
-				// Gone already, from the mail or another device: reading again says so.
-				(error) => setFailed(error === "unknown" ? undefined : said[failureOf(error)]),
-			)
-			.finally(() => {
-				setStopping(false);
-				onChanged();
-			});
-	};
+	const on = (at: number, text: string) => text.replace("{date}", format.day(at));
 
 	return (
 		<>
-			{me.asked_back && (
-				<Notice tone="danger" action={{ label: say.notMe, onAct: () => setAsking(true), busy: stopping }}>
-					{failed ? `${failed} ` : ""}
-					{on(me.asked_back.ready_at, say.asked)}
+			{me.held_until !== null && (
+				<Notice tone="warning" icon="lock">
+					{on(me.held_until, say.closed)}
+					{me.another ? ` ${say.confirm}` : ""}
 				</Notice>
 			)}
-			{/* A section of its own: the title of the dialog is a header, which in the one of the app would be a second. */}
-			<section>
-				<Dialog open={asking && !!me.asked_back} onClose={() => setAsking(false)} title={say.sure}>
-					{me.asked_back && (
-						<p>
-							{on(me.asked_back.asked_at, say.who).replace("{address}", me.asked_back.address)}
-							{me.asked_back.browser ? ` (${me.asked_back.browser})` : ""}
-						</p>
-					)}
-					<p>{say.block}</p>
-					<div className={look.choice}>
-						<Button kind="quiet" data-autofocus onClick={() => setAsking(false)}>
-							{say.keep}
-						</Button>
-						<Button kind="main" onClick={stop}>
-							{say.confirm}
-						</Button>
-					</div>
-				</Dialog>
-			</section>
+			{standing.joined && (
+				<Notice
+					tone="warning"
+					icon="check"
+					action={{ label: say.close, icon: "close", onAct: () => void joinedSaid() }}
+				>
+					{say.joined.replace("{team}", standing.joined)}
+				</Notice>
+			)}
 			{me.code_used_at !== null && me.code_used_at > seen && (
 				<Notice
 					tone="warning"
@@ -126,44 +116,151 @@ export function Warnings({ me, onChanged }: { me: Account; onChanged(): void }) 
 					{on(me.code_used_at, say.codeUsed)}
 				</Notice>
 			)}
-			{me.held_until !== null && <Notice tone="warning">{on(me.held_until, say.held)}</Notice>}
+			{/* A section of its own: the title of a dialog is a header, which in the one of the app would be a second. */}
+			<section>
+				<NewDevice waiting={me.waiting} onChanged={onChanged} />
+				<Invited shown={standing.invited} />
+			</section>
 		</>
+	);
+}
+
+/** One device that waits at a time. Closed without an answer it is asked again at the next start; the list keeps it. */
+function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; onChanged(): void }) {
+	const say = useWords(all);
+	const said = useWords(failures);
+	const [put, setPut] = useState<readonly string[]>([]);
+	const [busy, setBusy] = useState(false);
+	const [failed, setFailed] = useState<string>();
+	const device = waiting.find((one) => !put.includes(one.id));
+	useEffect(() => {
+		if (device) announce(say.newTitle[device.kind]);
+	}, [device, say]);
+
+	const answer = async (what: () => Promise<string | undefined>) => {
+		if (!device) return;
+		setBusy(true);
+		setFailed(undefined);
+		try {
+			const done = await what();
+			if (done) {
+				announce(done);
+				setPut((put) => [...put, device.id]);
+			}
+		} catch (error) {
+			setFailed(said[failureOf(error)]);
+		}
+		setBusy(false);
+		onChanged();
+	};
+
+	return (
+		<Dialog
+			open={!!device}
+			onClose={() => device && setPut((put) => [...put, device.id])}
+			title={device ? say.newTitle[device.kind] : ""}
+		>
+			{device && (
+				<>
+					<p>{say.newMore.replace("{name}", device.name)}</p>
+					{failed && <Notice tone="warning">{failed}</Notice>}
+					<div className={look.choice}>
+						<Button
+							kind="quiet"
+							busy={busy}
+							onClick={() =>
+								void answer(async () =>
+									(await signOutDevice(device.id, device.name)) ? say.thrown.replace("{name}", device.name) : undefined,
+								)
+							}
+						>
+							{say.no}
+						</Button>
+						<Button
+							kind="main"
+							data-autofocus
+							busy={busy}
+							onClick={() =>
+								void answer(async () => {
+									await admitDevice(device.id);
+									return say.admitted.replace("{name}", device.name);
+								})
+							}
+						>
+							{say.yes}
+						</Button>
+					</div>
+				</>
+			)}
+		</Dialog>
+	);
+}
+
+/** An invitation whose link was opened by somebody who is in already. */
+function Invited({ shown }: { shown: boolean }) {
+	const say = useWords(all);
+	const said = useWords(failures);
+	const [found, setFound] = useState<Invitation>();
+	const [busy, setBusy] = useState(false);
+	const [failed, setFailed] = useState<string>();
+	useEffect(() => {
+		if (!shown) return setFound(undefined);
+		invitation().then(
+			(read) => setFound(read ?? undefined),
+			() => {},
+		);
+	}, [shown]);
+	const open = shown && !!found;
+	const fill = (text: string) => text.replace("{by}", found?.by ?? "").replace("{team}", found?.team ?? "Vera");
+	const join = () => {
+		setBusy(true);
+		setFailed(undefined);
+		acceptInvitation()
+			.catch((error) => setFailed(said[failureOf(error)]))
+			.finally(() => setBusy(false));
+	};
+	return (
+		<Dialog open={open} onClose={() => void forgetInvitation()} title={fill(say.invitedTitle)}>
+			<p>{fill(say.invitedMore)}</p>
+			{failed && <Notice tone="warning">{failed}</Notice>}
+			<div className={look.choice}>
+				<Button kind="quiet" onClick={() => void forgetInvitation()}>
+					{say.notNow}
+				</Button>
+				<Button kind="main" data-autofocus busy={busy} onClick={join}>
+					{say.join}
+				</Button>
+			</div>
+		</Dialog>
 	);
 }
 
 /** Beside the place where a conversation starts, and never in its way. */
 export function CodesReminder({ me }: { me: Account }) {
 	const say = useWords(all);
-	const said = useWords(failures);
-	const shown = useShown();
 	const [put, setPut] = useState(() => kept("codes-later", me));
-	const [opening, setOpening] = useState(false);
-	const [failed, setFailed] = useState<string>();
-	// A closed vault takes no new codes, and without an account there is no passkey to lose.
-	if (accountless(me) || me.codes_left || me.held_until !== null || Date.now() - put < LATER_MS) return null;
+	const [making, setMaking] = useState(false);
+	const [made, setMade] = useState(false);
+	// Without a mailbox there is no way to lose, and a new device makes none.
+	const none = accountless(me) || !me.email || me.held_until !== null;
+	if (none || (!making && (made || me.codes_left || Date.now() - put < LATER_MS))) return null;
 	return (
-		<div className={look.codes}>
-			<p>{failed ?? (me.codes_left === 0 ? say.spent : say.codes)}</p>
-			<Button
-				busy={opening}
-				onClick={() => {
-					setOpening(true);
-					setFailed(undefined);
-					openWays(shown())
-						.catch((error) => setFailed(said[failureOf(error)]))
-						.finally(() => setOpening(false));
-				}}
-			>
-				{say.make}
-			</Button>
-			<IconButton
-				icon="close"
-				label={say.later}
-				onClick={() => {
-					keep("codes-later", me, Date.now());
-					setPut(Date.now());
-				}}
-			/>
-		</div>
+		<>
+			{!made && (
+				<div className={look.codes}>
+					<p>{me.codes_left === 0 ? say.spent : say.codes}</p>
+					<Button onClick={() => setMaking(true)}>{say.make}</Button>
+					<IconButton
+						icon="close"
+						label={say.later}
+						onClick={() => {
+							keep("codes-later", me, Date.now());
+							setPut(Date.now());
+						}}
+					/>
+				</div>
+			)}
+			<CodesDialog open={making} email={me.email} onClose={() => setMaking(false)} onMade={() => setMade(true)} />
+		</>
 	);
 }

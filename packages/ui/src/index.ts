@@ -1,6 +1,7 @@
 export { announce } from "./announce";
 export { Button, type ButtonKind, HeldButton, IconButton } from "./Button";
 export { Check, ChoiceCards, type Option, Segmented, Slider, Switch } from "./Choice";
+export { CodeField } from "./CodeField";
 export { Dialog } from "./Dialog";
 export {
 	type AgentColour,

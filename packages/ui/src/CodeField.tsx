@@ -1,0 +1,66 @@
+import { useId } from "react";
+import look from "./CodeField.module.css";
+import { Icon } from "./Icon";
+
+/** How many numbers a code has. */
+const LENGTH = 6;
+
+/**
+ * The six numbers of a mail, drawn as six places over one field: a paste and the system's autofill fill them at once.
+ * Whatever is written that is not a number is left out. `busy` while they are checked, and they say so by moving.
+ */
+export function CodeField({
+	label,
+	value,
+	onChange,
+	error,
+	busy = false,
+	autoFocus = false,
+}: {
+	label: string;
+	value: string;
+	onChange(value: string): void;
+	/** Why what is written cannot be used. */
+	error?: string | undefined;
+	busy?: boolean;
+	autoFocus?: boolean;
+}) {
+	const id = useId();
+	const wrong = `${id}wrong`;
+	return (
+		<div className={look.code}>
+			<label htmlFor={id} className="unseen">
+				{label}
+			</label>
+			<div className={look.places} data-busy={busy || undefined} data-wrong={error ? "" : undefined}>
+				<input
+					id={id}
+					value={value}
+					inputMode="numeric"
+					autoComplete="one-time-code"
+					spellCheck={false}
+					// biome-ignore lint/a11y/noAutofocus: asked for where it is the one field of the screen
+					autoFocus={autoFocus}
+					readOnly={busy}
+					aria-busy={busy || undefined}
+					aria-invalid={!!error}
+					aria-describedby={error ? wrong : undefined}
+					onChange={(event) => onChange(event.target.value.replace(/\D/g, "").slice(0, LENGTH))}
+				/>
+				{Array.from({ length: LENGTH }, (_, at) => (
+					// The places are where they stand: never moved, never taken out.
+					// biome-ignore lint/suspicious/noArrayIndexKey: as above
+					<span key={at} aria-hidden="true" data-next={at === value.length ? "" : undefined}>
+						{value[at]}
+					</span>
+				))}
+			</div>
+			{error && (
+				<p id={wrong} className={look.error}>
+					<Icon name="warning" />
+					{error}
+				</p>
+			)}
+		</div>
+	);
+}

@@ -5,8 +5,11 @@ import type { Account } from "./generated/Account";
 import type { Approved } from "./generated/Approved";
 import type { ComputerId } from "./generated/ComputerId";
 import type { DeviceSession } from "./generated/DeviceSession";
+import type { Entrance } from "./generated/Entrance";
+import type { Invitation } from "./generated/Invitation";
 import type { JoinAsking } from "./generated/JoinAsking";
 import type { Owner } from "./generated/Owner";
+import type { Passkey } from "./generated/Passkey";
 import type { PermissionSettings } from "./generated/PermissionSettings";
 import type { Permissions } from "./generated/Permissions";
 import type { SessionId } from "./generated/SessionId";
@@ -21,9 +24,12 @@ export type { Approved } from "./generated/Approved";
 export type { ComputerId } from "./generated/ComputerId";
 export type { DeviceKind } from "./generated/DeviceKind";
 export type { DeviceSession } from "./generated/DeviceSession";
+export type { Entrance } from "./generated/Entrance";
 export type { Failure } from "./generated/Failure";
+export type { Invitation } from "./generated/Invitation";
 export type { JoinAsking } from "./generated/JoinAsking";
 export type { Owner } from "./generated/Owner";
+export type { Passkey } from "./generated/Passkey";
 export type { PermissionSettings } from "./generated/PermissionSettings";
 export type { Permissions } from "./generated/Permissions";
 export type { SessionId } from "./generated/SessionId";
@@ -44,15 +50,42 @@ export const owner = () => invoke<Owner>("owner");
 export const enterAsOwner = (name: string | null, language: string) =>
 	invoke<void>("enter_as_owner", { name, language });
 
-/** Opens the system's browser to sign in; called again while waiting, it opens it again. */
+/** What the way in shows: what the server offers, and what this device remembers. */
+export const entrance = () => invoke<Entrance>("entrance");
+/** The invitation whose link was opened here; nothing when there is none. */
+export const invitation = () => invoke<Invitation | null>("invitation");
+export const acceptInvitation = () => invoke<void>("accept_invitation");
+export const forgetInvitation = () => invoke<void>("forget_invitation");
+/** The team just joined has been said. */
+export const joinedSaid = () => invoke<void>("joined_said");
+/** Six numbers by mail, which only this app can type; again, they replace the ones before. */
+export const askNumbers = (email: string, language: string) => invoke<void>("ask_numbers", { email, language });
+/** The address was wrong: its numbers are waited for no more. */
+export const forgetNumbers = () => invoke<void>("forget_numbers");
+/** True when the name of somebody new is asked, which then goes with the same numbers. */
+export const typeNumbers = (code: string, name: string | null) => invoke<boolean>("type_numbers", { code, name });
+/** The name of somebody new whom the outside provider let in. */
+export const nameNewcomer = (name: string) => invoke<void>("name_newcomer", { name });
+/** Opens the browser at the outside provider, which brings the person straight back. */
+export const signInOutside = (shown: Shown) => invoke<void>("sign_in_outside", shown);
+/** Opens the browser to get back with a recovery code, for whoever has no mailbox any more. */
+export const comeBack = (shown: Shown) => invoke<void>("come_back", shown);
+/** Opens the browser to sign in with a fingerprint; called again while waiting, it opens it again. */
 export const signIn = (shown: Shown) => invoke<void>("sign_in", shown);
+/** Opens the browser to keep a fingerprint on this device. */
+export const saveFinger = (shown: Shown) => invoke<void>("save_finger", shown);
+export const passkeys = () => invoke<Passkey[]>("passkeys");
+export const removePasskey = (id: string) => invoke<void>("remove_passkey", { id });
+/** Six numbers to the account's mailbox, before new recovery codes. */
+export const askCodes = () => invoke<void>("ask_codes");
+export const makeCodes = (code: string) => invoke<string[]>("make_codes", { code });
+/** A yes to a new device: it may use passwords and connected accounts. */
+export const admitDevice = (device: SessionId) => invoke<void>("admit_device", { device });
 export const cancelSignIn = () => invoke<void>("cancel_sign_in");
 /** Signs this device out and erases its copy. */
 export const signOut = () => invoke<void>("sign_out");
 
 export const account = () => invoke<Account>("account");
-/** "It was not me", to a request to come back into the account by mail. */
-export const stopWayBack = () => invoke<void>("stop_way_back");
 /** This device first, then the others. */
 export const devices = () => invoke<DeviceSession[]>("devices");
 /** What new conversations take, and the models that can decide in auto. */
@@ -79,5 +112,3 @@ export const lookComputer = (code: string) => invoke<JoinAsking>("look_computer"
 export const approveComputer = (request: string) => invoke<Approved>("approve_computer", { request });
 /** Says no to the computer that asks: it is told at once. */
 export const refuseComputer = (request: string) => invoke<void>("refuse_computer", { request });
-/** Opens in the browser the server's page of the ways of signing in. */
-export const openWays = (shown: Shown) => invoke<void>("open_ways", shown);

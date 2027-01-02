@@ -90,6 +90,7 @@ const all = words({
 		later_why: "Il server è occupato.",
 		unknown: "Non esiste più.",
 		answered: "Aveva già una risposta.",
+		held: "Questo dispositivo è nuovo: serve prima un sì da un tuo dispositivo.",
 	},
 	en: {
 		agent: "Agent",
@@ -129,6 +130,7 @@ const all = words({
 		later_why: "The server is busy.",
 		unknown: "It no longer exists.",
 		answered: "It already had an answer.",
+		held: "This device is new: it needs a yes from a device of yours first.",
 	},
 });
 

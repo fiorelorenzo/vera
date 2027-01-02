@@ -1,0 +1,77 @@
+.code {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+	width: 100%;
+}
+.places {
+	position: relative;
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: var(--space-1-5);
+}
+.places span {
+	display: grid;
+	place-items: center;
+	min-height: var(--button-tall);
+	border-radius: var(--radius-item);
+	background: var(--surface);
+	font: var(--text-heading);
+	font-variant-numeric: tabular-nums;
+}
+/* The field itself is over them, and shows nothing of its own: it takes the keys, the paste and the autofill. */
+.places input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	color: transparent;
+	caret-color: transparent;
+	/* Never a zoom of the phone on focus. */
+	font: var(--text-body);
+	letter-spacing: var(--tracking-title);
+}
+.places input::selection {
+	background: transparent;
+	color: transparent;
+}
+.places:focus-within span[data-next] {
+	box-shadow: 0 0 0 var(--stroke) var(--ring);
+	/* Shows where the system paints its own colours, which has no shadows. */
+	outline: var(--focus-width) solid transparent;
+}
+.places[data-wrong] span {
+	box-shadow: 0 0 0 var(--stroke) var(--danger);
+}
+/* A wait moves, one place after the other. */
+.places[data-busy] span {
+	animation: wait var(--move-sway) ease-in-out infinite;
+}
+.places[data-busy] span:nth-child(3n) {
+	animation-delay: calc(var(--move-sway) / 6);
+}
+.places[data-busy] span:nth-child(3n + 1) {
+	animation-delay: calc(var(--move-sway) / 3);
+}
+@keyframes wait {
+	50% {
+		opacity: 0.45;
+	}
+}
+/* Softly: it still changes, slower. */
+@media (prefers-reduced-motion: reduce) {
+	.places[data-busy] span {
+		animation-duration: var(--move-breath-asleep);
+		animation-delay: 0s;
+	}
+}
+.error {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-2);
+	font: var(--text-small);
+	color: var(--danger);
+}

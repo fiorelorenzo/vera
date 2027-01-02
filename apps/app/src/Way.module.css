@@ -1,4 +1,5 @@
 .way {
+	position: relative;
 	display: grid;
 	align-content: center;
 	justify-items: center;
@@ -11,14 +12,14 @@
 /* The face is there first; the words and the button come in softly after it, and can be pressed at once. */
 .way > h1,
 .way > p,
-.actions {
+.way > .actions {
 	animation: come var(--move-rise) var(--ease) backwards;
 	animation-delay: var(--come-title);
 }
 .way > p {
 	animation-delay: var(--come-words);
 }
-.actions {
+.way > .actions {
 	animation-delay: var(--come-button);
 }
 @keyframes come {
@@ -51,7 +52,7 @@
 @media (prefers-reduced-motion: reduce) {
 	.way > h1,
 	.way > p,
-	.actions {
+	.way > .actions {
 		animation: none;
 	}
 }
@@ -85,11 +86,42 @@
 	width: 100%;
 	max-width: var(--entry);
 }
-.actions .enter {
+/* The provider's button: its own drawing and name, on a white surface. */
+.actions .outside {
 	min-height: var(--button-tall);
 	border-radius: var(--radius-row);
 	background: var(--surface);
 	font-weight: var(--weight-strong);
+}
+.outside img {
+	width: var(--icon);
+	height: var(--icon);
+}
+.actions .or,
+.actions .hint {
+	justify-self: center;
+	max-width: var(--measure-text);
+	color: var(--muted);
+	font: var(--text-small);
+	text-align: center;
+}
+.actions .link {
+	justify-self: center;
+	color: var(--muted);
+	font: var(--text-small);
+	text-decoration: underline;
+}
+.way > p strong {
+	color: var(--ink);
+	overflow-wrap: anywhere;
+}
+.way > p.invited {
+	margin-bottom: calc(-1 * var(--space-2));
+}
+.back {
+	position: absolute;
+	inset-block-start: calc(var(--space-2) + env(safe-area-inset-top));
+	inset-inline-start: var(--space-2);
 }
 /* A form is read and written from the left, and its button is as tall as the one that signs in. */
 form.actions {

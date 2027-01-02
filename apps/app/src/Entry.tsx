@@ -23,7 +23,7 @@ export function Entry() {
 		if (signedOut) history.replaceState(null, "");
 	}, [signedOut]);
 
-	// Who comes in from the browser is greeted on the way: the screen stays a moment over Today, and leaves.
+	// Who comes in is greeted on the way: the screen stays a moment over Today, and leaves.
 	const [last, setLast] = useState<Outside>();
 	const [arriving, setArriving] = useState(false);
 	const outside = access && access.is !== "signed_in" && access.is !== "stopped" ? access : undefined;
@@ -32,9 +32,7 @@ export function Entry() {
 		setArriving(false);
 	}
 	if (access?.is === "signed_in" && last && !arriving) {
-		// On one's own machine the press goes from signed out straight to in.
-		if ((last.is !== "signed_out" || connect) && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-			setArriving(true);
+		if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setArriving(true);
 		else setLast(undefined);
 	}
 

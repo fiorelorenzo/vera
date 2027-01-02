@@ -1,9 +1,10 @@
 /**
- * The way in on the person's own machine, with no account to make: their name the first time, then one press. Anywhere
- * else it is `SignIn`.
+ * The way in. Anywhere but the person's own machine it is `SignIn`. There, the first time, an account is made where
+ * the server offers one, with "try without an account" under it; where it offers none, or once they are let in, their
+ * name is asked once and then one press gets them in, with no account to make.
  */
-import { enterAsOwner, type Failure, type Owner, owner } from "@vera/client";
-import { announce, Button, Field, LanguageContext, type Mood, Notice, useWords, words } from "@vera/ui";
+import { enterAsOwner, entrance, type Failure, type Owner, owner } from "@vera/client";
+import { announce, Button, Field, IconButton, LanguageContext, type Mood, Notice, useWords, words } from "@vera/ui";
 import { type FormEvent, useContext, useEffect, useState } from "react";
 import { failureOf, failures } from "./failures";
 import { type Outside, SignIn } from "./SignIn";
@@ -21,6 +22,7 @@ const all = words({
 		back: "Rieccoti",
 		enter: "Entra come {name}",
 		without: "Niente account. Resta tutto su questo Mac: niente telefono, team o copia se si rompe.",
+		account: "Torna all'account",
 		ended: "L'accesso era terminato e la copia su questo Mac è stata cancellata: la ritrovi entrando.",
 		kept: "Alcuni messaggi non erano partiti: restano qui e partono quando entri.",
 	},
@@ -34,6 +36,7 @@ const all = words({
 		back: "Welcome back",
 		enter: "Sign in as {name}",
 		without: "No account. Everything stays on this Mac: no phone, no team, no copy if it breaks.",
+		account: "Back to the account",
 		ended: "Your access had ended and the copy on this Mac was erased: signing in brings it back.",
 		kept: "Some messages had not left: they stay here and leave once you are in.",
 	},
@@ -54,6 +57,9 @@ type Props = {
 
 export function Welcome({ access, arriving, onArrived, onEntering }: Props) {
 	const [who, setWho] = useState<Owner>();
+	/** Whether the server of this machine offers an account: unknown until asked. */
+	const [offers, setOffers] = useState<boolean>();
+	const [without, setWithout] = useState(false);
 	useEffect(() => {
 		let live = true;
 		let timer = 0;
@@ -72,10 +78,38 @@ export function Welcome({ access, arriving, onArrived, onEntering }: Props) {
 			window.clearTimeout(timer);
 		};
 	}, []);
-	if (!who) return null;
-	if (who.is === "absent") return <SignIn access={access} arriving={arriving} onArrived={onArrived} />;
-	const note = access.is === "entering" ? null : access.note;
-	return <Own who={who} note={note} arriving={arriving} onArrived={onArrived} onEntering={onEntering} />;
+	const first = who?.is === "new";
+	useEffect(() => {
+		if (!first) return;
+		entrance().then(
+			(door) => setOffers(door.mail || door.outside !== null),
+			() => setOffers(false),
+		);
+	}, [first]);
+	if (!who || (first && offers === undefined)) return null;
+	const note = access.is === "signed_out" || access.is === "waiting" ? access.note : null;
+	// On the way to an account already, or on a machine that offers one and was not refused.
+	const account = who.is === "absent" || access.is !== "signed_out" || (first && offers && !without);
+	if (account) {
+		return (
+			<SignIn
+				access={access}
+				arriving={arriving}
+				onArrived={onArrived}
+				without={who.is === "absent" ? undefined : () => setWithout(true)}
+			/>
+		);
+	}
+	return (
+		<Own
+			who={who}
+			note={note}
+			arriving={arriving}
+			onArrived={onArrived}
+			onEntering={onEntering}
+			onAccount={offers ? () => setWithout(false) : undefined}
+		/>
+	);
 }
 
 function Own({
@@ -84,9 +118,12 @@ function Own({
 	arriving,
 	onArrived,
 	onEntering,
+	onAccount,
 }: Omit<Props, "access"> & {
 	who: Exclude<Owner, { is: "absent" }>;
 	note: Extract<Outside, { note: unknown }>["note"];
+	/** Back to making an account, where one is offered. */
+	onAccount: (() => void) | undefined;
 }) {
 	const say = useWords(all);
 	const said = useWords(failures);
@@ -131,6 +168,9 @@ function Own({
 	else if (starting || busy) mood = "busy";
 	return (
 		<Way arriving={arriving} onArrived={onArrived} mood={mood} attending={attending}>
+			{who.is === "new" && onAccount && (
+				<IconButton icon="back" label={say.account} className={look.back ?? ""} onClick={onAccount} />
+			)}
 			<h1>{title}</h1>
 			{/* Said as the name is asked: what one goes without, not as a warning. */}
 			{who.is === "new" && <p>{say.without}</p>}

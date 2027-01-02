@@ -1,0 +1,22 @@
+.codes {
+	display: grid;
+	gap: var(--space-3);
+}
+/* Short lines to copy, in two columns. */
+.codes ol {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(var(--card-min), 1fr));
+	gap: var(--space-1-5);
+	border-radius: var(--radius-panel);
+	background: var(--surface-2);
+	padding: var(--space-4);
+	list-style: none;
+	font: var(--text-code);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+.choice {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}
