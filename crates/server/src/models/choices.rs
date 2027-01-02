@@ -83,6 +83,7 @@ async fn shown(
             ModelRow {
                 kind,
                 chain: chain.into_iter().map(|pick| mine.shown(pick)).collect(),
+                unseeing: mine.unseeing(&choice, kind),
             }
         })
         .collect();

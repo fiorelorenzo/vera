@@ -138,6 +138,7 @@ impl Models {
                         to: mine.said(first),
                         why: Some(fault_of(mine.state(meant))?),
                         paid: mine.by_use(SecretId(first.account)),
+                        unseeing: mine.images(first) == Some(false),
                     })
                 })
                 // Money that begins to be spent is said, also with nothing before to have fallen back from.
@@ -260,6 +261,9 @@ impl Models {
             paid: went
                 .as_ref()
                 .is_some_and(|pick| mine.by_use(SecretId(pick.account))),
+            unseeing: went
+                .as_ref()
+                .is_some_and(|pick| mine.images(pick) == Some(false)),
         }
     }
 

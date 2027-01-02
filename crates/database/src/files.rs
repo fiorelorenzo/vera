@@ -89,6 +89,19 @@ impl Database {
         whole(&mut tx, conversation, file).await
     }
 
+    /// Whether the person has sent a picture in the conversation.
+    pub async fn has_picture(&self, me: AccountId, conversation: ConversationId) -> Result<bool> {
+        let mut tx = self.seen_by(me).await?;
+        let held = sqlx::query_scalar(
+            "select exists (select from file where conversation_id = $1 and shown and not agent
+                 and media not in ('pdf', 'other'))",
+        )
+        .bind(conversation.0)
+        .fetch_one(&mut *tx)
+        .await?;
+        Ok(held)
+    }
+
     /// A file of a conversation this computer has, for the agent that works in it.
     pub async fn runner_file(
         &self,

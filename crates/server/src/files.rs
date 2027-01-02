@@ -8,7 +8,7 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    body::Bytes,
+    body::{Body, Bytes},
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
@@ -17,9 +17,14 @@ use axum::{
 use serde::Deserialize;
 use std::{
     collections::HashMap,
+    convert::Infallible,
     sync::{Arc, LazyLock, Mutex, PoisonError},
+    time::Duration,
 };
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore, mpsc},
+    time,
+};
 use vera_database::{Error, FilePart};
 use vera_protocol::{ConversationId, FILE_PART, FileId, Refusal, Uploaded};
 
@@ -45,13 +50,28 @@ async fn turn(who: uuid::Uuid) -> Result<Turn, StatusCode> {
     Ok([own, all])
 }
 
-/// The content with its turn, which is over when the last of it has gone out, not when it is handed to be sent.
-struct Going(Vec<u8>, #[allow(dead_code)] Turn);
+/// A download whose reader takes nothing for this long is given up, or it would keep its turn for ever.
+const STALLED: Duration = Duration::from_secs(60);
+const PIECE: usize = 64 * 1024;
 
-impl AsRef<[u8]> for Going {
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
+/// The content a piece at a time, with its turn, which is over when the reader has the last of it or has stopped
+/// taking any. Each piece is a copy, so that a reader that stopped does not keep the whole file in memory.
+fn going(content: Vec<u8>, turn: Turn) -> Body {
+    let (to, mut from) = mpsc::channel(1);
+    tokio::spawn(async move {
+        let _turn = turn;
+        for piece in content.chunks(PIECE) {
+            let piece = Bytes::copy_from_slice(piece);
+            let sent = time::timeout(STALLED, to.send(Ok::<_, Infallible>(piece))).await;
+            if !matches!(sent, Ok(Ok(()))) {
+                return;
+            }
+        }
+        drop(content);
+        // The last piece has its time to be taken too.
+        let _ = time::timeout(STALLED, to.reserve()).await;
+    });
+    Body::from_stream(futures_util::stream::poll_fn(move |cx| from.poll_recv(cx)))
 }
 
 #[derive(Deserialize)]
@@ -100,15 +120,17 @@ fn status(error: Error) -> StatusCode {
     }
 }
 
+/// With its length said, a download that was given up is seen to be cut.
 fn bytes(content: Vec<u8>, turn: Turn) -> Response {
     (
         [
-            (header::CONTENT_TYPE, "application/octet-stream"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::CONTENT_DISPOSITION, "attachment"),
-            (header::CACHE_CONTROL, "no-store"),
+            (header::CONTENT_LENGTH, content.len().to_string()),
+            (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+            (header::CONTENT_DISPOSITION, "attachment".to_owned()),
+            (header::CACHE_CONTROL, "no-store".to_owned()),
         ],
-        Bytes::from_owner(Going(content, turn)),
+        going(content, turn),
     )
         .into_response()
 }
@@ -171,4 +193,67 @@ async fn computer_read(
         .await
         .map_err(status)?;
     Ok(bytes(content, turn))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use futures_util::StreamExt;
+    use uuid::Uuid;
+
+    async fn waits<T>(future: impl Future<Output = T>) -> bool {
+        time::timeout(Duration::from_millis(1), future)
+            .await
+            .is_err()
+    }
+
+    /// A place that should be free: waited for a little, so that one never given back fails and does not hang.
+    async fn given(who: Uuid) -> Turn {
+        let turn = time::timeout(Duration::from_secs(1), turn(who)).await;
+        turn.expect("the place was not given back").unwrap()
+    }
+
+    /// One test, since the places in all are the process's: six for one, thirty-two for everybody, and a download
+    /// that gives its place back when its reader has it or stops taking it.
+    #[tokio::test(start_paused = true)]
+    async fn transfers_are_so_many_at_once_and_a_stalled_download_gives_its_place_back() {
+        let one = Uuid::from_u128(1);
+        let mut held = Vec::new();
+        for _ in 0..EACH {
+            held.push(turn(one).await.unwrap());
+        }
+        assert!(waits(turn(one)).await, "a seventh of one person went");
+        for other in 0..(32 - EACH) {
+            held.push(turn(Uuid::from_u128(10 + other as u128)).await.unwrap());
+        }
+        let last = Uuid::from_u128(2);
+        assert!(waits(turn(last)).await, "a thirty-third went");
+
+        // A reader slower than a piece in fifty seconds keeps its place to the last byte.
+        let content: Vec<u8> = (0..3 * PIECE).map(|n| (n % 251) as u8).collect();
+        let slow = held.pop().unwrap();
+        let mut pieces = going(content.clone(), slow).into_data_stream();
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            time::sleep(STALLED - Duration::from_secs(10)).await;
+            assert!(waits(turn(last)).await, "the place went while bytes moved");
+            got.extend(pieces.next().await.unwrap().unwrap());
+        }
+        assert_eq!(got, content);
+        assert!(pieces.next().await.is_none());
+        held.push(given(last).await);
+
+        // One that takes nothing loses it, and what comes after is cut short.
+        let stalled = held.pop().unwrap();
+        let mut pieces = going(content.clone(), stalled).into_data_stream();
+        time::sleep(STALLED + Duration::from_secs(1)).await;
+        held.push(given(last).await);
+        let mut got = 0;
+        while let Some(piece) = pieces.next().await {
+            got += piece.unwrap().len();
+        }
+        assert!(got < content.len(), "{got}");
+    }
 }

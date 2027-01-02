@@ -157,6 +157,7 @@ export function Start({
 				placeholder={job ? say.job : fixed ? `${say.write} ${fixed.name}` : say.ask}
 				disabled={!space}
 				focus={focus}
+				reader={agent && { agent: agent.id, name: agent.name, chat: !job }}
 				before={
 					folders &&
 					agent && (

@@ -25,4 +25,8 @@ back_at: number | null,
 /**
  * Paid by use, and not by a plan.
  */
-by_use: boolean, };
+by_use: boolean, 
+/**
+ * It takes pictures. Nothing when its account has not said which models it has.
+ */
+images: boolean | null, };

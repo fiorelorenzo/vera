@@ -18,6 +18,8 @@ pub struct Listed {
     pub class: String,
     /// The version in its name, `[5, 6]` of `claude-opus-5-6`.
     pub revision: Vec<u32>,
+    /// It takes pictures, as omp's catalogue says.
+    pub images: bool,
 }
 
 /// An account as the rule sees it.
@@ -161,6 +163,21 @@ pub fn suggested(profile: ModelProfile, kind: ModelKind, sources: &[Source]) -> 
         .collect()
 }
 
+/// What the profile takes among the models that take pictures, for words that come with one.
+#[must_use]
+pub fn seeing(profile: ModelProfile, kind: ModelKind, sources: &[Source]) -> Option<ModelPick> {
+    let kept: Vec<Vec<Listed>> = sources
+        .iter()
+        .map(|s| s.models.iter().filter(|m| m.images).cloned().collect())
+        .collect();
+    let sources: Vec<Source> = sources
+        .iter()
+        .zip(&kept)
+        .map(|(source, models)| Source { models, ..*source })
+        .collect();
+    suggested(profile, kind, &sources).into_iter().next()
+}
+
 /// The roles of omp that each kind of work stands for, with the chain of each: omp's own settings `modelRoles` and
 /// `retry.fallbackChains` are written from them. Helpers do parts of a job, so they work as a job does.
 #[must_use]
@@ -204,6 +221,7 @@ mod tests {
                 "openai".into()
             },
             revision,
+            images: true,
         }
     }
 
@@ -371,6 +389,26 @@ mod tests {
         assert_eq!(
             chain(ModelProfile::Balanced, ModelKind::Check, &both)[0],
             "claude-haiku-5-5"
+        );
+    }
+
+    #[test]
+    fn pictures_go_to_what_the_profile_takes_among_the_models_that_see() {
+        let mut blind = claude();
+        blind.iter_mut().for_each(|m| m.images = false);
+        let mut some = chatgpt();
+        some.iter_mut()
+            .for_each(|m| m.images = m.id != "gpt-6.2-sol");
+        let sources = [
+            source(1, "anthropic", false, 1, &blind),
+            source(2, "openai-codex", false, 2, &some),
+        ];
+        let pick = seeing(ModelProfile::Balanced, ModelKind::Complex, &sources).unwrap();
+        assert_eq!(pick.account.as_u128(), 2);
+        assert!(some.iter().any(|m| m.id == pick.model && m.images));
+        assert_eq!(
+            seeing(ModelProfile::Balanced, ModelKind::Chat, &sources[..1]),
+            None
         );
     }
 }

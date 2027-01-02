@@ -84,6 +84,7 @@ const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
 		to: "model-5",
 		why: { is: "limited", back_at: null },
 		paid: false,
+		unseeing: false,
 	},
 	back: { notice: "back", to: "model-6" },
 	said: { notice: "said", error: true, text: "text-6" },

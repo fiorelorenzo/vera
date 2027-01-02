@@ -636,7 +636,8 @@ impl Link {
             job.opens = opens;
             job.first = plan.first;
         }
-        if let Some(notice) = plan.notice {
+        if let Some(mut notice) = plan.notice {
+            self.of_pictures(conversation, &mut notice).await?;
             let telling = Some((looked.turned, notice));
             if job.told != telling {
                 if let Some((_, notice)) = &telling {
@@ -653,8 +654,27 @@ impl Link {
         Ok(given)
     }
 
+    /// That a model cannot see is said only where there is a picture for it not to see.
+    async fn of_pictures(
+        &mut self,
+        conversation: ConversationId,
+        notice: &mut Notice,
+    ) -> Result<(), End> {
+        if let Notice::FellBack { unseeing, .. } = notice
+            && *unseeing
+        {
+            let person = self.runner.account;
+            *unseeing = turn!(self, self.db.has_picture(person, conversation))?;
+        }
+        Ok(())
+    }
+
     /// A report as the conversation keeps it: a computer says which model passed to which as omp names them.
-    async fn worded(&mut self, report: Report) -> Result<Report, End> {
+    async fn worded(
+        &mut self,
+        conversation: ConversationId,
+        report: Report,
+    ) -> Result<Report, End> {
         let (
             Report::Add {
                 what:
@@ -668,7 +688,8 @@ impl Link {
             return Ok(report);
         };
         let accounts = turn!(self, self.db.provider_accounts(self.runner.account))?;
-        let notice = models.fell_back(&accounts, from, to, *why);
+        let mut notice = models.fell_back(&accounts, from, to, *why);
+        self.of_pictures(conversation, &mut notice).await?;
         Ok(Report::Add {
             what: What::Notice { notice },
         })
@@ -742,7 +763,7 @@ impl Link {
                 seq,
                 report,
             } => {
-                let report = self.worded(report).await?;
+                let report = self.worded(conversation, report).await?;
                 let taken = turn!(
                     self,
                     self.db

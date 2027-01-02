@@ -39,6 +39,8 @@ vera-vault.workspace = true
 webauthn-rs.workspace = true
 
 [dev-dependencies]
+# Time stands still where a download is given up.
+tokio = { workspace = true, features = ["test-util"] }
 # The releases of the runner the tests sign with keys of their own.
 minisign.workspace = true
 # A stand-in for an outside provider signs with a key of its own; the passkeys bring OpenSSL already.

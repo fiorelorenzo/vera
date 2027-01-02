@@ -664,6 +664,9 @@ export function Talk({
 										</>
 									}
 									focus={focus}
+									reader={
+										yours && agent && listed ? { agent: agent.id, name: agent.name, chat: listed.chat } : undefined
+									}
 									onSend={async (text) => {
 										await (queued ? queue : send)(id, text, id);
 										setSent((n) => n + 1);

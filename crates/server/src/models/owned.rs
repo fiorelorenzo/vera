@@ -4,9 +4,10 @@
 use super::{Models, lists::Known};
 use std::collections::HashMap;
 use vera_database::{ProviderAccount, SecretId};
-use vera_domain::models::{Source, suggested};
+use vera_domain::models::{Source, seeing, suggested};
 use vera_protocol::{
-    Fault, LONGEST_CHAIN, ModelChoice, ModelKind, ModelPick, ModelShown, ModelState, Notice,
+    Fault, LONGEST_CHAIN, ModelChoice, ModelInstead, ModelKind, ModelPick, ModelShown, ModelState,
+    ModelUnseeing, Notice,
 };
 
 /// How many of the last hexadecimal digits of an account's id tell it from another of its provider.
@@ -153,6 +154,51 @@ impl<'a> Owned<'a> {
         }
     }
 
+    /// Whether the model takes pictures, where its account said which models it has.
+    pub fn images(&self, pick: &ModelPick) -> Option<bool> {
+        let models = self.models.lists.kept(SecretId(pick.account))?;
+        models.iter().find(|m| m.id == pick.model).map(|m| m.images)
+    }
+
+    /// Of the chain of a kind of work, when the one that would answer now cannot take pictures: that one, and the
+    /// model that can with the chain it then heads. One already in the chain comes first, then the profile's among
+    /// those that see and answer now, which spends no money the chains may not.
+    pub fn unseeing(&self, choice: &ModelChoice, kind: ModelKind) -> Option<ModelUnseeing> {
+        let chain = self.chain(choice, kind).picks;
+        let ready = |pick: &&ModelPick| self.state(pick) == ModelState::Ready;
+        let first = chain.iter().find(ready).or_else(|| chain.first())?;
+        if self.images(first) != Some(false) {
+            return None;
+        }
+        let held = chain
+            .iter()
+            .filter(ready)
+            .find(|pick| self.images(pick) == Some(true))
+            .cloned();
+        let instead = held.or_else(|| {
+            let mut sources = self.sources();
+            sources.retain(|s| {
+                let account = self.account(SecretId(s.account));
+                account.is_some_and(|a| self.models.fault(a).is_none())
+            });
+            seeing(choice.profile, kind, &sources)
+        });
+        Some(ModelUnseeing {
+            model: self.shown(first.clone()),
+            instead: instead.map(|pick| {
+                let rest = chain.iter().filter(|other| **other != pick);
+                ModelInstead {
+                    chain: std::iter::once(&pick)
+                        .chain(rest)
+                        .take(LONGEST_CHAIN)
+                        .cloned()
+                        .collect(),
+                    model: self.shown(pick),
+                }
+            }),
+        })
+    }
+
     fn serves(&self, pick: &ModelPick) -> bool {
         matches!(self.state(pick), ModelState::Ready | ModelState::Limited)
     }
@@ -295,6 +341,7 @@ impl<'a> Owned<'a> {
             state: self.state(&pick),
             back_at,
             by_use: self.by_use(SecretId(pick.account)),
+            images: self.images(&pick),
             pick,
         }
     }

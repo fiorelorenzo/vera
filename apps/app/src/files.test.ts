@@ -5,7 +5,19 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "puppeteer-core";
 import { expect, test } from "vitest";
-import { atWork, calls, did, has, open, openTalk, press, type Shown, serveApp, settle } from "../test/harness";
+import {
+	announced,
+	atWork,
+	calls,
+	did,
+	has,
+	open,
+	openTalk,
+	press,
+	type Shown,
+	serveApp,
+	settle,
+} from "../test/harness";
 
 serveApp();
 
@@ -52,6 +64,17 @@ async function give(page: Page, how: "drop" | "paste", files: { name: string; si
 	);
 }
 
+/** The file is in the field and taken in: until then Enter is not taken, and the tile is there before. */
+const taken = (page: Page, name: string) =>
+	page.waitForFunction(
+		(name) => {
+			const cross = document.querySelector(`[data-file] button[aria-label="Togli ${name}"]`);
+			return cross && !cross.closest("[data-file]")?.hasAttribute("data-wait-of");
+		},
+		{},
+		name,
+	);
+
 const sent = async (page: Page) => {
 	await page.waitForFunction(() => !Object.keys(window.core.state.attached).length);
 	return page.evaluate(() => {
@@ -66,7 +89,10 @@ test("files pasted, dropped and chosen wait above the field, and leave with the 
 	await openTalk(page, "Catalogo di primavera");
 	await give(page, "paste", [{ name: "image.png", picture: true }]);
 	await page.waitForSelector("[data-file] img");
+	// Who does not see the field hears what went into it.
+	await announced(page, "Allegato: image.png");
 	await give(page, "drop", [{ name: "Preventivo.pdf" }, { name: "Listino.xlsx" }]);
+	await announced(page, "Allegato: Preventivo.pdf, Listino.xlsx");
 	const chooser = await page.$("input[type=file]");
 	await chooser?.uploadFile(join(import.meta.dirname, "files.test.ts"));
 	await page.waitForFunction(() => document.querySelectorAll("[data-file]").length === 4);
@@ -112,6 +138,57 @@ test("a file over the limit and one too many are not taken, and the field says w
 	await page.done();
 }, 60_000);
 
+test("the file that was refused is named, in the field and in the message that did not go", async () => {
+	const unread = await open({ state: atWork([]), fails: { attach_file: "unreadable" } });
+	await openTalk(unread, "Catalogo di primavera");
+	await give(unread, "drop", [{ name: "Verbale.pdf" }]);
+	await has(unread, "Non riesco ad allegare Verbale.pdf.");
+	expect(await unread.$$("[data-file]")).toHaveLength(0);
+	await unread.done();
+
+	const file = (id: string, name: string) => ({ id, name, bytes: 1, media: "other" });
+	const back = {
+		asked: { kind: "message", conversation: "c2", message: "r1" },
+		conversation: "c2",
+		text: "Ecco i due",
+		why: "too_long",
+		files: [file("f1", "nota.txt"), file("f2", "video.mov")],
+		refused_file: "f2",
+	};
+	const page = await open({ state: { ...atWork([]), returned: [back] } });
+	await openTalk(page, "Visita al cantiere");
+	await has(page, "Questo non è passato");
+	const marked = await page.$$eval("main [data-file]", (tiles) =>
+		tiles.filter((tile) => tile.textContent?.includes("Questo non è passato")).map((tile) => tile.textContent),
+	);
+	expect(marked).toHaveLength(1);
+	expect(marked[0]).toContain("video.mov");
+	await page.done();
+}, 60_000);
+
+test("the end of a long name is seen on a phone, and a link dragged onto the window is no file", async () => {
+	const page = await open(world(), { width: 390 });
+	await openTalk(page, "Catalogo di primavera");
+	await give(page, "drop", [{ name: "Preventivo per la ristrutturazione completa di Studio Nord versione 3.pdf" }]);
+	await page.waitForSelector("[data-file]");
+	const seen = await page.$eval("[data-file] [title]", (name) => {
+		const ending = name.lastElementChild as HTMLElement;
+		const tile = name.closest("[data-file]") as HTMLElement;
+		const [end, box] = [ending.getBoundingClientRect(), tile.getBoundingClientRect()];
+		return { text: ending.textContent, inside: end.width > 0 && end.right <= box.right && end.left >= box.left };
+	});
+	expect(seen).toEqual({ text: "ione 3.pdf", inside: true });
+	const taken = await page.evaluate(() => {
+		const transfer = new DataTransfer();
+		transfer.setData("text/uri-list", "https://example.com/pianta.png");
+		const event = new DragEvent("drop", { dataTransfer: transfer, bubbles: true, cancelable: true });
+		return !document.querySelector("textarea")?.dispatchEvent(event);
+	});
+	expect(taken).toBe(false);
+	expect(await page.$$("[data-file]")).toHaveLength(1);
+	await page.done();
+}, 60_000);
+
 test("with no line a message waits with its files, and an agent's file is saved with one press", async () => {
 	const page = await open(world([did("m2", { did: "gave", files: [PDF] })]));
 	await openTalk(page, "Catalogo di primavera");
@@ -119,7 +196,8 @@ test("with no line a message waits with its files, and an agent's file is saved 
 	expect(await calls(page, "save_file")).toMatchObject([{ file: { id: "g1" } }]);
 	await page.evaluate(() => window.core.connection("offline"));
 	await give(page, "drop", [{ name: "Verbale.pdf" }]);
-	await page.waitForSelector("[data-file]");
+	// The agent's file is drawn already: it is the one in the field that is waited for.
+	await taken(page, "Verbale.pdf");
 	await page.focus(field);
 	await page.keyboard.press("Enter");
 	await has(page, "Invio 0%");
@@ -160,12 +238,100 @@ test("that the files could not be got back is said until something is sent", asy
 	await openTalk(page, "Visita al cantiere");
 	await press(page, "Modifica", "main button");
 	const line = "Per riprendere i file serve la connessione.";
-	await has(page, line);
+	// Also read to who does not see it, and the page keeps what it said last: the line is looked for in the screen.
+	await announced(page, line);
 	await page.type(field, "Intanto ciao");
 	await page.keyboard.press("Enter");
-	await page.waitForFunction((line) => !document.body.innerText.includes(line), {}, line);
+	await page.waitForFunction((line) => !document.querySelector("main")?.innerText.includes(line), {}, line);
+	expect(await calls(page, "say")).toMatchObject([{ text: "Intanto ciao" }]);
 	await page.done();
 }, 60_000);
+
+const model = (id: string, name: string, images: boolean) => ({
+	pick: { account: "m1", model: id },
+	provider: "example",
+	name,
+	account: null,
+	state: "ready",
+	back_at: null,
+	by_use: false,
+	images,
+});
+/** Elia's model takes no pictures, and with `sees` the person has another that does. */
+const blind = (sees: boolean) => ({
+	state: {
+		...atWork([]),
+		offered: [model("rapido", "Rapido 2", false), ...(sees ? [model("vista", "Vista 3", true)] : [])],
+		profiles: { balanced: { complex: [{ account: "m1", model: "rapido" }] } },
+	},
+});
+
+test("a picture for a model that cannot see is said before sending, and one press gives the agent one that can", async () => {
+	const page = await open(blind(true));
+	await openTalk(page, "Catalogo di primavera");
+	await give(page, "drop", [{ name: "Preventivo.pdf" }]);
+	await page.waitForSelector("[data-file]");
+	// A document is nothing to see: nothing is asked and nothing said.
+	expect(await calls(page, "model_choices")).toEqual([]);
+	await give(page, "paste", [{ name: "image.png", picture: true }]);
+	await has(page, "Rapido 2 non vede le immagini.");
+	await press(page, "Usa Vista 3 per Elia");
+	await page.waitForFunction(() => !document.body.innerText.includes("non vede le immagini"));
+	expect(await calls(page, "set_model_choice")).toEqual([
+		{
+			agent: "a1",
+			choice: {
+				profile: "balanced",
+				chains: {
+					complex: [
+						{ account: "m1", model: "vista" },
+						{ account: "m1", model: "rapido" },
+					],
+				},
+			},
+		},
+	]);
+	await page.done();
+}, 60_000);
+
+test("with no model that sees, the field says so and the message still leaves", async () => {
+	const page = await open(blind(false));
+	await openTalk(page, "Catalogo di primavera");
+	await give(page, "paste", [{ name: "image.png", picture: true }]);
+	await has(page, "Nessun modello che puoi usare ora vede le immagini: l’agente riceve il file.");
+	await taken(page, "image.png");
+	await page.focus(field);
+	await page.keyboard.press("Enter");
+	expect(await sent(page)).toEqual(["", "image.png"]);
+	await page.waitForFunction(() => !document.body.innerText.includes("vede le immagini"));
+	await page.done();
+}, 60_000);
+
+test.runIf(process.env.VERA_PICTURES)(
+	"takes a picture of the field whose model cannot see",
+	async () => {
+		const folder = process.env.VERA_PICTURES as string;
+		mkdirSync(folder, { recursive: true });
+		for (const lang of ["it", "en"] as const)
+			for (const theme of ["light", "dark"] as const)
+				for (const width of [390, 1280])
+					for (const sees of [true, false]) {
+						const page = await open(blind(sees), { lang, theme, width });
+						await openTalk(page, "Catalogo di primavera");
+						await give(page, "drop", [{ name: lang === "it" ? "Sopralluogo.png" : "Site visit.png", picture: true }]);
+						await page.waitForSelector("[data-file] img");
+						await has(page, lang === "it" ? "le immagini" : "pictures");
+						await page.type(field, lang === "it" ? "Ecco la foto del cantiere" : "Here is the site photo");
+						await settle(page);
+						const name = sees ? "offer" : "nobody";
+						await page.screenshot({
+							path: join(folder, `${name}-${lang}-${width}-${theme}.png`) as `${string}.png`,
+						});
+						await page.done();
+					}
+	},
+	300_000,
+);
 
 // ---- Pictures, to be looked at. `VERA_PICTURES=<folder>` writes them.
 

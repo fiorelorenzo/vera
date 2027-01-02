@@ -92,14 +92,27 @@
 				state: "removed",
 				back_at: null,
 				by_use: false,
+				images: null,
 			};
+		/* Which of them takes pictures is the server's to say: a model here does not where it is seeded so. */
+		const unseeing = (chain) => {
+			const model = chain.find((one) => one.state === "ready");
+			if (model?.images !== false) return null;
+			const other = state.offered.find((one) => one.images && one.state === "ready");
+			const rest = chain.filter((one) => one !== model);
+			const instead = other && {
+				model: other,
+				chain: [other.pick, model.pick, ...rest.map((one) => one.pick)],
+			};
+			return { model, instead: instead ?? null };
+		};
 		return {
 			choice,
 			own: Boolean(agent && state.choices[agent]),
-			rows: ["chat", "complex", "simple", "reviewer", "check"].map((kind) => ({
-				kind,
-				chain: (choice.chains[kind] ?? state.profiles[choice.profile]?.[kind] ?? []).map(shown),
-			})),
+			rows: ["chat", "complex", "simple", "reviewer", "check"].map((kind) => {
+				const chain = (choice.chains[kind] ?? state.profiles[choice.profile]?.[kind] ?? []).map(shown);
+				return { kind, chain, unseeing: unseeing(chain) };
+			}),
 			offered: state.offered,
 			unlisted: false,
 			paid_goes_on: state.paidGoesOn,
