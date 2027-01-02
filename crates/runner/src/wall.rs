@@ -726,6 +726,7 @@ impl Ground {
             settings: None,
             models: None,
             model: None,
+            chains: Default::default(),
             tools: Vec::new(),
             reach: Vec::new(),
             branch: None,

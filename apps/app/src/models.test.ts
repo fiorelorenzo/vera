@@ -9,13 +9,16 @@ import axe from "axe-core";
 import type { ElementHandle, Page } from "puppeteer-core";
 import { describe, expect, test } from "vitest";
 import {
+	ADA,
 	announced,
 	atWork,
 	beside,
 	calls,
 	did,
+	ELIA,
 	has,
 	misfits,
+	NOW,
 	open,
 	openTalk,
 	press,
@@ -28,7 +31,7 @@ import {
 	tooSmall,
 	violations,
 } from "../test/harness";
-import { ACCOUNTS, models, PAGE, PROVIDERS, SIGN_INS, signing, TEAM, USAGE } from "../test/models";
+import { ACCOUNTS, models, OFFERED, PAGE, PROFILES, PROVIDERS, SIGN_INS, signing, TEAM, USAGE } from "../test/models";
 
 serveApp();
 
@@ -53,7 +56,8 @@ async function holding(page: Page, words: string) {
 	const button = await page.waitForFunction(
 		(words) =>
 			[...document.querySelectorAll<HTMLButtonElement>("main button, dialog[open] button")].find(
-				(b) => b.textContent?.includes(words) && b.offsetParent !== null,
+				// The chains of the choice name models of the same providers: they are not what is meant.
+				(b) => b.textContent?.includes(words) && b.offsetParent !== null && !b.closest("[aria-labelledby=choices]"),
 			),
 		{},
 		words,
@@ -62,6 +66,19 @@ async function holding(page: Page, words: string) {
 	const element = button.asElement() as ElementHandle<Element>;
 	await element.click();
 }
+
+/** Presses one of the three profiles. */
+const profile = async (page: Page, words: string) => {
+	const found = await page.waitForFunction(
+		(words) =>
+			[...document.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find(
+				(b) => b.querySelector("b")?.textContent === words,
+			),
+		{},
+		words,
+	);
+	await (found.asElement() as ElementHandle<Element>).click();
+};
 
 /** Presses a drawing on one account's card: its name is the same on every card, and the card says of which it is. */
 const onAccount = (page: Page, id: string, name: string) =>
@@ -323,15 +340,301 @@ describe("accounts", () => {
 	}, 60_000);
 });
 
+/** The person's agents, so that one of them can have a choice of its own. */
+const withAgents = (more: object = {}) => models({ team: { agents: [ELIA, ADA], computers: [] }, ...more });
+
+/** What each chain of the page shows, place by place. */
+const chains = (page: Page) =>
+	page.$$eval("#choices ~ div fieldset", (all) =>
+		all
+			.filter((f) => f.querySelector("button[aria-label*=',']"))
+			.map((f) => [...f.querySelectorAll("button[data-state]")].map((b) => b.getAttribute("aria-label"))),
+	);
+
+const chip = (kind: string, place: string) => `button[aria-label^="${kind}, ${place}:"]`;
+
+/** Waits for the open menu and presses the item that says all of these words. */
+async function choose(page: Page, ...words: string[]) {
+	const item = await page.waitForFunction(
+		(words) =>
+			[...document.querySelectorAll<HTMLButtonElement>("[role=menu] button")].find((b) =>
+				words.every((w) => b.textContent?.includes(w)),
+			),
+		{},
+		words,
+	);
+	await (item.asElement() as ElementHandle<Element>).click();
+}
+
+describe("the choice of models", () => {
+	test("shows what the balanced profile chose for each kind of work, and saves another profile", async () => {
+		const page = await onModels();
+		await page.waitForSelector(chip("Conversazione", "principale"));
+		expect((await chains(page)).map((chain) => chain[0])).toEqual([
+			"Conversazione, principale: Claude Sonnet 5.6, luca@example.com",
+			"Lavori complessi, principale: Claude Opus 5.6, luca@example.com",
+			"Lavori semplici, principale: Claude Haiku 5.5, luca@example.com",
+			"Revisore, principale: GPT-6.2 Sol",
+			"Controllo dei permessi, principale: Claude Haiku 5.5, luca@example.com",
+		]);
+		const pressed = () =>
+			page.$$eval("button[aria-pressed=true]", (all) => all.map((b) => b.querySelector("b")?.textContent));
+		expect(await pressed()).toEqual(["Equilibrato"]);
+		await profile(page, "Veloce");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "set_model_choice"));
+		expect(await calls(page, "set_model_choice")).toEqual([{ agent: null, choice: { profile: "fast", chains: {} } }]);
+		await announced(page, "Scelta salvata.");
+		expect(await pressed()).toEqual(["Veloce"]);
+		await page.done();
+	}, 60_000);
+
+	test("changes a chain model by model and account by account, and no profile is the one shown then", async () => {
+		const page = await onModels();
+		await page.click(chip("Lavori complessi", "principale"));
+		await choose(page, "Claude Sonnet 5.6", "Studio");
+		const first = { account: "a2", model: "claude-sonnet-5-6" };
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "set_model_choice"));
+		await page.waitForSelector(chip("Lavori complessi", "principale") + "[aria-label*=Studio]");
+		expect((await calls(page, "set_model_choice"))[0]).toMatchObject({
+			agent: null,
+			choice: { profile: "balanced", chains: { complex: expect.arrayContaining([first]) } },
+		});
+		expect(await page.$("button[aria-pressed=true]")).toBeNull();
+		await has(page, "Per ogni lavoro, personalizzato");
+		// A reserve added, used sooner, and taken away.
+		const before = (await chains(page))[1] as string[];
+		await page.click('button[aria-label="Aggiungi una riserva per Lavori complessi"]');
+		await choose(page, "DeepSeek V4 Pro");
+		await page.waitForSelector('button[aria-label*="DeepSeek V4 Pro"]');
+		const added = (await chains(page))[1] as string[];
+		expect(added).toHaveLength(before.length + 1);
+		const last = `riserva ${added.length - 1}`;
+		await page.click(chip("Lavori complessi", last));
+		await choose(page, "Usa prima");
+		await page.waitForFunction(
+			(place) => document.querySelector(`button[aria-label^="Lavori complessi, ${place}: DeepSeek"]`),
+			{},
+			`riserva ${added.length - 2}` === "riserva 0" ? "principale" : `riserva ${added.length - 2}`,
+		);
+		const moved = (await chains(page))[1] as string[];
+		expect(moved).toHaveLength(added.length);
+		await page.click('button[aria-label*="DeepSeek V4 Pro"]');
+		await choose(page, "Rimuovi");
+		await page.waitForFunction(() => !document.querySelector('button[aria-label*="DeepSeek V4 Pro"]'));
+		expect((await chains(page))[1]).toEqual(before);
+		await page.done();
+	}, 60_000);
+
+	test("gives an agent a choice of its own, and takes it back", async () => {
+		const page = await onModels({ state: withAgents() });
+		await page.click('button[aria-label="Scelta per: Tutti gli agenti"]');
+		await choose(page, "Ada");
+		await page.waitForSelector('button[aria-label="Scelta per: Ada"]');
+		await page.waitForFunction(() => window.core.calls.some(([name, a]) => name === "model_choices" && a.agent));
+		expect(await page.$('button[aria-label="Come per tutti gli agenti"]')).toBeNull();
+		await profile(page, "Migliore");
+		await page.waitForSelector('button[aria-label="Come per tutti gli agenti"]');
+		expect(await calls(page, "set_model_choice")).toEqual([{ agent: "a2", choice: { profile: "best", chains: {} } }]);
+		await press(page, "Come per tutti gli agenti");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "forget_model_choice"));
+		await page.waitForFunction(() => !document.querySelector('button[aria-label="Come per tutti gli agenti"]'));
+		expect(await calls(page, "forget_model_choice")).toEqual([{ agent: "a2" }]);
+		await page.done();
+	}, 60_000);
+
+	const yes = "section[aria-labelledby=choices] input[role=switch]";
+	const checked = (page: Page) => page.$eval(yes, (e) => (e as HTMLInputElement).checked);
+
+	test("asks one yes about money, off until given", async () => {
+		const page = await onModels({ state: withAgents({ paidGoesOn: false }) });
+		await has(page, "Se i piani finiscono, continua con gli account a consumo");
+		expect(await checked(page)).toBe(false);
+		await page.click(yes);
+		await announced(page, "Scelta salvata.");
+		expect(await calls(page, "set_paid_goes_on")).toEqual([{ on: true }]);
+		expect(await checked(page)).toBe(true);
+		// It is the person's, not one agent's.
+		await page.click('button[aria-label="Scelta per: Tutti gli agenti"]');
+		await choose(page, "Ada");
+		await page.waitForSelector('button[aria-label="Scelta per: Ada"]');
+		await page.waitForFunction((yes) => !document.querySelector(yes), {}, yes);
+		await page.done();
+	}, 60_000);
+
+	test("asks nothing about money of a person who has not both a plan and a key", async () => {
+		const page = await onModels();
+		await page.waitForSelector(chip("Conversazione", "principale"));
+		expect(await page.$(yes)).toBeNull();
+		await page.done();
+	}, 60_000);
+
+	test("draws a job stopped at a plan's limit as a card that says when it restarts, with what to do", async () => {
+		const page = await open(STOPPED, {});
+		await openTalk(page, "Catalogo di primavera");
+		await has(page, "Il piano Claude è finito");
+		expect(await text(page)).toContain("Riparte da solo alle");
+		expect(await text(page)).toContain("Non devi fare niente.");
+		expect(await text(page)).not.toMatch(/anthropic|«|»|Fai così ogni volta/);
+		// Nothing that spends money stands out.
+		expect(await page.$$eval("[data-notice=account] button[class*=main]", (all) => all.length)).toBe(0);
+		await press(page, "Continua a consumo");
+		await has(page, "Fai così ogni volta");
+		await has(page, "Sto ripartendo");
+		expect(await calls(page, "go_on_job")).toEqual([{ conversation: "c1", always: false }]);
+		await press(page, "Fai così ogni volta");
+		await page.waitForFunction(() => window.core.calls.filter(([name]) => name === "go_on_job").length === 2);
+		expect((await calls(page, "go_on_job"))[1]).toEqual({ conversation: "c1", always: true });
+		await page.waitForFunction(() => !document.querySelector("main")?.textContent?.includes("Fai così ogni volta"));
+		await press(page, "Non ripartire", "[data-notice=account] button");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "stop"));
+		expect(await calls(page, "stop")).toEqual([{ conversation: "c1" }]);
+		await press(page, "Scegli un altro modello");
+		await page.waitForSelector(yes);
+		await page.done();
+	}, 60_000);
+
+	test("stops a waiting job from its field and by the keys, and shows and takes back its yes", async () => {
+		const state = STOPPED.state as { conversations: { id: string }[] };
+		const paying = state.conversations.map((talk) => (talk.id === "c1" ? { ...talk, paying: true } : talk));
+		const page = await open({ state: { ...state, conversations: paying } }, {});
+		await openTalk(page, "Catalogo di primavera");
+		await page.waitForSelector('button[aria-label^="Non ripartire"]');
+		await page.keyboard.down("Control");
+		await page.keyboard.press("Period");
+		await page.keyboard.up("Control");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "stop"));
+		await press(page, "Smetti", "[data-paying] button");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "stop_paying"));
+		expect(await calls(page, "stop_paying")).toEqual([{ conversation: "c1" }]);
+		await page.done();
+	}, 60_000);
+
+	test("keeps of a profile's row only what the person chose of what is paid by use", async () => {
+		const page = await onModels({ state: models({ paidGoesOn: true }) });
+		await page.click(chip("Lavori semplici", "principale"));
+		await choose(page, "Claude Sonnet 5.6", "Studio");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "set_model_choice"));
+		const [saved] = (await calls(page, "set_model_choice")) as { choice: { chains: { simple: object[] } } }[];
+		// The reserve paid by use was the profile's, shown by the yes: it is not made theirs.
+		expect(saved?.choice.chains.simple).toEqual([{ account: "a2", model: "claude-sonnet-5-6" }]);
+		await page.done();
+	}, 60_000);
+
+	test("says nothing to choose with no account, and what to do first", async () => {
+		const page = await onModels({ state: models({ accounts: [] }) });
+		await has(page, "Prima collegane uno qui sotto");
+		expect(await page.$("#choices")).toBeNull();
+		expect(await calls(page, "model_choices")).toEqual([]);
+		await page.done();
+	}, 60_000);
+});
+
 // ---- Every state, in both languages and themes, on a phone and a desktop.
 
-type State = { seed: Seeded; go?(page: Page, lang: Lang): Promise<void> };
+/** Without `talk` the state is a state of the page of the models. */
+type State = { seed: Seeded; talk?: string; go?(page: Page, lang: Lang): Promise<void> };
+
+/** A job that stopped at the limit of a plan, with a key that waits for a yes. */
+const STOPPED: Seeded = (() => {
+	const resumes = NOW + 7_200_000;
+	const state = atWork([
+		did("m2", {
+			did: "notice",
+			notice: {
+				notice: "account",
+				provider: "anthropic",
+				name: "Anthropic (Claude Pro/Max)",
+				account: null,
+				by_use: false,
+				fault: { is: "limited", back_at: resumes },
+				paid_off: true,
+			},
+		}),
+	]) as { conversations: { id: string }[] };
+	return {
+		state: {
+			...state,
+			conversations: state.conversations.map((talk) =>
+				talk.id === "c1" ? { ...talk, stands: "waits", resumes_at: resumes } : { ...talk, resumes_at: null },
+			),
+			providers: PROVIDERS,
+			accounts: ACCOUNTS,
+			offered: OFFERED,
+			profiles: PROFILES,
+			paidGoesOn: false,
+		},
+	};
+})();
+
+/** What the profiles take while the key waits: nothing of it. */
+const UNPAID = Object.fromEntries(
+	Object.entries(PROFILES).map(([profile, kinds]) => [
+		profile,
+		Object.fromEntries(
+			Object.entries(kinds).map(([kind, chain]) => [
+				kind,
+				(chain as { account: string }[]).filter((pick) => pick.account !== "a4"),
+			]),
+		),
+	]),
+);
 
 const say = (lang: Lang, it: string, en: string) => (lang === "it" ? it : en);
 
 const STATES: Record<string, State> = {
 	accounts: { seed: { state: models({ plans: ["s2"] }) } },
 	empty: { seed: { state: models({ accounts: [] }) } },
+	"money-off": { seed: { state: models({ paidGoesOn: false, profiles: UNPAID }) } },
+	"money-on": { seed: { state: models({ paidGoesOn: true }) } },
+	"money-stopped": { seed: STOPPED, talk: "Catalogo di primavera" },
+	// After a yes for this job, the yes for every time.
+	"money-yes": {
+		seed: STOPPED,
+		talk: "Catalogo di primavera",
+		async go(page, lang) {
+			await press(page, say(lang, "Continua a consumo", "Go on, paid by use"));
+			await has(page, say(lang, "Fai così ogni volta", "Do this every time"));
+			await has(page, say(lang, "Sto ripartendo", "Starting again"));
+		},
+	},
+	// Where the list of the jobs is a screen of its own, it is opened.
+	"money-list": {
+		seed: STOPPED,
+		talk: "Catalogo di primavera",
+		async go(page, lang) {
+			const jobs = await page.$(`::-p-aria(${say(lang, "Lavori", "Jobs")}[role="button"])`);
+			await jobs?.click();
+			await has(page, say(lang, "Riparte alle", "Restarts at"));
+		},
+	},
+	// A chain changed by hand, with places that cannot answer now, for an agent with a choice of its own.
+	"choices-states": {
+		seed: {
+			state: withAgents({
+				choices: {
+					"": {
+						profile: "balanced",
+						chains: {
+							chat: [
+								{ account: "a1", model: "claude-opus-5-6" },
+								{ account: "a4", model: "deepseek-v4-pro" },
+								{ account: "a3", model: "gpt-6.2-sol" },
+								{ account: "gone", model: "claude-sonnet-5-6" },
+							],
+						},
+					},
+				},
+				offered: OFFERED.map((one, at) => (at === 0 ? { ...one, state: "limited", back_at: NOW + 3_600_000 } : one)),
+			}),
+		},
+	},
+	"choices-menu": {
+		seed: { state: models() },
+		async go(page, lang) {
+			await page.click(chip(say(lang, "Lavori complessi", "Complex work"), say(lang, "principale", "first choice")));
+			await page.waitForSelector("[role=menu]");
+		},
+	},
 	"all-providers": {
 		seed: { state: models({ accounts: [] }) },
 		async go(page, lang) {
@@ -390,6 +693,12 @@ const STATES: Record<string, State> = {
 		},
 	},
 	loading: { seed: { state: models(), silent: ["model_accounts"] } },
+	"choices-loading": {
+		seed: { state: models(), silent: ["model_choices"] },
+		async go(page) {
+			await page.waitForSelector('[data-of="rows"]');
+		},
+	},
 	"no-accounts-service": { seed: { state: models(), fails: { model_providers: "no_accounts" } } },
 	...Object.fromEntries(
 		Object.entries(SIGN_INS).map(([name, signIn]) => [
@@ -402,8 +711,10 @@ const STATES: Record<string, State> = {
 async function show(name: string, shown: Shown) {
 	const state = STATES[name] as State;
 	const page = await open(state.seed, shown);
-	await settings(page, shown.lang);
-	if (name === "loading") await has(page, shown.lang === "en" ? "Loading your accounts" : "Carico i tuoi account");
+	if (state.talk) await openTalk(page, state.talk);
+	else await settings(page, shown.lang);
+	if (state.talk) await page.waitForSelector("[data-notice]");
+	else if (name === "loading") await has(page, shown.lang === "en" ? "Loading your accounts" : "Carico i tuoi account");
 	else if (name === "no-accounts-service") await page.waitForSelector("[data-tone=warning]");
 	else await page.waitForSelector("#accounts");
 	await state.go?.(page, shown.lang ?? "it");

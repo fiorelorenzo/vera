@@ -230,6 +230,8 @@ Today the first person is invited, makes a passkey in the browser and the app si
 
 Decided on 2 January and not built: the account is made inside the app with Google or six numbers by mail; on a Mac one may start with a name only and no account; a new device or a person who lost everything is in at once with the mail or Google, and passwords and connected accounts stay closed until a device from before says yes, or for 7 days. This replaces the waits above when it is built.
 
+On an install of one Mac the app gets in by a socket that only its person opens. `vera-line`, for who develops Vera, takes the same door, into an account that is there already and never making one. Such a program is its own kind of device: the person's other devices are told as soon as it is let in or out, and Today says so.
+
 ### What the system shows
 
 Everything macOS shows because of Vera says "Vera" and why, and one background item starts and keeps all the rest. The windows are listed in [install on a Mac](install-mac.md).

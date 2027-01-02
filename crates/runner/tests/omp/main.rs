@@ -85,6 +85,7 @@ impl World {
             settings: None,
             models: Some(self.model.listing()),
             model: Some("scripted/scripted".into()),
+            chains: Default::default(),
             tools: tools.iter().map(|t| (*t).to_owned()).collect(),
             reach: Vec::new(),
             branch: None,

@@ -376,8 +376,19 @@ pub enum Notice {
     Skipped,
     /// The model did not answer and is tried again.
     Retrying { why: String },
-    /// Another model answers instead.
-    FellBack { to: String },
+    /// Another model answers instead. The computer says the two as omp names them, and the server words them as their
+    /// names, says why and whether the one that goes on is paid by use.
+    FellBack {
+        #[serde(default)]
+        from: String,
+        to: String,
+        #[serde(default)]
+        why: Option<Fault>,
+        #[serde(default)]
+        paid: bool,
+    },
+    /// The first choice answers again.
+    Back { to: String },
     /// Words of the program that runs the agent.
     Said { error: bool, text: String },
     /// Something the agent's program said or sent was too large and was left out.
@@ -409,13 +420,28 @@ pub enum Notice {
     /// plan may serve the team's conversations (`POST /api/spaces/{space}/plan`, taken back with `DELETE`). Asked once
     /// for each team, and again after it is taken back or they leave the team.
     AskPlan { space: SpaceId },
-    /// An account of theirs cannot answer. Another of theirs goes on in its place when `other` says so; with none,
+    /// No account of theirs can answer in place of one that cannot: with none,
     /// the words wait or the work stops there.
     Account {
         provider: String,
         fault: Fault,
-        other: bool,
+        /// An account of theirs paid by use could go on, and does not because they have not said it may.
+        #[serde(default)]
+        paid_off: bool,
+        /// The provider as people call it.
+        #[serde(default)]
+        name: String,
+        /// Which account, when they have more than one of the provider.
+        #[serde(default)]
+        account: Option<String>,
+        /// The account is paid by use, and not by a plan.
+        #[serde(default)]
+        by_use: bool,
     },
+    /// The job went on by itself `tries` times and stopped at the limit each time: it waits for its person now.
+    StillLimited { tries: u32 },
+    /// The work starts on a model paid by use, since no plan can do it and the person said it may.
+    PaidNow { to: String },
     /// The disk of the computer is full: what was to be done could not be written, and waits.
     DiskFull,
     /// Something this app is too old to understand.
@@ -439,8 +465,10 @@ pub enum Fault {
     Removed,
     /// Whoever runs the server switched its provider off.
     Off,
-    /// It does not say which models it has: the provider or the account service did not answer.
+    /// The provider or the account service did not answer.
     Unreachable,
+    /// The account has this model no more.
+    Gone,
 }
 
 /// How much the agent of a conversation does before it asks its person.
@@ -457,22 +485,11 @@ pub enum Mode {
     Ask,
 }
 
-/// The mode of a conversation and the model that decides in auto, `provider/model`: when absent, a small fast one of
-/// the person's accounts. As a person's defaults, what new conversations take.
+/// The mode of a conversation. As a person's defaults, what new conversations take.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Permissions {
     pub mode: Mode,
-    pub model: Option<String>,
-}
-
-/// What the person's defaults for permissions can be, and the models that can decide.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct PermissionSettings {
-    pub defaults: Permissions,
-    /// `provider/model`, of the accounts connected now.
-    pub models: Vec<String>,
 }
 
 /// What leaves the person's hands and is always asked in auto, also when they asked for it: they see what goes.

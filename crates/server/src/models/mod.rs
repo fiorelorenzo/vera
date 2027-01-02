@@ -5,14 +5,16 @@
 //! An account is one person's. No route takes an owner: whose it is comes from the session or the runner's token.
 
 mod api;
+mod choices;
 mod job;
+mod lists;
+mod owned;
 mod route;
 mod service;
 mod signin;
 
-pub(crate) use api::offered;
-
-pub use job::Listed;
+pub use job::{Plan, Wanted};
+use lists::Lists;
 
 use crate::{
     App, accounts, config,
@@ -99,6 +101,8 @@ pub struct Models {
     renewing: Mutex<HashMap<SecretId, Arc<tokio::sync::Mutex<()>>>>,
     /// How long a computer's token for a job holds without being kept going.
     pub job_lasts: Duration,
+    /// The models each account says it has.
+    pub(crate) lists: Lists,
     /// The bytes of the requests being read and sent on.
     room: Arc<route::Room>,
     /// Held shared by what has to end before the server does: a renewed credential that is not written is lost.
@@ -163,6 +167,7 @@ impl Models {
                 .transpose()
                 .context("VERA_MODEL_TOKEN_SECONDS is a number of seconds")?
                 .unwrap_or(JOB_LASTS),
+            lists: Lists::default(),
             room: Arc::default(),
             under_way: Arc::default(),
         })))
@@ -449,6 +454,17 @@ pub fn routes(app: App) -> Router<App> {
             get(signin::show).post(signin::tell).delete(signin::cancel),
         )
         .route("/api/models/plans", get(api::plans))
+        .route(
+            "/api/models/choices",
+            get(choices::show)
+                .put(choices::choose)
+                .delete(choices::forget),
+        )
+        .route("/api/models/choices/paid", put(choices::go_on_paid))
+        .route(
+            "/api/models/jobs/{id}/paid",
+            post(choices::go_on_job).delete(choices::stop_paying),
+        )
         .route(
             "/api/spaces/{space}/plan",
             post(api::accept_plan).delete(api::withdraw_plan),

@@ -167,6 +167,8 @@ impl Stand {
         let mut world = self.world();
         let id = ConversationId::new();
         let summary = Summary {
+            resumes_at: None,
+            paying: false,
             mode: Default::default(),
             id,
             space: world.space.id,
@@ -539,6 +541,7 @@ impl World {
                 }
                 if !agents.is_empty() {
                     reply(ToDevice::Team {
+                        programs: Vec::new(),
                         agents,
                         computers: Vec::new(),
                     });
@@ -615,6 +618,8 @@ impl World {
                         origin: *origin,
                         folder: folder.clone(),
                         unseen: None,
+                        resumes_at: None,
+                        paying: false,
                         yours: true,
                         worker: None,
                     });

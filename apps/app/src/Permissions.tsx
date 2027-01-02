@@ -1,5 +1,5 @@
-import { type PermissionSettings, permissions, setPermissions } from "@vera/client";
-import { Icon, Menu, Segmented, Skeleton, useWaiting, useWords, words } from "@vera/ui";
+import { type Permissions as Defaults, permissions, setPermissions } from "@vera/client";
+import { Segmented, Skeleton, useWaiting, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import look from "./Permissions.module.css";
 
@@ -13,8 +13,6 @@ const all = words({
 			"L'agente non chiede, salvo per pagare, scrivere ad altri o pubblicare. Dove scrivono anche altri si parte in Auto.",
 		autoRisk: "Riduce il rischio, non è una garanzia: un invio nascosto negli script di un progetto può passare.",
 		yoloRisk: "Non è una garanzia. Usalo su progetti tuoi, non su codice di sconosciuti.",
-		judge: "Chi controlla in Auto e Yolo",
-		automatic: "Automatico: un modello piccolo e veloce",
 		reading: "Leggo le scelte…",
 		retry: "Riprova",
 		failed: "Non salvato: serve la connessione.",
@@ -29,8 +27,6 @@ const all = words({
 			"The agent does not ask, except to pay, write to others or publish. Where others write too, Auto is used.",
 		autoRisk: "It lowers the risk and is no guarantee: a send hidden in a project's scripts can pass.",
 		yoloRisk: "This is no guarantee. Use it on your own projects, not on code from strangers.",
-		judge: "Who checks in Auto and Yolo",
-		automatic: "Automatic: a small fast model",
 		reading: "Reading your choices…",
 		retry: "Retry",
 		failed: "Not saved: a connection is needed.",
@@ -41,19 +37,19 @@ const all = words({
 /** What new conversations take. */
 export function Permissions() {
 	const say = useWords(all);
-	const [settings, setSettings] = useState<PermissionSettings>();
+	const [defaults, setDefaults] = useState<Defaults>();
 	const [problem, setProblem] = useState<"unread" | "failed">();
 
 	const load = useCallback(() => {
 		setProblem(undefined);
-		permissions().then(setSettings, () => setProblem("unread"));
+		permissions().then(setDefaults, () => setProblem("unread"));
 	}, []);
 	useEffect(load, [load]);
-	const reading = useWaiting(!settings && !problem);
+	const reading = useWaiting(!defaults && !problem);
 
-	// The line that says why is there before it has anything to say, so that it is heard when it does. The shape stays
+// The line that says why is there before it has anything to say, so that it is heard when it does. The shape stays
 	// its least time also when the choices arrive a moment after it came up.
-	if (reading || !settings)
+	if (reading || !defaults)
 		return (
 			<>
 				{reading && <Skeleton of="lines" label={say.reading} long={{ action: { label: say.retry, onAct: load } }} />}
@@ -61,18 +57,15 @@ export function Permissions() {
 			</>
 		);
 
-	const save = (defaults: PermissionSettings["defaults"]) => {
-		const before = settings;
-		setSettings({ ...settings, defaults });
+	const save = (chosen: Defaults) => {
+		const before = defaults;
+		setDefaults(chosen);
 		setProblem(undefined);
-		setPermissions(defaults).catch(() => {
-			setSettings(before);
+		setPermissions(chosen).catch(() => {
+			setDefaults(before);
 			setProblem("failed");
 		});
 	};
-	const { defaults, models } = settings;
-	// The one chosen stays among them when its account is gone.
-	const judges = defaults.model && !models.includes(defaults.model) ? [defaults.model, ...models] : models;
 	return (
 		<div className={look.permissions}>
 			<p aria-hidden="true">{say.start}</p>
@@ -84,33 +77,10 @@ export function Permissions() {
 					{ value: "ask", label: say.ask },
 				]}
 				value={defaults.mode}
-				onChange={(mode) => save({ ...defaults, mode })}
+				onChange={(mode) => save({ mode })}
 			/>
 			{defaults.mode === "yolo" && <p>{say.yoloMeans}</p>}
 			{defaults.mode !== "ask" && <p>{say[`${defaults.mode}Risk`]}</p>}
-			<p className={look.judge} aria-hidden="true">
-				{say.judge}
-			</p>
-			<Menu
-				label={say.judge}
-				items={[null, ...judges].map((model) => ({
-					id: model ?? "",
-					label: model ?? say.automatic,
-					checked: model === defaults.model,
-					onSelect: () => save({ ...defaults, model }),
-				}))}
-				trigger={(button) => (
-					<button
-						{...button}
-						type="button"
-						className={look.who}
-						aria-label={`${say.judge}: ${defaults.model ?? say.automatic}`}
-					>
-						<span>{defaults.model ?? say.automatic}</span>
-						<Icon name="chevron" />
-					</button>
-				)}
-			/>
 			<p role="status">{problem ? say[problem] : ""}</p>
 		</div>
 	);

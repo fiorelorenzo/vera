@@ -36,6 +36,12 @@
 		/* Model accounts: what the server lists, what each plan has left, and the sign-ins the core follows. */
 		providers: [],
 		accounts: [],
+		/* The models the accounts have, what each profile takes of them, and what was chosen, by agent. */
+		offered: [],
+		profiles: {},
+		choices: {},
+		/* Nothing for a person who has not both a plan and an account paid by use. */
+		paidGoesOn: null,
 		usage: {},
 		plans: [],
 		signIns: [],
@@ -57,6 +63,31 @@
 	}
 
 	const tell = (watch, message) => callbacks.get(watch.channel)?.({ index: watch.sent++, message });
+	/* What each kind of work gets of the choice, as the server works it out. */
+	const choicesOf = (agent) => {
+		const choice = state.choices[agent ?? ""] ?? state.choices[""] ?? { profile: "balanced", chains: {} };
+		const shown = (pick) =>
+			state.offered.find((one) => one.pick.account === pick.account && one.pick.model === pick.model) ?? {
+				pick,
+				provider: "",
+				name: pick.model,
+				account: null,
+				state: "removed",
+				back_at: null,
+				by_use: false,
+			};
+		return {
+			choice,
+			own: Boolean(agent && state.choices[agent]),
+			rows: ["chat", "complex", "simple", "reviewer", "check"].map((kind) => ({
+				kind,
+				chain: (choice.chains[kind] ?? state.profiles[choice.profile]?.[kind] ?? []).map(shown),
+			})),
+			offered: state.offered,
+			unlisted: false,
+			paid_goes_on: state.paidGoesOn,
+		};
+	};
 	const listing = () => ({
 		account: state.account,
 		spaces: state.spaces,
@@ -168,10 +199,7 @@
 
 	const commands = {
 		about: () => ({ version: "0.0.0", protocol: 1 }),
-		permissions: () => ({
-			defaults: state.permissions ?? { mode: "auto", model: null },
-			models: ["anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-5"],
-		}),
+		permissions: () => state.permissions ?? { mode: "auto" },
 		set_permissions: ({ defaults }) => {
 			state.permissions = defaults;
 			save();
@@ -309,7 +337,7 @@
 		devices: () => state.devices,
 		watch_standing: ({ to }) => watch({ what: "standing", channel: to.id }, structuredClone(state.todo)),
 		watch_team: ({ to }) =>
-			watch({ what: "team", channel: to.id }, state.team ?? { agents: [], computers: state.computers }),
+			watch({ what: "team", channel: to.id }, state.team ?? { agents: [], computers: state.computers, programs: [] }),
 		sign_out_device: ({ device, name }) =>
 			ask("sign_out_device", { what: "sign_out", device, name }, () =>
 				signedOut(state.devices.filter((d) => d.id === device)),
@@ -328,12 +356,12 @@
 					? { ...c, machine: { ...c.machine, folders: c.machine.folders.filter((f) => f.path !== folder) } }
 					: c,
 			);
-			each("team", () => ({ agents: [], computers: state.computers }));
+			each("team", () => ({ agents: [], computers: state.computers, programs: [] }));
 		},
 		remove_computer: ({ computer, name }) =>
 			ask("remove_computer", { what: "remove", computer, name }, () => {
 				state.computers = state.computers.filter((c) => c.id !== computer);
-				each("team", () => ({ agents: [], computers: state.computers }));
+				each("team", () => ({ agents: [], computers: state.computers, programs: [] }));
 			}),
 		give_up: ({ todo }) => {
 			drop(todo);
@@ -369,7 +397,7 @@
 		},
 		create_agent: ({ name, look }) => {
 			const id = `a${next++}`;
-			const team = state.team ?? { agents: [], computers: state.computers };
+			const team = state.team ?? { agents: [], computers: state.computers, programs: [] };
 			state.team = { ...team, agents: [...team.agents, { id, name, look, space: null }] };
 			save();
 			each("team", () => state.team);
@@ -385,6 +413,23 @@
 		}),
 		open_ways: () => null,
 		model_providers: () => state.providers,
+		model_choices: ({ agent }) => choicesOf(agent),
+		set_model_choice: ({ agent, choice }) => {
+			state.choices[agent ?? ""] = choice;
+			save();
+			return choicesOf(agent);
+		},
+		go_on_job: () => {},
+		stop_paying: () => {},
+		set_paid_goes_on: ({ on }) => {
+			state.paidGoesOn = on;
+			save();
+			return choicesOf(null);
+		},
+		forget_model_choice: ({ agent }) => {
+			delete state.choices[agent];
+			save();
+		},
 		model_accounts: () => state.accounts,
 		/* What a plan has left, or the failure of asking. */
 		model_usage: ({ id }) => {

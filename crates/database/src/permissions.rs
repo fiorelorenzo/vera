@@ -23,15 +23,12 @@ impl Database {
     /// What new conversations of the person take.
     pub async fn permission_defaults(&self, me: AccountId) -> Result<Permissions> {
         let mut tx = self.seen_by(me).await?;
-        let kept: Option<(String, Option<String>)> =
-            sqlx::query_as("select mode, model from permission_default where account_id = me()")
+        let kept: Option<String> =
+            sqlx::query_scalar("select mode from permission_default where account_id = me()")
                 .fetch_optional(&mut *tx)
                 .await?;
         match kept {
-            Some((word, model)) => Ok(Permissions {
-                mode: mode(&word)?,
-                model,
-            }),
+            Some(word) => Ok(Permissions { mode: mode(&word)? }),
             None => Ok(Permissions::default()),
         }
     }
@@ -42,21 +39,12 @@ impl Database {
         me: AccountId,
         defaults: &Permissions,
     ) -> Result<()> {
-        if defaults
-            .model
-            .as_ref()
-            .is_some_and(|m| m.chars().count() > 200 || m.is_empty())
-        {
-            return Err(Error::No(Refusal::TooLong));
-        }
         let mut tx = self.seen_by(me).await?;
         sqlx::query(
-            "insert into permission_default (account_id, mode, model) values (me(), $1, $2)
-             on conflict (account_id)
-             do update set mode = excluded.mode, model = excluded.model, made_at = now()",
+            "insert into permission_default (account_id, mode) values (me(), $1)
+             on conflict (account_id) do update set mode = excluded.mode, made_at = now()",
         )
         .bind(word(defaults.mode)?)
-        .bind(&defaults.model)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;

@@ -84,6 +84,7 @@ async fn steal(walls: bool) {
                 settings: None,
                 models: Some(model.listing()),
                 model: Some("scripted/scripted".into()),
+                chains: Default::default(),
                 tools: ["read", "bash", "write"].map(String::from).to_vec(),
                 reach: Vec::new(),
                 branch: None,

@@ -41,16 +41,23 @@ export function servePlace(upstream?: typeof fetch): void {
 				if (first === "usage") return Response.json(await usageOf(provider, storage));
 				if (first === "models") {
 					const models = await modelsOf(account, provider, credential, storage, upstream);
+					// The chat models, with what the server orders them by.
 					return Response.json(
-						models.map(({ id, name, reasoning, input, contextWindow, maxTokens }) => ({
-							// As a job names it.
-							id: `${provider}/${id}`,
-							name,
-							reasoning,
-							images: input.includes("image"),
-							context_window: contextWindow,
-							max_tokens: maxTokens,
-						})),
+						models
+							.filter((model) => !model.kind || model.kind === "chat")
+							.map(({ id, name, reasoning, input, contextWindow, maxTokens, cost, identity }) => ({
+								// As a job names it.
+								id: `${provider}/${id}`,
+								name,
+								reasoning,
+								images: input.includes("image"),
+								context_window: contextWindow,
+								max_tokens: maxTokens,
+								// A million tokens of an answer at list price, where omp knows it.
+								price: cost.output > 0 ? cost.output : null,
+								class: identity.class,
+								revision: identity.revision?.split(".").map(Number) ?? [],
+							})),
 					);
 				}
 			} finally {
@@ -71,6 +78,7 @@ export function servePlace(upstream?: typeof fetch): void {
 		const provider = request.headers.get("x-vera-provider")!;
 		const account = request.headers.get("x-vera-account")!;
 		const method = request.headers.get("x-vera-method")!;
+		const called = request.headers.get("x-vera-name") ?? provider;
 		const bytes = new Uint8Array(await request.arrayBuffer());
 		const credential = JSON.parse(new TextDecoder().decode(bytes.subarray(0, length))) as AuthCredential;
 		const headers = new Headers(request.headers);
@@ -84,7 +92,7 @@ export function servePlace(upstream?: typeof fetch): void {
 			...(method === "POST" && { body: bytes.subarray(length) }),
 			signal: request.signal,
 		});
-		return model({ provider, account, credential, request: runners }, upstream, inUse);
+		return model({ provider, name: called, account, credential, request: runners }, upstream, inUse);
 	}
 
 	const server = Bun.serve({

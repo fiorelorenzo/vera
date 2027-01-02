@@ -98,16 +98,15 @@ async fn enter(
     let account = match app.db.owner().await? {
         Some((account, _)) => account,
         None => {
+            // A program lets itself into what its person made: it never makes the account.
             let name = body.name.as_deref().and_then(person::name);
+            let name = name.filter(|_| body.kind != DeviceKind::Program);
             let language = Language::from_code(&body.language).unwrap_or(Language::English);
             app.db
                 .open_owner(name.ok_or(NAME_NEEDED)?, language.code(), &address)
                 .await?
         }
     };
-    let (_, token) = app
-        .db
-        .open_session(account, device, DeviceKind::Desktop)
-        .await?;
+    let (_, token) = app.db.open_session(account, device, body.kind).await?;
     Ok(Json(NewSession { token, account }))
 }
