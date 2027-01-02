@@ -45,7 +45,8 @@
 - That omp reads what the product writes is proved with the real binary: `OMP_BIN=<omp> cargo test -p vera-settings --test omp -- --ignored`, free.
 - No component writes a colour or a size: they are tokens in `packages/ui/src/tokens.css`. Every text is in Italian and English, beside the component that shows it, through `words`. `packages/ui/check.ts` and biome fail when either is broken; a text that one language lacks does not compile.
 - What an agent does in a conversation is drawn by `packages/conversation`. A new kind of event, work, notice or request fails `Drawn.test.tsx` until it is drawn. A yes to a permission goes only through `gate.ts`.
-- A new shared component goes in the gallery in every state: `apps/gallery/src/gallery.test.ts` checks there accessibility in both themes, sizes at phone width, the keyboard, and that nothing moves without end.
+- A new shared component goes in the gallery in every state: `apps/gallery/src/gallery.test.ts` checks there accessibility in both themes, sizes at phone width, the keyboard, and that nothing moves without end but a wait, an agent that waits and a face that is meant to.
+- A wait is drawn by `Dots` (a button or a line), `Waiting` or `Skeleton` of `@vera/ui` and timed by `useWaiting`; `Button busy` does both by itself. `check.ts` refuses a movement without end anywhere else. A new waiting state gets its line in `apps/app/src/waits.test.ts`, which looks at each twice and fails on a still one.
 - Comments say why, not what. A type or a test is better than a comment.
 
 ## Checks

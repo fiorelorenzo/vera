@@ -10,7 +10,7 @@ import {
 	type LocalComputer,
 	refuseComputer,
 } from "@vera/client";
-import { announce, Button, Icon, LanguageContext, Notice, Progress, useWords, words } from "@vera/ui";
+import { announce, Button, Icon, LanguageContext, Notice, Progress, useWords, Waiting, words } from "@vera/ui";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Asking } from "./Asking";
 import look from "./FirstUse.module.css";
@@ -28,6 +28,7 @@ const all = words({
 		yes: "Collega",
 		no: "No",
 		installing: "Avvio…",
+		cancel: "Annulla",
 		done: "è collegato.",
 		retry: "Riprova",
 	},
@@ -41,10 +42,14 @@ const all = words({
 		yes: "Connect",
 		no: "No",
 		installing: "Starting…",
+		cancel: "Cancel",
 		done: "is connected.",
 		retry: "Retry",
 	},
 });
+
+/** How long a download goes on before it is said that it is long. */
+const DOWNLOAD_MS = 120_000;
 
 export type ThisComputerState = ReturnType<typeof useThisComputer>;
 
@@ -93,7 +98,12 @@ export function useThisComputer(computers: readonly Computer[]) {
 		},
 		[end],
 	);
-	return { here, local, readLocal, now, connect, refuse };
+	/** Leaves a connection that is not getting anywhere. */
+	const cancel = useCallback(() => {
+		end();
+		setNow(undefined);
+	}, [end]);
+	return { here, local, readLocal, now, connect, refuse, cancel };
 }
 
 /** The card that connects this computer, with the yes that lets it in. */
@@ -101,7 +111,8 @@ export function ThisComputer({ computer, level }: { computer: ThisComputerState;
 	const Heading = `h${level}` as const;
 	const say = useWords(all);
 	const said = useWords(failures);
-	const { now, connect, refuse } = computer;
+	const { now, connect, refuse, cancel } = computer;
+	const leave = { label: say.cancel, onAct: cancel };
 	const [approving, setApproving] = useState(false);
 	const [failed, setFailed] = useState<string>();
 	const done = now?.is === "done" ? `${now.name} ${say.done}` : undefined;
@@ -134,15 +145,13 @@ export function ThisComputer({ computer, level }: { computer: ThisComputerState;
 					</Button>
 				)}
 			</div>
-			{now?.is === "starting" && (
-				<Notice tone="warning" icon="busy">
-					{say.starting}
-				</Notice>
-			)}
+			{now?.is === "starting" && <Waiting long={{ action: leave }}>{say.starting}</Waiting>}
 			{now?.is === "downloading" && (
 				<div className={look.progress}>
-					<span>{say.downloading}</span>
-					<Progress label={say.downloading} value={now.done} max={now.whole ?? now.done * 2} />
+					{/* A download takes the time the line gives it: only a very long one is said to be long. */}
+					<Waiting long={{ after: DOWNLOAD_MS, action: leave }}>{say.downloading}</Waiting>
+					{/* With no size to measure it against there is no bar: a made up share would be worse than none. */}
+					{now.whole !== null && <Progress label={say.downloading} value={now.done} max={now.whole} />}
 				</div>
 			)}
 			{now?.is === "asking" && (
@@ -151,7 +160,7 @@ export function ThisComputer({ computer, level }: { computer: ThisComputerState;
 						asking={now.asking}
 						yes={say.yes}
 						no={say.no}
-						busy={approving}
+						busy={approving ? "yes" : undefined}
 						onYes={() => approve(now.asking)}
 						onNo={() => refuse(now.asking)}
 						level={level === 2 ? 3 : 4}
@@ -160,11 +169,7 @@ export function ThisComputer({ computer, level }: { computer: ThisComputerState;
 					</Asking>
 				</div>
 			)}
-			{now?.is === "installing" && (
-				<Notice tone="warning" icon="busy">
-					{say.installing}
-				</Notice>
-			)}
+			{now?.is === "installing" && <Waiting long={{ action: leave }}>{say.installing}</Waiting>}
 			{now?.is === "failed" && <Notice tone="danger">{now.why}</Notice>}
 			{failed && <Notice tone="warning">{failed}</Notice>}
 		</section>

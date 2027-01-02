@@ -1,6 +1,6 @@
 import { type PermissionSettings, permissions, setPermissions } from "@vera/client";
-import { Icon, Menu, Segmented, useWords, words } from "@vera/ui";
-import { useEffect, useState } from "react";
+import { Icon, Menu, Segmented, Skeleton, useWaiting, useWords, words } from "@vera/ui";
+import { useCallback, useEffect, useState } from "react";
 import look from "./Permissions.module.css";
 
 const all = words({
@@ -15,6 +15,8 @@ const all = words({
 		yoloRisk: "Non è una garanzia. Usalo su progetti tuoi, non su codice di sconosciuti.",
 		judge: "Chi controlla in Auto e Yolo",
 		automatic: "Automatico: un modello piccolo e veloce",
+		reading: "Leggo le scelte…",
+		retry: "Riprova",
 		failed: "Non salvato: serve la connessione.",
 		unread: "Queste scelte si leggono quando c'è la connessione.",
 	},
@@ -29,6 +31,8 @@ const all = words({
 		yoloRisk: "This is no guarantee. Use it on your own projects, not on code from strangers.",
 		judge: "Who checks in Auto and Yolo",
 		automatic: "Automatic: a small fast model",
+		reading: "Reading your choices…",
+		retry: "Retry",
 		failed: "Not saved: a connection is needed.",
 		unread: "These choices are read when there is a connection.",
 	},
@@ -40,10 +44,14 @@ export function Permissions() {
 	const [settings, setSettings] = useState<PermissionSettings>();
 	const [problem, setProblem] = useState<"unread" | "failed">();
 
-	useEffect(() => {
+	const load = useCallback(() => {
+		setProblem(undefined);
 		permissions().then(setSettings, () => setProblem("unread"));
 	}, []);
+	useEffect(load, [load]);
+	const reading = useWaiting(!settings && !problem);
 
+	if (reading) return <Skeleton of="lines" label={say.reading} long={{ action: { label: say.retry, onAct: load } }} />;
 	if (!settings) return <p role="status">{problem ? say[problem] : ""}</p>;
 
 	const save = (defaults: PermissionSettings["defaults"]) => {

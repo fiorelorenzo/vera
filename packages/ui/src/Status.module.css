@@ -15,10 +15,11 @@
 	overflow-wrap: anywhere;
 	font-weight: var(--weight-medium);
 }
-.notice svg {
+.notice > svg,
+.notice > [data-wait] {
 	color: var(--warning);
 }
-.notice[data-tone="danger"] svg {
+.notice[data-tone="danger"] > svg {
 	color: var(--danger);
 }
 .notice button {
@@ -33,7 +34,8 @@
 .notice[data-tone="bar"] p {
 	font-weight: inherit;
 }
-.notice[data-tone="bar"] svg {
+.notice[data-tone="bar"] > svg,
+.notice[data-tone="bar"] > [data-wait] {
 	color: inherit;
 }
 .notice[data-tone="bar"] button {
@@ -58,7 +60,6 @@
 }
 .progress::-webkit-progress-value {
 	background: var(--agent);
-	transition: width var(--move-fill);
 }
 .progress::-moz-progress-bar {
 	background: var(--agent);

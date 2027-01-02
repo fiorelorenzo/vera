@@ -25,7 +25,9 @@ import {
 	Notice,
 	plural,
 	Row,
+	Skeleton,
 	useFormats,
+	useWaiting,
 	useWords,
 	words,
 } from "@vera/ui";
@@ -67,6 +69,7 @@ const all = words({
 		notOut: "non è stato scollegato.",
 		notOthers: "Gli altri dispositivi non sono stati scollegati.",
 		signingOthers: "Scollego gli altri dispositivi…",
+		erasing: "Cancello la copia…",
 		removing: "Rimuovo",
 		notRemoved: "non è stato rimosso.",
 		letBe: "Lascia stare",
@@ -132,6 +135,7 @@ const all = words({
 		notOut: "was not signed out.",
 		notOthers: "The other devices were not signed out.",
 		signingOthers: "Signing out the other devices…",
+		erasing: "Erasing the copy…",
 		removing: "Removing",
 		notRemoved: "was not removed.",
 		letBe: "Let it be",
@@ -200,6 +204,11 @@ export function Devices({
 	const [leaving, setLeaving] = useState(false);
 	/** The other account's copy could not all go. */
 	const [stuck, setStuck] = useState(false);
+	/** The other account's copy is being erased. */
+	const [erasing, setErasing] = useState(false);
+	/** The folder no longer to be shared, as its computer and path, while it is being taken away. */
+	const [unsharing, setUnsharing] = useState<string>();
+	const reading = useWaiting(!devices && !failed);
 	const signedOut = (done: boolean) => done && announce(say.done);
 	const removed = (done: boolean) => done && announce(say.removed);
 
@@ -239,12 +248,18 @@ export function Devices({
 		else if (confirm.what === "others") {
 			if (await signOutOthers(others.map((device) => device.id))) announce(say.doneOthers);
 		} else if (confirm.what === "computer") removed(await removeComputer(confirm.computer.id, confirm.computer.name));
-		else if (confirm.what === "folder")
+		else if (confirm.what === "folder") {
+			setUnsharing(`${confirm.computer.id} ${confirm.folder}`);
 			await unshareFolder(confirm.computer.id, confirm.folder).then(
 				() => announce(say.unshared),
 				(error) => setFailed(failureOf(error)),
 			);
-		else setStuck(!(await eraseKept()));
+			setUnsharing(undefined);
+		} else {
+			setErasing(true);
+			setStuck(!(await eraseKept()));
+			setErasing(false);
+		}
 		load();
 	};
 
@@ -321,8 +336,8 @@ export function Devices({
 					{said[failed]}
 				</Notice>
 			)}
-			{!devices && !failed && <p className={look.quiet}>{say.loading}</p>}
-			{devices && (
+			{reading && <Skeleton of="rows" label={say.loading} long={{ action: { label: say.retry, onAct: load } }} />}
+			{!reading && devices && (
 				<div className={look.rows}>
 					<List label={say.list}>
 						{devices.map((device) => (
@@ -369,6 +384,7 @@ export function Devices({
 										</span>
 									}
 									title={computer.name}
+									waiting={!computer.on && computer.waiting}
 									detail={
 										computer.on
 											? say.on
@@ -399,6 +415,7 @@ export function Devices({
 												<IconButton
 													icon="close"
 													label={`${say.unshare} ${path}`}
+													busy={unsharing === `${computer.id} ${path}`}
 													onClick={() => setConfirm({ what: "folder", computer, folder: path })}
 												/>
 											</span>
@@ -415,8 +432,12 @@ export function Devices({
 			<Join />
 			{stuck && <Notice tone="warning">{say.notErased}</Notice>}
 			{standing.kept > 0 && (
-				<Notice tone="warning" action={{ label: say.erase, onAct: () => setConfirm({ what: "kept" }) }}>
-					{say.kept}
+				<Notice
+					tone="warning"
+					waiting={erasing}
+					action={{ label: say.erase, busy: erasing, onAct: () => setConfirm({ what: "kept" }) }}
+				>
+					{erasing ? say.erasing : say.kept}
 				</Notice>
 			)}
 
@@ -467,6 +488,7 @@ function Undone({ pending, then }: { pending: Unfinished; then(): void }) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const { todo, failed } = pending;
+	const [trying, setTrying] = useState(false);
 	const what = failed
 		? todo.what === "sign_out"
 			? `${todo.name} ${say.notOut}`
@@ -481,24 +503,26 @@ function Undone({ pending, then }: { pending: Unfinished; then(): void }) {
 	const text = failed ? `${what} ${said[failed]}` : what;
 	useEffect(() => announce(text), [text]);
 	const again = async () => {
+		setTrying(true);
 		const [done, said] =
 			todo.what === "sign_out"
 				? [await signOutDevice(todo.device, todo.name), say.done]
 				: todo.what === "sign_out_others"
 					? [await signOutOthers(todo.devices), say.doneOthers]
 					: [await removeComputer(todo.computer, todo.name), say.removed];
+		setTrying(false);
 		if (done) announce(said);
 		then();
 	};
 	return (
 		<div className={look.undone}>
-			<Notice tone="warning" icon={failed ? "warning" : "busy"}>
+			<Notice tone="warning" waiting={!failed}>
 				{text}
 			</Notice>
 			{failed && (
 				<div className={look.choice}>
 					<Button onClick={() => void giveUp(todo)}>{say.letBe}</Button>
-					<Button kind="main" onClick={again}>
+					<Button kind="main" busy={trying} onClick={again}>
 						{say.retry}
 					</Button>
 				</div>

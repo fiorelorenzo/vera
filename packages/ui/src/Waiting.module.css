@@ -1,0 +1,175 @@
+/* Every wait of the interface is drawn here, and with one rhythm: a mark for a button or a line, and the soft shape of
+   what is coming. Only transform and opacity change, which the compositor does alone. */
+
+/* The room of an icon, so that it can take the place of one and nothing moves. */
+.dots {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	width: var(--icon);
+	height: var(--icon);
+	vertical-align: middle;
+}
+.dots i {
+	width: var(--wait-dot);
+	height: var(--wait-dot);
+	border-radius: var(--radius-pill);
+	background: currentColor;
+	animation: beat var(--wait-beat) ease-in-out infinite;
+}
+.dots i:nth-child(2) {
+	animation-delay: calc(var(--wait-beat) / -6 * 5);
+}
+.dots i:nth-child(3) {
+	animation-delay: calc(var(--wait-beat) / -6 * 4);
+}
+@keyframes beat {
+	0%,
+	60%,
+	100% {
+		opacity: 0.35;
+		transform: none;
+	}
+	30% {
+		opacity: 1;
+		/* A length, not a share of the box: a share would be worked out again on the main thread. */
+		transform: translateY(calc(var(--wait-dot) * -0.7));
+	}
+}
+@keyframes soft {
+	50% {
+		opacity: 0.4;
+	}
+}
+
+.line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+	font: var(--text-small);
+	color: var(--muted);
+}
+.line p {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.coming {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-3);
+	width: 100%;
+}
+.late {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-3);
+	font: var(--text-small);
+	color: var(--muted);
+}
+
+.shapes {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-4);
+	animation: soft calc(var(--wait-beat) * 2) ease-in-out infinite;
+}
+.shapes span {
+	display: grid;
+	grid-template-columns: var(--face) minmax(0, 1fr);
+	align-content: center;
+	gap: var(--space-2) var(--space-3);
+}
+.shapes i {
+	height: var(--space-3);
+	border-radius: var(--radius-pill);
+	background: var(--muted);
+	opacity: 0.22;
+}
+.shapes [data-part="face"] {
+	grid-row: span 2;
+	width: var(--face);
+	height: var(--face);
+}
+[data-part="title"],
+[data-part="text"] {
+	grid-column: 2;
+}
+[data-part="title"] {
+	width: 45%;
+}
+[data-part="text"] {
+	width: 80%;
+}
+[data-part="text"] ~ [data-part="text"] {
+	width: 62%;
+}
+
+/* What the person wrote stands on the right, as a bubble. */
+.shapes [data-row="mine"] {
+	display: flex;
+	justify-content: flex-end;
+}
+.shapes [data-part="mine"] {
+	width: 55%;
+	height: var(--button);
+	border-radius: var(--radius-bubble);
+}
+
+.shapes[data-of="rows"] span,
+.shapes[data-of="page"] span {
+	min-height: var(--row);
+	padding-inline: var(--space-3);
+}
+
+.shapes[data-of="card"] span,
+.shapes[data-of="lines"] span {
+	grid-template-columns: minmax(0, 1fr);
+}
+.shapes[data-of="card"] i,
+.shapes[data-of="lines"] i {
+	grid-column: 1;
+}
+.shapes[data-of="card"] span {
+	gap: var(--space-3);
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	padding: var(--space-5);
+}
+.shapes[data-of="card"] [data-part="button"] {
+	justify-self: end;
+	width: var(--card-min);
+	height: var(--button);
+}
+
+.shapes[data-of="page"] span:first-child {
+	display: flex;
+	justify-content: center;
+	min-height: var(--button);
+	align-items: center;
+}
+.shapes[data-of="page"] [data-part="pill"] {
+	width: var(--field-max);
+	max-width: 25%;
+	height: var(--button);
+}
+
+@media (forced-colors: active) {
+	.dots i,
+	.shapes i {
+		background: CanvasText;
+	}
+}
+/* With less motion a wait still changes, softly and without moving: still, it would look like an app that is stuck. */
+@media (prefers-reduced-motion: reduce) {
+	.dots i,
+	.shapes {
+		/* biome-ignore lint/complexity/noImportantStyles: over the rule that stops all motion */
+		animation: soft calc(var(--wait-beat) * 2) ease-in-out infinite !important;
+	}
+}

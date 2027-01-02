@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Dots } from "./Dots";
 import look from "./List.module.css";
 
 export function List({ label, children }: { label: string; children: ReactNode }) {
@@ -22,6 +23,7 @@ export function Row({
 	children,
 	id,
 	meta,
+	waiting = false,
 }: {
 	leading?: ReactNode;
 	title: string;
@@ -30,6 +32,8 @@ export function Row({
 	id?: string;
 	/** A short fact beside the title, like when. Part of what opens the row. */
 	meta?: string;
+	/** What the line says is still going on. */
+	waiting?: boolean;
 	/** `waiting` for the person, or `stopped` and saying why. */
 	tone?: "waiting" | "stopped";
 	/** Beside the row and not inside what opens it, so it can be a button of its own. */
@@ -52,6 +56,12 @@ export function Row({
 				{detail && (
 					<span className={look.detail} data-tone={tone}>
 						{detail}
+						{waiting && (
+							<>
+								{" "}
+								<Dots />
+							</>
+						)}
 					</span>
 				)}
 				{children}

@@ -2,6 +2,7 @@ export { announce } from "./announce";
 export { Button, type ButtonKind, HeldButton, IconButton } from "./Button";
 export { Check, ChoiceCards, type Option, Segmented, Slider, Switch } from "./Choice";
 export { Dialog } from "./Dialog";
+export { Dots } from "./Dots";
 export {
 	type AgentColour,
 	Avatar,
@@ -33,3 +34,5 @@ export { Folded, Panel } from "./Panel";
 export { EmptyState, Notice, Progress } from "./Status";
 export { type Tab, Tabs } from "./Tabs";
 export { followSystemTheme } from "./theme";
+export { type Long, Skeleton, Waiting } from "./Waiting";
+export { type Held, LONG_MS, useLong, useWaiting } from "./waits";

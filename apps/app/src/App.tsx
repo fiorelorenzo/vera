@@ -18,7 +18,7 @@ import {
 	watchStanding,
 	watchTeam,
 } from "@vera/client";
-import { Button, Icon, IconButton, Menu, plural, useWords, words } from "@vera/ui";
+import { Button, Icon, IconButton, Menu, plural, Skeleton, useWaiting, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./App.module.css";
 import { writeAsNew } from "./actions";
@@ -29,6 +29,7 @@ import { chatsOf } from "./frame";
 import { Jobs, rowId } from "./Jobs";
 import { held, KEY } from "./keys";
 import { NewAgent } from "./NewAgent";
+import { OPENING, Opening } from "./Opening";
 import { Warnings } from "./Recovery";
 import { useRoute } from "./route";
 import { Search } from "./Search";
@@ -49,6 +50,7 @@ const all = words({
 		jobs: "Lavori",
 		search: "Cerca",
 		conversation: "Conversazione",
+		loading: "Apro la conversazione…",
 		you: "Il tuo menu",
 		settings: "Impostazioni",
 		undone: plural({ one: "{n} cosa da finire", other: "{n} cose da finire" }),
@@ -61,6 +63,7 @@ const all = words({
 		jobs: "Jobs",
 		search: "Search",
 		conversation: "Conversation",
+		loading: "Opening the conversation…",
 		you: "Your menu",
 		settings: "Settings",
 		undone: plural({ one: "{n} thing to finish", other: "{n} things to finish" }),
@@ -172,6 +175,7 @@ export function App() {
 	}, [online, readMe]);
 
 	const ready = !!list && !!core;
+	const opening = useWaiting(!ready, OPENING);
 	useEffect(() => {
 		if (ready) return;
 		const timer = window.setTimeout(() => setStopped((why) => why ?? "broken"), ANSWER_MS);
@@ -338,7 +342,11 @@ export function App() {
 		};
 	}, [showing, unseen, behind]);
 
+	// The chat of an agent that has none yet is being made.
+	const making = useWaiting(!!asked && !route.fresh && !talk && !settings && noChat !== asked.id);
+
 	if (stopped) return <Stopped why={stopped} />;
+	if (opening) return <Opening />;
 	if (!list || !core) return null;
 
 	const unsent = list.conversations.reduce((n, c) => n + c.unsent, 0);
@@ -541,11 +549,17 @@ export function App() {
 									/>
 								</div>
 							) : asked ? (
-								// The chat is on its way.
-								noChat === asked.id && (
+								noChat === asked.id ? (
 									<div className={look.start}>
 										<Start {...start} key={asked.id} fixed={asked} folders={folders} />
 									</div>
+								) : (
+									// The chat is on its way.
+									making && (
+										<div className={look.start}>
+											<Skeleton of="messages" label={say.loading} />
+										</div>
+									)
 								)
 							) : (
 								<>

@@ -605,6 +605,21 @@ Never in password fields. Voice prepares a payment, a message to others and a pu
 * **Screen.** The person shows one window, a part or everything, from the shortcut or the widget. The window shown has an outline in the agent's colour. Fields recognised as private are covered before the picture leaves. It ends when the panel closes. The agent can mark a point on the screen.
 * **Meetings.** The computer's audio and the microphone become text while people speak, with who said what. A sentence to warn the participants is ready. At the end: what was decided and what to do, as cards to approve. By default the audio is deleted and the text stays. The law on recording others differs by country and has to be checked.
 
+## Waits
+
+No wait is a still screen, a still word or a greyed button. There are three ways to show one, with one rhythm, and no screen draws its own:
+
+| What is waited for | What is seen |
+| -- | -- |
+| A button that was pressed, a line saying what is going on, a row at work | Three small dots |
+| Content: the app opening, a list, a conversation, a card | A soft shape of what is about to come |
+| An agent that thinks or works | Its face at work, with the dots beside what it is doing |
+
+* Under 200 ms nothing is shown. What is shown stays at least half a second, and what arrives takes its place without anything jumping.
+* Words say what is being done, and change only when that is true. There is no made-up percentage: a bar only where the size of the whole is known.
+* A wait that goes on says that it is taking longer than usual, and offers the way out that is there: try again, cancel or stop.
+* Only position and opacity move, and nothing of a screen that is not shown. With reduced motion a wait changes its strength, softly, and moves nothing.
+
 ## Rules that already hold
 
 * Show the thing itself, not a description of it: the mail, the map, the page, the chart.

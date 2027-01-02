@@ -1,8 +1,10 @@
 import type { Character, Colour, Look } from "@vera/client";
 import { type ReactNode, useId, useState } from "react";
+import { Dots } from "./Dots";
 import { CHARACTERS, COLOURS, Face, type FaceState, stateWords } from "./Face";
 import look from "./LookChooser.module.css";
 import { useWords, words } from "./language";
+import { useWaiting } from "./waits";
 
 const characterWords = words<Record<Character, string>>({
 	it: {
@@ -72,6 +74,7 @@ const chooserWords = words({
 		picture: "Una tua immagine",
 		unread: "Questa immagine non si legge: scegline un'altra.",
 		state: "Anteprima dello stato",
+		reading: "Leggo l'immagine…",
 	},
 	en: {
 		figure: "Look",
@@ -80,6 +83,7 @@ const chooserWords = words({
 		picture: "A picture of yours",
 		unread: "This picture cannot be read: choose another one.",
 		state: "Preview of a state",
+		reading: "Reading the picture…",
 	},
 });
 
@@ -142,6 +146,9 @@ export function LookChooser({
 	const colours = useWords(colourWords);
 	const group = useId();
 	const [unread, setUnread] = useState(false);
+	/* A large picture takes a while to be made small. */
+	const [reading, setReading] = useState(false);
+	const waiting = useWaiting(reading);
 	const [shown, setShown] = useState<FaceState>("ready");
 	const stateNames = useWords(stateWords);
 	const { colour } = chosen;
@@ -200,15 +207,25 @@ export function LookChooser({
 							event.target.value = "";
 							if (!file) return;
 							setUnread(false);
-							small(file).then(
-								(picture) => onChange({ colour, picture }),
-								() => setUnread(true),
-							);
+							setReading(true);
+							small(file)
+								.then(
+									(picture) => onChange({ colour, picture }),
+									() => setUnread(true),
+								)
+								.finally(() => setReading(false));
 						}}
 					/>
-					{"picture" in chosen ? <Face look={chosen} /> : <span className={look.add} aria-hidden="true" />}
+					{waiting ? (
+						<Dots />
+					) : "picture" in chosen ? (
+						<Face look={chosen} />
+					) : (
+						<span className={look.add} aria-hidden="true" />
+					)}
 				</label>
 			</fieldset>
+			{waiting && <p role="status">{say.reading}</p>}
 			{unread && <p role="alert">{say.unread}</p>}
 			<fieldset className={look.colours}>
 				<legend>{say.colour}</legend>

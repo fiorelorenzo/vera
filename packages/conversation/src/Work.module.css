@@ -38,8 +38,9 @@
 .step svg {
 	flex: none;
 }
-.fold > span,
-.step > span:first-of-type {
+/* The words, and not the mark of a wait before them. */
+.fold > span:not([data-wait]),
+.step > span:not([data-wait], .unseen) {
 	flex: 1;
 	min-width: 0;
 	overflow-wrap: anywhere;

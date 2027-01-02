@@ -210,3 +210,11 @@
 		display: inline-grid;
 	}
 }
+
+/* The start, where the app will be. */
+.opening {
+	width: 100%;
+	max-width: var(--measure);
+	margin: 0 auto;
+	padding: var(--space-4);
+}

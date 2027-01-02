@@ -10,13 +10,13 @@ import {
 	watchWork,
 } from "@vera/client";
 import { asking, LiveContext, named, Request } from "@vera/conversation";
-import { Notice, useWords, words } from "@vera/ui";
+import { Notice, Skeleton, useWaiting, useWords, words } from "@vera/ui";
 import { Fragment, useEffect, useState } from "react";
 import { NO_STATE, useLive } from "./live";
 
 const all = words({
-	it: { refused: "La tua risposta non è valsa.", close: "Chiudi avviso" },
-	en: { refused: "Your answer did not count.", close: "Close the notice" },
+	it: { refused: "La tua risposta non è valsa.", close: "Chiudi avviso", reading: "Leggo la richiesta…" },
+	en: { refused: "Your answer did not count.", close: "Close the notice", reading: "Reading the request…" },
 });
 
 type Asking = Extract<Work, { did: "request" }>;
@@ -40,10 +40,9 @@ export function Asked({
 	onModels(team?: SpaceId): void;
 }) {
 	const say = useWords(all);
-	const [{ work, state }, setWork] = useState<{ work: readonly Work[]; state: WorkState }>({
-		work: [],
-		state: NO_STATE,
-	});
+	const [watched, setWork] = useState<{ work: readonly Work[]; state: WorkState }>();
+	const { work, state } = watched ?? { work: [], state: NO_STATE };
+	const reading = useWaiting(!over && !watched);
 	// What cannot be watched is answered in its conversation, which the row above opens.
 	useEffect(
 		() =>
@@ -112,7 +111,7 @@ export function Asked({
 						</Notice>
 					</Fragment>
 				))}
-				{!over && open && card(open)}
+				{reading ? <Skeleton of="card" label={say.reading} /> : !over && open && card(open)}
 			</div>
 		</LiveContext>
 	);

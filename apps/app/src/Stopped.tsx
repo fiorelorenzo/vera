@@ -76,6 +76,7 @@ export function Stopped({ why }: { why: Why }) {
 	// A copy that does not open has no other way out: signing out erases it, and signing in makes a new one.
 	const stuck = why === "wrong_key" || why === "storage";
 	const [asked, setAsked] = useState(false);
+	const [leaving, setLeaving] = useState(false);
 	return (
 		<main className={look.stopped}>
 			<h1 className="unseen">Vera</h1>
@@ -94,7 +95,14 @@ export function Stopped({ why }: { why: Why }) {
 					<Button kind="quiet" data-autofocus onClick={() => setAsked(false)}>
 						{say.keep}
 					</Button>
-					<Button kind="main" onClick={() => void signOut()}>
+					<Button
+						kind="main"
+						busy={leaving}
+						onClick={() => {
+							setLeaving(true);
+							signOut().finally(() => setLeaving(false));
+						}}
+					>
 						{say.leave}
 					</Button>
 				</div>

@@ -1,5 +1,5 @@
 import type { Message, MessageId, Work } from "@vera/client";
-import { Face, IconButton, type Look, useWords, words } from "@vera/ui";
+import { Dots, Face, IconButton, type Look, useWords, words } from "@vera/ui";
 import { Fragment, memo } from "react";
 import { inParts, Markdown } from "./Markdown";
 import look from "./Messages.module.css";
@@ -203,7 +203,16 @@ function Standing({
 	const [kind, leaving] = mark.split(" ") as [Mark, "leaving" | undefined];
 	return (
 		<span className={look.standing} data-mark={kind}>
-			<span>{leaving ? say.leaving : say[kind]}</span>
+			<span>
+				{leaving ? say.leaving : say[kind]}
+				{/* What is still to happen without the person: a held one, or one nobody will read, waits for them. */}
+				{(leaving || kind === "pending" || kind === "queued" || kind === "removing") && (
+					<>
+						{" "}
+						<Dots />
+					</>
+				)}
+			</span>
 			{/* Together, so that one never goes on a line without the other. */}
 			<span>
 				{!leaving && (kind === "queued" || kind === "held") && onSendNow && (
@@ -241,9 +250,14 @@ const Row = memo(
 				<span className="unseen">{mine ? say.you : agent}</span>
 				{mine ? <p>{inParts(message.text)}</p> : <Markdown text={message.text} />}
 				{mark && mine && <Standing mark={mark} message={message} onSendNow={onSendNow} onTakeBack={onTakeBack} />}
-				{writing && <span className={look.writing} role="img" aria-label={say.writing} />}
+				{writing && (
+					<span className={look.writing} role="img" aria-label={say.writing}>
+						<Dots />
+					</span>
+				)}
 				{how !== "done" && how !== "writing" && (
 					<span className={look.ending}>
+						{how === "waiting" && <Dots />}
 						{say[how]}
 						{how === "waiting" && onCancel && (
 							<IconButton icon="close" label={say.cancel} onClick={() => onCancel(message)} />
