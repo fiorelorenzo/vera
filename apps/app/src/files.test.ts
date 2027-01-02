@@ -247,21 +247,21 @@ test("that the files could not be got back is said until something is sent", asy
 	await page.done();
 }, 60_000);
 
-const model = (id: string, name: string, images: boolean) => ({
+const model = (id: string, name: string, images: boolean, by_use = false) => ({
 	pick: { account: "m1", model: id },
 	provider: "example",
 	name,
 	account: null,
 	state: "ready",
 	back_at: null,
-	by_use: false,
+	by_use,
 	images,
 });
 /** Elia's model takes no pictures, and with `sees` the person has another that does. */
-const blind = (sees: boolean) => ({
+const blind = (sees: boolean, byUse = false) => ({
 	state: {
 		...atWork([]),
-		offered: [model("rapido", "Rapido 2", false), ...(sees ? [model("vista", "Vista 3", true)] : [])],
+		offered: [model("rapido", "Rapido 2", false), ...(sees ? [model("vista", "Vista 3", true, byUse)] : [])],
 		profiles: { balanced: { complex: [{ account: "m1", model: "rapido" }] } },
 	},
 });
@@ -291,6 +291,14 @@ test("a picture for a model that cannot see is said before sending, and one pres
 			},
 		},
 	]);
+	await page.done();
+}, 60_000);
+
+test("the model that is offered says when it is paid by use", async () => {
+	const page = await open(blind(true, true));
+	await openTalk(page, "Catalogo di primavera");
+	await give(page, "paste", [{ name: "image.png", picture: true }]);
+	await has(page, "Rapido 2 non vede le immagini. Si paga a consumo.");
 	await page.done();
 }, 60_000);
 

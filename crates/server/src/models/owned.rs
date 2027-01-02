@@ -161,8 +161,8 @@ impl<'a> Owned<'a> {
     }
 
     /// Of the chain of a kind of work, when the one that would answer now cannot take pictures: that one, and the
-    /// model that can with the chain it then heads. One already in the chain comes first, then the profile's among
-    /// those that see and answer now, which spends no money the chains may not.
+    /// model that can with the chain it then heads. A model of a plan comes before one paid by use, one already in the
+    /// chain before the profile's among those that see and answer now, and no money is spent the chains may not.
     pub fn unseeing(&self, choice: &ModelChoice, kind: ModelKind) -> Option<ModelUnseeing> {
         let chain = self.chain(choice, kind).picks;
         let ready = |pick: &&ModelPick| self.state(pick) == ModelState::Ready;
@@ -170,33 +170,57 @@ impl<'a> Owned<'a> {
         if self.images(first) != Some(false) {
             return None;
         }
-        let held = chain
-            .iter()
-            .filter(ready)
-            .find(|pick| self.images(pick) == Some(true))
-            .cloned();
-        let instead = held.or_else(|| {
+        let paid = |pick: &ModelPick| self.by_use(SecretId(pick.account));
+        let held = || {
+            let ready = chain.iter().filter(ready);
+            ready.filter(|pick| self.images(pick) == Some(true))
+        };
+        let instead = held().find(|pick| !paid(pick)).cloned().or_else(|| {
             let mut sources = self.sources();
             sources.retain(|s| {
                 let account = self.account(SecretId(s.account));
                 account.is_some_and(|a| self.models.fault(a).is_none())
             });
-            seeing(choice.profile, kind, &sources)
+            // The rule puts plans first: what it takes is paid by use only where no plan sees.
+            let found = seeing(choice.profile, kind, &sources);
+            match found {
+                Some(pick) if !paid(&pick) => Some(pick),
+                found => held().next().cloned().or(found),
+            }
         });
+        let model = self.shown(first.clone());
         Some(ModelUnseeing {
-            model: self.shown(first.clone()),
-            instead: instead.map(|pick| {
-                let rest = chain.iter().filter(|other| **other != pick);
-                ModelInstead {
-                    chain: std::iter::once(&pick)
-                        .chain(rest)
-                        .take(LONGEST_CHAIN)
-                        .cloned()
-                        .collect(),
-                    model: self.shown(pick),
-                }
+            model,
+            instead: instead.map(|pick| ModelInstead {
+                chain: self.headed(choice, kind, &pick, chain),
+                model: self.shown(pick),
             }),
         })
+    }
+
+    /// The chain to keep as the person's own with `first` at its head. It is read from then on as chosen by hand: so it
+    /// is what they put there, with the accounts that cannot answer now, or else what the profile takes without what
+    /// is paid by use beside a plan, which their yes adds by itself and their no has to take away.
+    fn headed(
+        &self,
+        choice: &ModelChoice,
+        kind: ModelKind,
+        first: &ModelPick,
+        computed: Vec<ModelPick>,
+    ) -> Vec<ModelPick> {
+        let mut rest = choice.chains.get(&kind).cloned().unwrap_or_else(|| {
+            let mut computed = computed;
+            computed.retain(|p| !(self.has_plan() && self.by_use(SecretId(p.account))));
+            computed
+        });
+        rest.retain(|other| other != first);
+        // With no room for all, the last that can answer goes before one the person would miss when it is back.
+        while rest.len() >= LONGEST_CHAIN {
+            let last = rest.iter().rposition(|p| self.serves(p));
+            rest.remove(last.unwrap_or(rest.len() - 1));
+        }
+        rest.insert(0, first.clone());
+        rest
     }
 
     fn serves(&self, pick: &ModelPick) -> bool {

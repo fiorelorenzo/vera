@@ -6,6 +6,7 @@ const all = words({
 	it: {
 		unseeing: (model: string) => `${model} non vede le immagini.`,
 		use: (model: string, agent: string) => `Usa ${model} per ${agent}`,
+		byUse: "Si paga a consumo.",
 		nobody: "Nessun modello che puoi usare ora vede le immagini: l’agente riceve il file.",
 		notChosen: "Non riesco a cambiare modello.",
 		chosen: (model: string, agent: string) => `Ora ${agent} usa ${model}.`,
@@ -13,6 +14,7 @@ const all = words({
 	en: {
 		unseeing: (model: string) => `${model} can’t see pictures.`,
 		use: (model: string, agent: string) => `Use ${model} for ${agent}`,
+		byUse: "It is paid by use.",
 		nobody: "No model you can use now sees pictures: the agent gets the file.",
 		notChosen: "Couldn’t change the model.",
 		chosen: (model: string, agent: string) => `${agent} now uses ${model}.`,
@@ -70,6 +72,7 @@ export function Unseen({ reader }: { reader: Reader }) {
 			action={{ label: say.use(instead.model.name, name), busy: choosing, onAct: () => void choose() }}
 		>
 			{say.unseeing(model.name)}
+			{instead.model.by_use && ` ${say.byUse}`}
 			{failed && ` ${say.notChosen}`}
 		</Notice>
 	);

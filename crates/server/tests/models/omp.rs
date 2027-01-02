@@ -981,3 +981,72 @@ async fn a_picture_reaches_a_model_that_sees_and_one_that_cannot_is_said() {
 
     world.end().await;
 }
+
+/// The one press keeps a chain that is then the person's own: it spends nothing they did not choose, today or after
+/// their yes to what is paid by use is taken back, and it drops none of their places.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chain_of_the_press_keeps_what_was_chosen_and_spends_nothing_else() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    // A plan with no model that takes pictures, before one that sees, and two keys.
+    world.connect(&sara, "saradevin", "devin").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    world.connect(&sara, "sarakey", "deepseek").await;
+    world.connect(&sara, "sarapaid", "openai").await;
+    let yes = async |on: bool| {
+        let body = serde_json::json!({ "on": on });
+        let (status, said) = world
+            .api(&sara.session, "PUT", "/api/models/choices/paid", Some(body))
+            .await;
+        assert_eq!(status, 200, "{said}");
+    };
+    let paid = |row: &Value| {
+        let chain = row["chain"].as_array().unwrap();
+        chain.iter().filter(|m| m["by_use"] == true).count()
+    };
+    let keep = async |agent: AgentId, chain: &Value| {
+        let path = format!("/api/models/choices?agent={}", agent.0);
+        let body = serde_json::json!({ "profile": "balanced", "chains": { "complex": chain } });
+        let (status, said) = world.api(&sara.session, "PUT", &path, Some(body)).await;
+        assert_eq!(status, 200, "{said}");
+    };
+
+    // With the yes on, what the profile takes has keys in it: the press keeps none of them.
+    yes(true).await;
+    let agent = chosen(&world, &sara, &[]).await;
+    let (row, offered) = jobs_of(&world, &sara, agent).await;
+    assert!(paid(&row) > 0, "{row:#}");
+    let instead = &row["unseeing"]["instead"];
+    assert_eq!(instead["model"]["by_use"], false, "{row:#}");
+    keep(agent, &instead["chain"]).await;
+    yes(false).await;
+    let (row, _) = jobs_of(&world, &sara, agent).await;
+    assert_eq!(paid(&row), 0, "{row:#}");
+
+    // A place chosen by hand stays, also while its account cannot answer.
+    let of = |provider: &str, images: bool| {
+        offered
+            .iter()
+            .find(|m| m["provider"] == provider && m["images"] == images)
+            .unwrap_or_else(|| panic!("{provider}: {offered:#?}"))
+    };
+    let (blind, dear) = (of("deepseek", false), of("openai", true));
+    let agent = chosen(&world, &sara, &[blind, dear]).await;
+    sqlx::raw_sql("update provider_account set ends_at = now() where provider = 'openai'")
+        .execute(&mut world.t.place.connect().await.unwrap())
+        .await
+        .unwrap();
+    let (row, _) = jobs_of(&world, &sara, agent).await;
+    let chain = row["unseeing"]["instead"]["chain"].as_array().unwrap();
+    assert_eq!(
+        row["unseeing"]["instead"]["model"]["by_use"], false,
+        "{row:#}"
+    );
+    assert_eq!(
+        chain[1..],
+        [blind["pick"].clone(), dear["pick"].clone()],
+        "{row:#}"
+    );
+
+    world.end().await;
+}
