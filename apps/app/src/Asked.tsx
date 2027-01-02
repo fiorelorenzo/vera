@@ -62,6 +62,7 @@ export function Asked({
 		offline: connection !== "online",
 		yours: talk.yours,
 		openModels: onModels,
+		resumesAt: talk.resumes_at,
 	});
 
 	/** The request on the card, and the one that was there before it. */

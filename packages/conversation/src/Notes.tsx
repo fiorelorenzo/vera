@@ -1,7 +1,8 @@
 import type { Notice, SpaceId, Work } from "@vera/client";
-import { Icon, plural, useFormats, useWords, words } from "@vera/ui";
-import { useContext } from "react";
-import { LiveContext } from "./context";
+import { Button, Icon, Panel, plural, useFormats, useWords, words } from "@vera/ui";
+import { useContext, useState } from "react";
+import { type Live, LiveContext } from "./context";
+import { called, useRestarts } from "./providers";
 import look from "./Work.module.css";
 
 const all = words({
@@ -56,23 +57,23 @@ const all = words({
 		askPlan:
 			"Il team non può ancora pagare questo lavoro: le tue parole aspettano. Per usare il tuo abbonamento personale, di' di sì in Impostazioni, Modelli e account.",
 		theirAccount: "Chi ha avviato il lavoro deve sistemare il suo account per i modelli.",
-		account: "Il tuo account",
-		ended: "non è più valido.",
-		reconnect: "Collegalo di nuovo in Impostazioni, Modelli e account.",
-		limited: "ha raggiunto il limite del piano.",
-		limitedUntil: "ha raggiunto il limite del piano fino a",
-		wait: "Aspetta, oppure collega un altro account in Impostazioni, Modelli e account.",
-		removed: "è stato rimosso.",
-		off: "è di un fornitore che chi gestisce il server ha spento.",
-		another: "Collega un altro account in Impostazioni, Modelli e account.",
-		unreachable: "non risponde, e non si sa quali modelli abbia.",
-		later: "Riprova tra poco, oppure usa un altro account da Impostazioni, Modelli e account.",
-		// The switch is named as the page of the models names it.
-		reconnectOr: "Collegalo di nuovo, oppure",
-		waitOr: "Aspetta, oppure",
-		anotherOr: "Collega un altro account, oppure",
-		laterOr: "Riprova tra poco, oppure",
-		goOnPaid: "attiva «Se i piani finiscono, continua con gli account a consumo» in Impostazioni, Modelli e account.",
+		planOver: (who: string) => `Il piano ${who} è finito`,
+		limitOver: (who: string) => `Il limite di ${who} è raggiunto`,
+		accessEnded: (who: string) => `L'accesso a ${who} è scaduto`,
+		accountRemoved: (who: string) => `L'account ${who} è stato scollegato`,
+		providerOff: (who: string) => `${who} è spento da chi gestisce il server`,
+		silent: (who: string) => `${who} non risponde`,
+		modelGone: (who: string) => `Il modello di ${who} non c'è più`,
+		whenItAllows: "Riparte quando il fornitore lo permette.",
+		connectAgain: "Collegalo di nuovo: le tue parole aspettano.",
+		wordsWait: "Le tue parole aspettano.",
+		tryLater: "Riprova tra poco.",
+		goOn: "Continua a consumo",
+		always: "sempre",
+		alwaysMeans: "Continua a consumo, e fallo sempre quando i piani finiscono",
+		another: "Scegli un altro modello",
+		notDone: "Non è riuscito: riprova.",
+		paidNow: (to: string) => `Si continua con ${to}, che si paga a consumo.`,
 		newer: "Qui c'è qualcosa che questa versione di Vera non sa mostrare. Aggiorna l'app.",
 		stop: "Lavoro fermato",
 		stoppedAt: "alle",
@@ -135,22 +136,23 @@ const all = words({
 		askPlan:
 			"The team cannot pay for this work yet: your words wait. To use your own subscription, say yes in Settings, Models and accounts.",
 		theirAccount: "Who started the work has to see to their model account.",
-		account: "Your account",
-		ended: "is no longer valid.",
-		reconnect: "Connect it again in Settings, Models and accounts.",
-		limited: "has reached the limit of its plan.",
-		limitedUntil: "has reached the limit of its plan until",
-		wait: "Wait, or connect another account in Settings, Models and accounts.",
-		removed: "was removed.",
-		off: "is of a provider that whoever runs the server switched off.",
-		another: "Connect another account in Settings, Models and accounts.",
-		unreachable: "does not answer, and which models it has is not known.",
-		later: "Try again in a moment, or use another account from Settings, Models and accounts.",
-		reconnectOr: "Connect it again, or",
-		waitOr: "Wait, or",
-		anotherOr: "Connect another account, or",
-		laterOr: "Try again in a moment, or",
-		goOnPaid: "turn on “When plans run out, go on with accounts paid by use” in Settings, Models and accounts.",
+		planOver: (who: string) => `The ${who} plan is used up`,
+		limitOver: (who: string) => `The ${who} limit is reached`,
+		accessEnded: (who: string) => `The ${who} sign-in has ended`,
+		accountRemoved: (who: string) => `The ${who} account was disconnected`,
+		providerOff: (who: string) => `${who} is switched off by whoever runs the server`,
+		silent: (who: string) => `${who} does not answer`,
+		modelGone: (who: string) => `The ${who} model is not there any more`,
+		whenItAllows: "Restarts when the provider allows it.",
+		connectAgain: "Connect it again: your words wait.",
+		wordsWait: "Your words wait.",
+		tryLater: "Try again in a moment.",
+		goOn: "Go on, paid by use",
+		always: "always",
+		alwaysMeans: "Go on paid by use, and always do when plans run out",
+		another: "Choose another model",
+		notDone: "That did not work: try again.",
+		paidNow: (to: string) => `Going on with ${to}, which is paid by use.`,
 		newer: "There is something here that this version of Vera cannot show. Update the app.",
 		stop: "Work stopped",
 		stoppedAt: "at",
@@ -202,34 +204,6 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 				{sentence.slice(at + say.models.length)}
 			</>
 		);
-	};
-	/** What happened to an account, and what the person can do about it. */
-	const account = ({ provider, fault, paid_off }: Extract<Notice, { notice: "account" }>) => {
-		// What there is to do without a key that waits for a yes, and what comes before that yes.
-		const [happened, todo, or] = ((): [string, string, string] => {
-			switch (fault.is) {
-				case "ended":
-					return [say.ended, say.reconnect, say.reconnectOr];
-				case "limited":
-					return [
-						fault.back_at === null ? say.limited : `${say.limitedUntil} ${format.dateTime(fault.back_at)}.`,
-						say.wait,
-						say.waitOr,
-					];
-				case "removed":
-					return [say.removed, say.another, say.anotherOr];
-				case "off":
-					return [say.off, say.another, say.anotherOr];
-				case "unreachable":
-					return [say.unreachable, say.later, say.laterOr];
-				case "gone":
-					return [say.gone, say.another, say.anotherOr];
-				default:
-					fault satisfies never;
-					return [say.unreachable, say.later, say.laterOr];
-			}
-		})();
-		return there(`${say.account} ${provider} ${happened} ${paid_off ? `${or} ${say.goOnPaid}` : todo}`);
 	};
 	/** Which model stopped, why, and which one goes on: one line. */
 	const fellBack = ({ from, to, why, paid }: Extract<Notice, { notice: "fell_back" }>) => {
@@ -332,8 +306,11 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 				return yours ? there(say.noAccount) : say.theirAccount;
 			case "ask_plan":
 				return yours ? there(say.askPlan, notice.space) : say.theirAccount;
+			// The author's own is a card, drawn below.
 			case "account":
-				return yours ? account(notice) : say.theirAccount;
+				return say.theirAccount;
+			case "paid_now":
+				return say.paidNow(notice.to);
 			case "unknown":
 				return say.newer;
 			default:
@@ -341,6 +318,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 				return say.newer;
 		}
 	};
+	if (notice.notice === "account" && yours) return <AccountCard notice={notice} live={live} />;
 	const bad =
 		notice.notice === "gave_up" ||
 		notice.notice === "not_resumed" ||
@@ -358,6 +336,78 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 	);
 }
 
+/** An account that cannot answer with nothing to take over: what happened, when it goes on, and what can be done. */
+function AccountCard({ notice, live }: { notice: Extract<Notice, { notice: "account" }>; live: Live | null }) {
+	const say = useWords(all);
+	const restarts = useRestarts();
+	const [acting, setActing] = useState(false);
+	const [failed, setFailed] = useState(false);
+	const { provider, fault, account, by_use, paid_off } = notice;
+	const name = called(provider, notice.name || provider);
+	const who = account ? `${name} (${account})` : name;
+	const [title, body] = ((): [string, string] => {
+		switch (fault.is) {
+			case "limited":
+				return [
+					by_use ? say.limitOver(who) : say.planOver(who),
+					fault.back_at === null ? say.whenItAllows : `${restarts(fault.back_at)}.`,
+				];
+			case "ended":
+				return [say.accessEnded(who), say.connectAgain];
+			case "removed":
+				return [say.accountRemoved(who), say.wordsWait];
+			case "off":
+				return [say.providerOff(who), say.wordsWait];
+			case "gone":
+				return [say.modelGone(who), say.wordsWait];
+			case "unreachable":
+				return [say.silent(who), say.tryLater];
+			default:
+				fault satisfies never;
+				return [say.silent(who), say.tryLater];
+		}
+	})();
+	const goOn = (always: boolean) => {
+		setActing(true);
+		setFailed(false);
+		void live?.actions
+			.goOnPaid(always)
+			.catch(() => setFailed(true))
+			.finally(() => setActing(false));
+	};
+	return (
+		<div data-notice="account">
+			<Panel
+				title={title}
+				foot={
+					live?.stopped === notice && (
+						<>
+							<Button kind="quiet" onClick={() => live.openModels()}>
+								{say.another}
+							</Button>
+							{paid_off && (
+								<span className={look.pair}>
+									<Button kind="quiet" tip={say.alwaysMeans} busy={acting} onClick={() => goOn(true)}>
+										<small>{say.always}</small>
+									</Button>
+									<Button kind="main" busy={acting} onClick={() => goOn(false)}>
+										{say.goOn}
+									</Button>
+								</span>
+							)}
+						</>
+					)
+				}
+			>
+				<p>{body}</p>
+				<p role="status" className={look.note}>
+					{failed ? say.notDone : ""}
+				</p>
+			</Panel>
+		</div>
+	);
+}
+
 export function StopLine({ work }: { work: Of<"stop"> }) {
 	const say = useWords(all);
 	const format = useFormats();
@@ -370,7 +420,7 @@ export function StopLine({ work }: { work: Of<"stop"> }) {
 }
 
 /** The end of a turn: why when it failed, and quietly what it cost. A subscription is never money. */
-export function TurnLine({ work }: { work: Of<"turn"> }) {
+export function TurnLine({ work, stopped }: { work: Of<"turn">; stopped?: boolean }) {
 	const say = useWords(all);
 	const format = useFormats();
 	const dollars = work.usage.cost_micros / 1_000_000;
@@ -384,7 +434,8 @@ export function TurnLine({ work }: { work: Of<"turn"> }) {
 				: undefined;
 	return (
 		<>
-			{work.ending === "failed" && (
+			{/* A turn a limit stopped is said by its card, not as a failure with the provider's words. */}
+			{work.ending === "failed" && !stopped && (
 				<div className={look.note} data-bad="">
 					<Icon name="warning" />
 					<div>{work.error ? `${say.turnFailed}: ${work.error}` : say.turnFailedBare}</div>

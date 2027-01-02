@@ -21,6 +21,7 @@ import {
 	teamPlans,
 	watchModelSignIns,
 } from "@vera/client";
+import { called, FIRST } from "@vera/conversation";
 import {
 	announce,
 	Button,
@@ -71,6 +72,27 @@ const all = words({
 		resetsOn: (day: string) => `riparte ${day}`,
 		hours: plural({ one: "{n} ora", other: "{n} ore" }),
 		days: plural({ one: "{n} giorno", other: "{n} giorni" }),
+		/* The limits omp names by words and not by a window of time. */
+		named: {
+			"Spend cap": "Tetto di spesa",
+			Spend: "Spesa",
+			Subscription: "Abbonamento",
+			"Plan Period": "Periodo del piano",
+			"Credit balance": "Credito rimasto",
+			"Prepaid credit": "Credito prepagato",
+			"Bundled credits": "Crediti inclusi",
+			"Overage credits": "Crediti oltre il piano",
+			"Daily Quota": "Quota del giorno",
+			"Daily free": "Uso gratuito del giorno",
+			Monthly: "Mese",
+			"Monthly allowance": "Quota del mese",
+			"Personal Usage": "Consumo personale",
+			"On-demand": "A richiesta",
+			"On-Demand Usage": "Consumo a richiesta",
+			"Claude Extra Usage": "Consumo extra di Claude",
+			"Premium Requests": "Richieste premium",
+			Concurrency: "Richieste insieme",
+		} as Record<string, string>,
 		rename: "Rinomina",
 		remove: "Scollega",
 		renameTitle: "Dai un nome all'account",
@@ -130,6 +152,7 @@ const all = words({
 		resetsOn: (day: string) => `starts again ${day}`,
 		hours: plural({ one: "{n} hour", other: "{n} hours" }),
 		days: plural({ one: "{n} day", other: "{n} days" }),
+		named: {} as Record<string, string>,
 		rename: "Rename",
 		remove: "Disconnect",
 		renameTitle: "Name this account",
@@ -210,18 +233,6 @@ const reasons = words<Record<string, string>>({
 		environment: "It reads a variable of the computer where it works.",
 	},
 });
-
-/** The providers a person most likely looks for first, as the prototype shows and names them: a shortcut, not the
- * list. */
-const FIRST = [
-	{ provider: "anthropic", name: "Claude" },
-	{ provider: "openai-codex", name: "ChatGPT" },
-	{ provider: "google-ai-ultra", name: "Gemini" },
-	{ provider: "github-copilot", name: "Copilot" },
-];
-
-/** What a provider is called where one line is read: its own short name, where the prototype has one. */
-const called = (provider: string, name: string) => FIRST.find((first) => first.provider === provider)?.name ?? name;
 
 /** The longest name of an account the server takes. */
 const LONGEST_NAME = 60;
@@ -664,16 +675,17 @@ function Limit({ limit }: { limit: ModelLimit }) {
 	const window = limit.window?.match(WINDOW);
 	// What is in brackets says which models the window counts.
 	const models = limit.label.match(/\(([^)]+)\)$/)?.[1];
-	const name = window
+	const known = window
 		? `${(window[2]?.toLowerCase() === "hour" ? say.hours : say.days)(Number(window[1]))}${models ? ` (${models})` : ""}`
-		: limit.label;
+		: say.named[limit.label];
+	const name = known ?? limit.label;
 	const used = limit.used === null ? undefined : Math.round(limit.used * 100);
 	const resetting = useResetting();
 	return (
 		<div className={look.limit}>
 			<div>
 				<span>
-					<span {...(window ? {} : { lang: "en" })}>{name}</span>
+					<span {...(known ? {} : { lang: "en" })}>{name}</span>
 					{used !== undefined && `, ${format.number(used)}%`}
 				</span>
 				{limit.resets_at !== null && <span>{resetting(limit.resets_at)}</span>}

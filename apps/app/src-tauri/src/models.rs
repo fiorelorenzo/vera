@@ -4,8 +4,8 @@ use tauri::State;
 use tauri::ipc::Channel;
 use vera_device::{Failure, SigningIn, Started};
 use vera_protocol::{
-    AgentId, ModelAccount, ModelChoice, ModelChoices, ModelProvider, ModelUsage, SignInTyped,
-    SpaceId, StartSignIn,
+    AgentId, ConversationId, ModelAccount, ModelChoice, ModelChoices, ModelProvider, ModelUsage,
+    SignInTyped, SpaceId, StartSignIn,
 };
 
 use crate::door::Door;
@@ -73,6 +73,15 @@ pub async fn set_model_choice(
 #[tauri::command]
 pub async fn set_paid_goes_on(door: State<'_, Door>, on: bool) -> Result<ModelChoices, Failure> {
     door.gate.set_paid_goes_on(on).await
+}
+
+#[tauri::command]
+pub async fn go_on_job(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    always: bool,
+) -> Result<(), Failure> {
+    door.gate.go_on_job(conversation, always).await
 }
 
 #[tauri::command]

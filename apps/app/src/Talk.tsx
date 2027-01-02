@@ -359,6 +359,7 @@ export function Talk({
 		offline,
 		yours,
 		openModels: onModels,
+		resumesAt: listed?.resumes_at ?? null,
 	});
 	const standing = standingOf(work, state, working);
 	const waitingSteps = work

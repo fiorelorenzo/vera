@@ -468,15 +468,33 @@ describe("the choice of models", () => {
 		await page.done();
 	}, 60_000);
 
-	test("says in a job that stopped without it where that yes is, and goes there", async () => {
+	test("draws a job stopped at a plan's limit as a card that says when it restarts, with what to do", async () => {
 		const page = await open(STOPPED, {});
 		await openTalk(page, "Catalogo di primavera");
-		await has(
-			page,
-			"Aspetta, oppure attiva «Se i piani finiscono, continua con gli account a consumo» in Impostazioni",
-		);
-		await page.click("[data-notice=account] a");
+		await has(page, "Il piano Claude è finito");
+		expect(await text(page)).toContain("Riparte alle");
+		expect(await text(page)).not.toMatch(/anthropic|«|»/);
+		// The list of the jobs says the same in place of "at work", and the face rests.
+		await has(page, "Continua a consumo");
+		await press(page, "Continua a consumo");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "go_on_job"));
+		expect(await calls(page, "go_on_job")).toEqual([{ conversation: "c1", always: false }]);
+		await press(page, "sempre");
+		await page.waitForFunction(() => window.core.calls.filter(([name]) => name === "go_on_job").length === 2);
+		expect((await calls(page, "go_on_job"))[1]).toEqual({ conversation: "c1", always: true });
+		await press(page, "Scegli un altro modello");
 		await page.waitForSelector(yes);
+		await page.done();
+	}, 60_000);
+
+	test("keeps of a profile's row only what the person chose of what is paid by use", async () => {
+		const page = await onModels({ state: models({ paidGoesOn: true }) });
+		await page.click(chip("Lavori semplici", "principale"));
+		await choose(page, "Claude Sonnet 5.6", "Studio");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "set_model_choice"));
+		const [saved] = (await calls(page, "set_model_choice")) as { choice: { chains: { simple: object[] } } }[];
+		// The reserve paid by use was the profile's, shown by the yes: it is not made theirs.
+		expect(saved?.choice.chains.simple).toEqual([{ account: "a2", model: "claude-sonnet-5-6" }]);
 		await page.done();
 	}, 60_000);
 
@@ -495,26 +513,36 @@ describe("the choice of models", () => {
 type State = { seed: Seeded; talk?: string; go?(page: Page, lang: Lang): Promise<void> };
 
 /** A job that stopped at the limit of a plan, with a key that waits for a yes. */
-const STOPPED: Seeded = {
-	state: {
-		...(atWork([
-			did("m2", {
-				did: "notice",
-				notice: {
-					notice: "account",
-					provider: "anthropic",
-					fault: { is: "limited", back_at: NOW + 7_200_000 },
-					paid_off: true,
-				},
-			}),
-		]) as object),
-		providers: PROVIDERS,
-		accounts: ACCOUNTS,
-		offered: OFFERED,
-		profiles: PROFILES,
-		paidGoesOn: false,
-	},
-};
+const STOPPED: Seeded = (() => {
+	const resumes = NOW + 7_200_000;
+	const state = atWork([
+		did("m2", {
+			did: "notice",
+			notice: {
+				notice: "account",
+				provider: "anthropic",
+				name: "Anthropic (Claude Pro/Max)",
+				account: null,
+				by_use: false,
+				fault: { is: "limited", back_at: resumes },
+				paid_off: true,
+			},
+		}),
+	]) as { conversations: { id: string }[] };
+	return {
+		state: {
+			...state,
+			conversations: state.conversations.map((talk) =>
+				talk.id === "c1" ? { ...talk, stands: "waits", resumes_at: resumes } : { ...talk, resumes_at: null },
+			),
+			providers: PROVIDERS,
+			accounts: ACCOUNTS,
+			offered: OFFERED,
+			profiles: PROFILES,
+			paidGoesOn: false,
+		},
+	};
+})();
 
 /** What the profiles take while the key waits: nothing of it. */
 const UNPAID = Object.fromEntries(
@@ -537,6 +565,16 @@ const STATES: Record<string, State> = {
 	"money-off": { seed: { state: models({ paidGoesOn: false, profiles: UNPAID }) } },
 	"money-on": { seed: { state: models({ paidGoesOn: true }) } },
 	"money-stopped": { seed: STOPPED, talk: "Catalogo di primavera" },
+	// Where the list of the jobs is a screen of its own, it is opened.
+	"money-list": {
+		seed: STOPPED,
+		talk: "Catalogo di primavera",
+		async go(page, lang) {
+			const jobs = await page.$(`::-p-aria(${say(lang, "Lavori", "Jobs")}[role="button"])`);
+			await jobs?.click();
+			await has(page, say(lang, "Riparte alle", "Restarts at"));
+		},
+	},
 	// A chain changed by hand, with places that cannot answer now, for an agent with a choice of its own.
 	"choices-states": {
 		seed: {

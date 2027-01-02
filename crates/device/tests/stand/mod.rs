@@ -616,6 +616,7 @@ impl World {
                         origin: *origin,
                         folder: folder.clone(),
                         unseen: None,
+                        resumes_at: None,
                         yours: true,
                         worker: None,
                     });

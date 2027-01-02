@@ -126,15 +126,32 @@ const NOTICES: Notice[] = [
 	{ notice: "job_stopped", tool: "write", wrote: "/home/luca/.profile" },
 	{ notice: "no_account" },
 	{ notice: "ask_plan", space: "s1" },
-	{ notice: "account", provider: "anthropic", fault: { is: "limited", back_at: AT }, paid_off: false },
-	{ notice: "account", provider: "anthropic", fault: { is: "limited", back_at: AT }, paid_off: true },
-	{ notice: "account", provider: "anthropic", fault: { is: "unreachable" }, paid_off: false },
+	{
+		notice: "account",
+		provider: "anthropic",
+		name: "Claude",
+		account: null,
+		by_use: false,
+		fault: { is: "limited", back_at: AT },
+		paid_off: true,
+	},
+	{
+		notice: "account",
+		provider: "anthropic",
+		name: "Claude",
+		account: "Studio Nord",
+		by_use: false,
+		fault: { is: "ended" },
+		paid_off: false,
+	},
+	{ notice: "paid_now", to: "DeepSeek V4 Pro" },
 	{ notice: "unknown" },
 ];
 
 const live = (more: Partial<Live> = {}): Live => ({
 	actions: {
 		decide: async () => {},
+		goOnPaid: async () => {},
 		answer: async () => {},
 		leave: async () => {},
 		openStep: async () => ({ input: null, output: null }),
@@ -148,6 +165,8 @@ const live = (more: Partial<Live> = {}): Live => ({
 	refused: new Map(),
 	yours: true,
 	openModels: () => {},
+	stopped: undefined,
+	resumesAt: null,
 	helpers: [{ helper: "h1", steps: 4, doing: "read" }],
 	tasks: new Map(),
 	behind: [

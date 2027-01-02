@@ -186,6 +186,15 @@ export function Choices({
 		void read(() => setPaidGoesOn(on)).then((ok) => {
 			if (ok) announce(say.saved);
 		});
+	/** The chain to keep of a row changed by hand. A row of the profile may show what is paid by use only because the
+	 * person's yes lets it in: saved as theirs it would stay after the yes is taken back, so of those only the one they
+	 * chose now is kept. With no yes to give there is no plan to spare, and all is theirs. */
+	const made = (kind: ModelKind, chain: ModelPick[], chosen: ModelPick | undefined) => {
+		if (!shown || shown.choice.chains[kind] || shown.paid_goes_on === null) return chain;
+		const paid = new Set(shown.offered.filter((one) => one.by_use).map((one) => key(one.pick)));
+		const theirs = chain.filter((pick) => !paid.has(key(pick)) || (chosen && key(pick) === key(chosen)));
+		return theirs.length > 0 ? theirs : chain;
+	};
 	const custom = !!shown && Object.keys(shown.choice.chains).length > 0;
 	const everyone = () => {
 		if (!agent) return;
@@ -277,7 +286,9 @@ export function Choices({
 								kind={kind}
 								chain={shown.rows.find((row) => row.kind === kind)?.chain ?? []}
 								offered={shown.offered}
-								onChange={(chain) => save({ ...shown.choice, chains: { ...shown.choice.chains, [kind]: chain } })}
+								onChange={(chain, chosen) =>
+									save({ ...shown.choice, chains: { ...shown.choice.chains, [kind]: made(kind, chain, chosen) } })
+								}
 							/>
 						))}
 					</div>
@@ -297,7 +308,8 @@ function Row({
 	kind: ModelKind;
 	chain: readonly ModelShown[];
 	offered: readonly ModelShown[];
-	onChange(chain: ModelPick[]): void;
+	/** With the model the person just chose, when they chose one. */
+	onChange(chain: ModelPick[], chosen?: ModelPick): void;
 }) {
 	const say = useWords(all);
 	const format = useFormats();
@@ -315,7 +327,7 @@ function Row({
 				label: one.name,
 				...(more ? { detail: more } : {}),
 				art: art(one),
-				onSelect: () => onChange(take(one.pick)),
+				onSelect: () => onChange(take(one.pick), one.pick),
 			};
 		});
 	/** How a place stands, when it cannot answer now. */
@@ -347,7 +359,10 @@ function Row({
 								label: say.sooner,
 								art: <Icon name="send" />,
 								onSelect: () =>
-									onChange([...picks.slice(0, at - 1), one.pick, ...picks.slice(at - 1, at), ...picks.slice(at + 1)]),
+									onChange(
+										[...picks.slice(0, at - 1), one.pick, ...picks.slice(at - 1, at), ...picks.slice(at + 1)],
+										one.pick,
+									),
 							},
 							{
 								id: "drop",

@@ -96,7 +96,8 @@ export function Today({
 	const mine = list.conversations.filter((talk) => talk.yours);
 	const asks = mine.filter((talk) => talk.stands === "asks");
 	// What ended and no device of the person has shown yet: once read, it leaves Today.
-	const ended = mine.filter((talk) => talk.stands !== "asks" && talk.unseen);
+	// One that waits for its plan has not ended: it goes on by itself.
+	const ended = mine.filter((talk) => talk.stands !== "asks" && talk.stands !== "waits" && talk.unseen);
 	const again = ended.filter((talk) => talk.unseen?.ending !== "done");
 	const finished = ended.filter((talk) => talk.unseen?.ending === "done");
 	const here = new Set(list.conversations.map((talk) => talk.id));
@@ -123,7 +124,7 @@ export function Today({
 	);
 	const row = (talk: Listed) => {
 		const agent = agents.find((one) => one.id === talk.agent) ?? talk.worker;
-		const stands = talk.stands as NonNullable<Listed["stands"]>;
+		const stands = talk.stands as Exclude<NonNullable<Listed["stands"]>, "waits">;
 		return (
 			<Row
 				key={talk.id}

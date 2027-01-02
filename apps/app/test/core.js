@@ -413,6 +413,7 @@
 			save();
 			return choicesOf(agent);
 		},
+		go_on_job: () => {},
 		set_paid_goes_on: ({ on }) => {
 			state.paidGoesOn = on;
 			save();

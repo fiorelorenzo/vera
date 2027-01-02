@@ -13,7 +13,11 @@ type Judged = Extract<Work, { did: "judged" }>;
 export const named = (call: string) => /^(?:Allow tool: )?([\w.-]+)/.exec(call)?.[1];
 
 /** Draws one thing that is neither a step nor a helper, which are drawn together with their neighbours. */
-function one(work: Exclude<Work, Step | Helper | Judged>, tools: ReadonlyMap<string, string>): ReactNode {
+function one(
+	work: Exclude<Work, Step | Helper | Judged>,
+	tools: ReadonlyMap<string, string>,
+	limited: boolean,
+): ReactNode {
 	switch (work.did) {
 		case "request": {
 			const step = work.ask.kind === "permission" ? work.ask.step : null;
@@ -34,7 +38,7 @@ function one(work: Exclude<Work, Step | Helper | Judged>, tools: ReadonlyMap<str
 		case "mode":
 			return <ModeLine key={work.n} mode={work.mode} />;
 		case "turn":
-			return <TurnLine key={work.n} work={work} />;
+			return <TurnLine key={work.n} work={work} stopped={limited} />;
 		case "notice":
 			return <NoticeLine key={work.n} notice={work.notice} />;
 		case "runs_later":
@@ -50,6 +54,8 @@ function one(work: Exclude<Work, Step | Helper | Judged>, tools: ReadonlyMap<str
 function draw(items: readonly Work[]): ReactNode[] {
 	const drawn: ReactNode[] = [];
 	const tools = new Map<string, string>();
+	// A limit said since the last turn ended: why that turn fails.
+	let limited = false;
 	let steps: Step[] = [];
 	let helpers: Helper[] = [];
 	const flush = () => {
@@ -73,7 +79,11 @@ function draw(items: readonly Work[]): ReactNode[] {
 			helpers.push(work);
 		} else {
 			flush();
-			drawn.push(one(work, tools));
+			drawn.push(one(work, tools, limited));
+			if (work.did === "turn") limited = false;
+			else if (work.did === "notice" && work.notice.notice === "account") {
+				limited ||= work.notice.fault.is === "limited";
+			}
 		}
 	}
 	flush();
