@@ -279,8 +279,12 @@ impl Link {
         };
         self.send(&welcome).await?;
         self.unshare().await?;
-        // Before any order: nothing is decided without them.
-        self.rules().await?;
+        // Before any order: nothing is decided without them. The computer keeps none while it is away, so with none
+        // given there is nothing to say.
+        let rules = turn!(self, self.db.rules_of(self.runner))?;
+        if !rules.is_empty() {
+            self.send(&ToRunner::Rules { rules }).await?;
+        }
         self.give_orders().await?;
         let mut seen = time::interval(SEEN_EVERY);
         seen.set_missed_tick_behavior(MissedTickBehavior::Delay);

@@ -491,8 +491,11 @@ fn reaching(line: &str, at: &Path, folder: &Path, depth: u8) -> bool {
         return true;
     };
     let mut at = at.to_owned();
+    // The temporary folder is outside too, though a job may write there.
     let stays = |path: &str, at: &Path| {
-        path == "/dev/null" || within(&at.join(path).to_string_lossy(), folder).is_some()
+        path == "/dev/null"
+            || within(&at.join(path).to_string_lossy(), folder)
+                .is_some_and(|whole| whole.starts_with(folder))
     };
     for part in parts {
         // A variable of its own may choose which program runs, or where it goes.
