@@ -161,7 +161,10 @@ test.runIf(process.env.VERA_PICTURES)(
 			for (const theme of ["light", "dark"] as const)
 				for (const width of [390, 1280])
 					for (const [name, seed] of Object.entries(screens)) {
-						const page = await open(seed, { lang, theme, width });
+						// With less motion the screen is there at once: a picture is of it at rest.
+						const before = (page: Page) =>
+							page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+						const page = await open(seed, { lang, theme, width, before });
 						// As narrow as a phone the line has no room for the mark.
 						if (name === "own-today") {
 							await page.waitForSelector("nav li");
