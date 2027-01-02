@@ -1745,4 +1745,33 @@ mod tests {
         engine.shutdown().await;
         std::fs::remove_dir_all(data).unwrap();
     }
+
+    /// A computer that leaves keeps nothing of ours: what an engine makes in its data folder is on the list of what is
+    /// taken away with it, on each system.
+    #[tokio::test]
+    async fn whatever_an_engine_makes_in_its_data_folder_is_taken_away_with_the_computer() {
+        let Some(omp) = std::env::var_os("VERA_OMP") else {
+            return;
+        };
+        let temporary = std::env::temp_dir().canonicalize().unwrap();
+        let data = temporary.join(format!("vera-made-{}", Uuid::new_v4()));
+        let config = Config {
+            omp: omp.into(),
+            data: data.clone(),
+            idle: Duration::from_secs(1),
+            walls: crate::Walls::Off,
+        };
+        let (engine, _heard) = Engine::start_held(config).await.unwrap();
+        engine.shutdown().await;
+        let made: Vec<String> = std::fs::read_dir(&data)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| !crate::computer::record::MADE.contains(&name.as_str()))
+            .collect();
+        assert!(
+            made.is_empty(),
+            "left behind by a computer that leaves: {made:?}"
+        );
+        std::fs::remove_dir_all(data).unwrap();
+    }
 }

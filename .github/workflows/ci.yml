@@ -201,6 +201,18 @@ jobs:
       - run: cargo test --locked -p vera-runner
         env:
           VERA_REQUIRE_WALL: 1
+      # A computer joining and leaving is the server's test, and what a runner keeps on a Mac is the Mac's own.
+      - name: A Postgres for the server's tests
+        run: |
+          set -euo pipefail
+          brew install -q postgresql@18
+          bin="$(brew --prefix postgresql@18)/bin"
+          "$bin/initdb" -D "$RUNNER_TEMP/postgres" -U postgres --auth=trust -E UTF8 >/dev/null
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/postgres" -l "$RUNNER_TEMP/postgres.log" -o "-p 54320 -k ''" start
+          echo "VERA_TEST_DATABASE=postgres://postgres@127.0.0.1:54320/postgres" >> "$GITHUB_ENV"
+      - run: cargo build --locked -p vera-runner && cargo test --locked -p vera-server --test work join::
+        env:
+          VERA_REQUIRE_WALL: 1
 
   app:
     needs: changes

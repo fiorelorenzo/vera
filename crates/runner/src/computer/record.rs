@@ -18,8 +18,9 @@ const FOLDER: &str = "vera-runner";
 /// Says a folder is a runner's: [`Data::clear`] takes nothing from one without it.
 const MARK: &str = "vera-runner.folder";
 /// Everything the runner makes in its data folder: what [`Data::clear`] takes away, and nothing else.
-const MADE: &[&str] = &[
+pub(crate) const MADE: &[&str] = &[
     MARK,
+    "certificates",
     "token",
     "token.new",
     "computer.json",
