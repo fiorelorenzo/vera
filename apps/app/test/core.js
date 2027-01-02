@@ -343,6 +343,7 @@
 		watch_access: ({ to }) => watch({ what: "access", channel: to.id }, state.access),
 		/* On a machine of one's own, `owner` says who is let in with no account. */
 		owner: () => state.owner ?? { is: "absent" },
+		restart_vera: () => null,
 		enter_as_owner: ({ name }) => {
 			if (name) state.owner = { is: "known", name };
 			access({ is: "signed_in" });

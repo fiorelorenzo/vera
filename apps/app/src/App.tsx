@@ -603,6 +603,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 										list={list}
 										agents={team.agents}
 										programs={team.programs}
+										pending={standing.pending}
 										connection={connection}
 										onOpen={(id) => open({ talk: id })}
 										onUnsent={openJobs}

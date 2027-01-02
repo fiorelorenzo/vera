@@ -634,6 +634,7 @@ describe("no dead end, and nothing lost", () => {
 		await has(invited, "Studio Nord");
 		await press(invited, "Lascia l'invito");
 		await title(invited, "Crea il tuo account");
+		await has(invited, "riapri il link nella mail");
 		await invited.done();
 		const kept = await open({
 			state: { ...out, entrance: { ...mailed, numbers_sent_to: null, finger: "Luca Ferri" } },
@@ -806,6 +807,25 @@ describe("the numbers and the yes", () => {
 		await press(page, "Sì, è mio", "dialog[open] button");
 		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
 		expect(await calls(page, "admit_device")).toEqual([{ device: "d2" }]);
+		await page.done();
+	}, 30_000);
+});
+
+describe("signing the others out", () => {
+	test("is there with one other device too, whose return it also takes back", async () => {
+		const device = { kind: "desktop", used_at: 0, made_at: 0, held_until: null };
+		const page = await open({
+			state: world({
+				account_of: ME,
+				devices: [
+					{ ...device, id: "d1", name: "Studio", current: true },
+					{ ...device, id: "d2", name: "iPhone", kind: "phone", current: false },
+				],
+			}),
+		});
+		await devices(page);
+		await press(page, "Scollega tutti gli altri");
+		await page.waitForSelector("dialog[open]");
 		await page.done();
 	}, 30_000);
 });
