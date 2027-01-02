@@ -590,8 +590,9 @@
 		resume_model_sign_ins: () => null,
 		/* A way with a warning starts only once it is accepted; what the sign-in then shows, the test says. */
 		start_model_sign_in: ({ way, replaces, acceptRisk }) => {
-			const of = state.providers.find((p) => p.ways.some((w) => w.id === way));
-			const warning = of.ways.find((w) => w.id === way).warning;
+			const all = (p) => [...p.ways, ...p.others];
+			const of = state.providers.find((p) => all(p).some((w) => w.id === way));
+			const warning = all(of).find((w) => w.id === way).warning;
 			if (warning && !acceptRisk) return { is: "risk", warning };
 			const id = `s${next++}`;
 			state.signIns.push({

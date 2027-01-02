@@ -10,21 +10,9 @@ pub enum Language {
 impl Language {
     /// The first language of the browser that the product speaks, by the weight it gives each, otherwise English.
     pub fn of(accept: Option<&str>) -> Self {
-        let mut best = (0.0_f32, Self::English);
-        for part in accept.unwrap_or_default().split(',') {
-            let mut pieces = part.split(';');
-            let tag = pieces.next().unwrap_or_default().trim();
-            let weight = pieces
-                .find_map(|piece| piece.trim().strip_prefix("q=")?.parse().ok())
-                .unwrap_or(1.0);
-            let primary = tag.split('-').next().unwrap_or_default();
-            if let Some(language) = Self::from_code(primary)
-                && weight > best.0
-            {
-                best = (weight, language);
-            }
-        }
-        best.1
+        vera_domain::person::language(accept)
+            .and_then(Self::from_code)
+            .unwrap_or(Self::English)
     }
 
     pub fn from_code(code: &str) -> Option<Self> {

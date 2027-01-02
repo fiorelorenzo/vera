@@ -14,7 +14,7 @@ import type { OAuthController, OAuthCredentials } from "@oh-my-pi/pi-ai/registry
 import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry/registry";
 import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
 import { setLogForwarder } from "@oh-my-pi/pi-utils/logger";
-import { keyOnly } from "./providers";
+import { keyOnly, SETTLED, signInOf } from "./providers";
 import { hide, short } from "./secrets";
 
 export type Question = { message: string; placeholder?: string | undefined; allowEmpty?: boolean | undefined };
@@ -72,6 +72,8 @@ export async function signIn(way: string): Promise<void> {
 	})();
 
 	const ask = (message: Question) => {
+		const settled = SETTLED[way];
+		if (settled?.asks.test(message.message)) return Promise.resolve(settled.answer);
 		const { promise, resolve, reject } = Promise.withResolvers<string>();
 		waiting.answer = (answer) => (namesAnAddress(message, answer) ? reject(new Error(NOT_YET)) : resolve(answer));
 		say({ ask: message });
@@ -91,18 +93,19 @@ export async function signIn(way: string): Promise<void> {
 	};
 
 	try {
-		const definition = getProviderDefinition(way);
-		const policy = authPolicyFor(way);
-		assertProviderEnabled(way);
+		const id = signInOf(way);
+		const definition = getProviderDefinition(id);
+		const policy = authPolicyFor(id);
+		assertProviderEnabled(id);
 		let result: OAuthCredentials | string;
 		const rule = policy?.login;
 		if (!rule) {
-			if (!keyOnly(way)) throw new Error(`omp has no sign-in for ${way}`);
+			if (!keyOnly(id)) throw new Error(`omp has no sign-in for ${id}`);
 			result = (await ask({ message: `Paste your ${policy!.name} API key` })).trim();
 		} else if (rule.kind === "oauth-code") {
 			// omp would listen for the return on this machine, but the person's browser is on another one: the app
 			// gets the address there and hands it over. Not listening also means two people never fight for a port.
-			const options = await resolveCallbackOptions(rule.callback, way);
+			const options = await resolveCallbackOptions(rule.callback, id);
 			// PKCE ties a code to the sign-in that asked for it. Without it only the state does, so what is pasted
 			// has to carry it: omp takes a bare code, which could be one of somebody else's sign-in. Z.AI's, as of
 			// omp 19.9.1, and a test names any other.
@@ -127,13 +130,13 @@ export async function signIn(way: string): Promise<void> {
 			const credentials = await flow.login();
 			result = policy.result === "api-key" ? credentials.access : credentials;
 		} else {
-			if (!definition?.login) throw new Error(`omp has no sign-in for ${way}`);
+			if (!definition?.login) throw new Error(`omp has no sign-in for ${id}`);
 			result = await definition.login(controller);
 		}
 		if (result === "") throw new Error("No key was given");
 		say({
 			done: {
-				provider: definition?.storeCredentialsAs ?? way,
+				provider: definition?.storeCredentialsAs ?? id,
 				credential:
 					typeof result === "string"
 						? { type: "api_key", key: result, source: "login" }
