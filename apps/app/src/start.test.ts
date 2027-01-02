@@ -116,9 +116,59 @@ describe("before a first answer", () => {
 		await page.keyboard.type("Nina");
 		await page.click("input[aria-label='Gufetto']");
 		await page.click("input[aria-label='Verde']");
+		// Another look is asked: what was written stays. So does the focus coming back to it.
+		await press(page, "Un altro");
+		await page.focus("input[maxlength='12']");
+		await page.keyboard.press("End");
+		await page.$eval("input[maxlength='12']", (field) => {
+			field.blur();
+			field.focus();
+		});
+		await page.keyboard.type("!");
+		await page.keyboard.press("Backspace");
+		await page.click("input[aria-label='Gufetto']");
+		await page.click("input[aria-label='Verde']");
 		await press(page, "Crea Nina");
 		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Nina");
 		expect(await calls(page, "create_agent")).toEqual([{ name: "Nina", look: { colour: "green", character: "owl" } }]);
+		await page.done();
+	}, 30_000);
+
+	test("on a phone a tap on the suggested name selects it, and the essential needs no scrolling", async () => {
+		const page = await open({ state: world(bare) }, { width: 390, height: 780 });
+		await page.click("header button[aria-haspopup='dialog']");
+		await press(page, "Nuovo agente", "dialog button");
+		const name = await page.waitForSelector("input[maxlength='12']");
+		const bottom = await page.$eval("form button[type=submit]", (button) => button.getBoundingClientRect().bottom);
+		expect(bottom).toBeLessThan(780);
+		await name?.tap();
+		await page.keyboard.type("Marta");
+		expect(await name?.evaluate((field) => (field as HTMLInputElement).value)).toBe("Marta");
+		await page.done();
+	}, 30_000);
+
+	test("a try that was taken back can be pressed again", async () => {
+		const page = await open({ state: world(bare) });
+		await press(page, "Nuovo agente", "header button");
+		await press(page, "Crea Vera");
+		await has(page, "Ciao, sono Vera.");
+		await page.evaluate(() => window.core.connection("offline"));
+		await press(page, "La lista della settimana");
+		await page.waitForFunction(() => !document.body.innerText.includes("Ciao, sono Vera."));
+		// Taken back while it waits, as a person does with a message that has not left.
+		await page.evaluate(() => {
+			const [conversation, [message]] = Object.entries(window.core.state.messages).find(([id]) =>
+				id.startsWith("chat-"),
+			) as [string, { id: string }[]];
+			const core = (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: object): Promise<unknown> } })
+				.__TAURI_INTERNALS__;
+			return core.invoke("dismiss", {
+				asked: { kind: "message", conversation, message: (message as { id: string }).id },
+			});
+		});
+		await has(page, "Ciao, sono Vera.");
+		await press(page, "La lista della settimana");
+		expect(await calls(page, "retry")).toHaveLength(2);
 		await page.done();
 	}, 30_000);
 

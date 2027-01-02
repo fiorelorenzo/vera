@@ -79,7 +79,7 @@ const all = words({
 		later: "Il resto arriva quando torna la connessione.",
 		empty: "Ancora nessun messaggio.",
 		hello: (name: string) =>
-			`Ciao, sono ${name}. Sul tuo computer scrivo documenti e leggo le cartelle che mi affidi. Proviamo?`,
+			`Ciao, sono ${name}. Sul tuo computer scrivo documenti nella cartella Vera e leggo le cartelle che mi affidi. Proviamo?`,
 		mail: "Una mail da scrivere",
 		mailAsk:
 			"Aiutami a scrivere una mail per chiedere un preventivo. Chiedimi quello che ti serve e salvala in un documento.",
@@ -132,7 +132,7 @@ const all = words({
 		later: "The rest arrives when the connection is back.",
 		empty: "No messages yet.",
 		hello: (name: string) =>
-			`Hello, I am ${name}. On your computer I write documents and read the folders you entrust to me. Shall we try?`,
+			`Hello, I am ${name}. On your computer I write documents in the Vera folder and read the folders you entrust to me. Shall we try?`,
 		mail: "An email to write",
 		mailAsk: "Help me write an email asking for a quote. Ask me what you need and save it in a document.",
 		list: "The list for the week",
@@ -459,6 +459,10 @@ export function Talk({
 		});
 		act(sending);
 	};
+	// A try whose words are in the conversation, or came back, has done its part: taken away again, it can be pressed.
+	useEffect(() => {
+		if (messages?.length || returned.length) tried.current = false;
+	}, [messages?.length, returned.length]);
 	const empty =
 		listed?.chat && yours && agent ? (
 			<Greeting

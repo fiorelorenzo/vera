@@ -909,7 +909,7 @@ function Faces() {
 					<Face look={{ colour: "green", mark: "L" }} state="done" />
 					<Face look={{ colour: "green", picture }} state="stopped" />
 				</div>
-				<LookChooser look={chosen} onChange={setChosen} name="Ada" states />
+				<LookChooser look={chosen} onChange={setChosen} name="Ada" />
 				<Greeting
 					look={ADA}
 					text={say.hello}

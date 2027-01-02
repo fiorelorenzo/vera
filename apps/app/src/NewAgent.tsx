@@ -1,6 +1,6 @@
 import { type Agent, type AgentId, createAgent, type Look } from "@vera/client";
 import { announce, Button, Field, IconButton, LookChooser, Notice, useWords, words } from "@vera/ui";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
 import look from "./NewAgent.module.css";
 import { suggest } from "./suggest";
@@ -32,18 +32,26 @@ export function NewAgent({
 	const said = useWords(failures);
 	const [turn, setTurn] = useState(0);
 	// Kept as it was offered: the team changes when the agent is made, and the screen must not.
-	const [offered] = useState(() => suggest(agents, 0));
+	const [offered, setOffered] = useState(() => suggest(agents, 0));
 	const [chosen, setChosen] = useState<Look>(offered.look);
 	const [name, setName] = useState(offered.name);
 	const another = () => {
 		const next = suggest(agents, turn + 1);
 		setTurn(turn + 1);
-		setName(next.name);
-		setChosen(next.look);
+		setOffered(next);
+		// What the person wrote or brought is theirs: only a suggestion gives way to another.
+		if (name === offered.name) setName(next.name);
+		if (!("picture" in chosen)) setChosen(next.look);
 	};
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string>();
 	const called = name.trim();
+	/** The press that is bringing the focus to the name. */
+	const entering = useRef(false);
+	// A suggestion is selected, so that writing takes its place. What the person wrote is left where they are in it.
+	const choose = (field: EventTarget & HTMLInputElement) => {
+		if (name === offered.name) field.select();
+	};
 
 	const create = async (event: FormEvent) => {
 		event.preventDefault();
@@ -62,24 +70,33 @@ export function NewAgent({
 
 	return (
 		<form className={look.new} onSubmit={create}>
-			<LookChooser look={marked(chosen, name)} onChange={setChosen} name={name} states>
-				<Field
-					label={say.name}
-					value={name}
-					onChange={setName}
-					maxLength={LONGEST}
-					autoFocus={focus}
-					// What is there is a suggestion: writing takes its place.
-					onFocus={(event) => event.target.select()}
-				/>
+			<LookChooser look={marked(chosen, name)} onChange={setChosen} name={name}>
+				{/* Right under the face: the name and the yes are seen at once, and the choices come after. */}
+				<div className={look.essential}>
+					<Field
+						label={say.name}
+						value={name}
+						onChange={setName}
+						maxLength={LONGEST}
+						autoFocus={focus}
+						onFocus={(event) => choose(event.target)}
+						onPointerDown={(event) => {
+							entering.current = document.activeElement !== event.currentTarget;
+						}}
+						// The release of a tap puts the caret where it was and undoes the selection: made again after it.
+						onClick={(event) => {
+							if (entering.current) choose(event.currentTarget);
+						}}
+					/>
+					<div className={look.actions}>
+						<IconButton icon="renew" label={say.another} onClick={another} />
+						<Button type="submit" kind="main" busy={busy} disabled={!called}>
+							{called ? `${say.create} ${called}` : say.create}
+						</Button>
+					</div>
+					{failed && <Notice tone="warning">{failed}</Notice>}
+				</div>
 			</LookChooser>
-			{failed && <Notice tone="warning">{failed}</Notice>}
-			<div className={look.foot}>
-				<IconButton icon="renew" label={say.another} onClick={another} />
-				<Button type="submit" kind="main" busy={busy} disabled={!called}>
-					{called ? `${say.create} ${called}` : say.create}
-				</Button>
-			</div>
 		</form>
 	);
 }
