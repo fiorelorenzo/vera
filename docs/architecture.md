@@ -226,9 +226,9 @@ What each system holds is in the documentation of `vera-runner`, and the summary
 
 ### Getting in, and back in
 
-The app lets a person in by itself: with an outside account through the system's browser, or with six numbers sent by mail, which only the app that asked can type and which last ten minutes and five tries. An account is made only for an invited address. The server answers a request for numbers the same way whether the address has an account or not.
+The app lets a person in by itself: with an outside account through the system's browser, or with six numbers sent by mail, which only the app that asked can type and which last ten minutes and five tries. The database counts what each address is sent, for every server process: ten sets a day for whoever asks to get in, and five more, counted by account, for a person who is in. An account is made only for an invited address. The server answers a request for numbers the same way whether the address has an account or not.
 
-Whoever reads the mail of a person can get in, so a new device of a known account is held for seven days: its session reads and writes, and the server refuses it what is delicate. A device that is not held can lift the hold or sign it out, and the account's mailbox is told. A fingerprint (a passkey, kept on the device through the browser) and a recovery code are not the mailbox, and hold nothing. With the box beside it, a recovery code also removes every other way in, device and computer.
+Whoever reads the mail of a person can get in, so a new device of a known account is held for seven days: its session reads and writes, and the server refuses it what is delicate, agents and invitations included. A device that is not held can lift the hold or sign it out, and the account's mailbox is told. A fingerprint (a passkey, kept on the device through the browser) and a recovery code are not the mailbox, and hold nothing. With the box beside it, a recovery code also removes every other way in, device and computer.
 
 Decided on 2 January and not built: a code shown by a device from before, framed by the new one, and an account proposed later to whoever started without one.
 

@@ -20,7 +20,7 @@ It listens on `127.0.0.1:8740`, or on `VERA_LISTEN`, for a proxy in front of it 
 |`VERA_ADMIN_DATABASE`|For `migrate` only: the same database with a user that may create roles|
 |`VERA_GATE_PASSWORD`, `VERA_APP_PASSWORD`, `VERA_KEYS_PASSWORD`|Passwords of the three database roles `migrate` makes. Long random values|
 |`VERA_URL`|`https://` and the host people type, with no path. Passkeys belong to that host: changing it loses them|
-|`VERA_BEHIND_PROXY`|`true` behind a proxy that writes the client's address in `X-Forwarded-For`, `false` without one. The server does not start without it: behind a proxy, `false` would count every person as one for the limits|
+|`VERA_BEHIND_PROXY`|`true` behind a proxy that writes the client's address in `X-Forwarded-For`, `false` without one. The server does not start without it: behind a proxy, `false` would count every person as one for the limits. The question about a new device says from this address whether it came from the network of the person asked|
 |`VERA_SMTP`, `VERA_MAIL_FROM`|The mail server, as `smtps://user:password@host` or `smtp://user:password@host:587?tls=required`, and the sender. The server does not start without them: invitations and the notices of a changed account are mails|
 |`VERA_OIDC_ISSUER`, `VERA_OIDC_CLIENT_ID`, `VERA_OIDC_CLIENT_SECRET`, `VERA_OIDC_NAME`|An OpenID Connect provider to sign in with, if any. For Google the issuer is `https://accounts.google.com`, the name is `Google`, and the redirect address to register is `<VERA_URL>/outside/back`|
 |`VERA_RUNNER_VERSION`, `VERA_RUNNER_DOWNLOADS`|The version of the runner the computers are to have and the address of its releases, if any. See [updates of the runner](computers.md#updates-of-the-runner)|
