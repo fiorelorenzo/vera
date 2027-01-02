@@ -675,6 +675,7 @@ mod tests {
             cut: None,
             why: None,
             same: None,
+            renews: false,
         };
         happen(&mut talk, What::Asked { request, ask });
         assert_eq!(talk.work()[0].after, Some(message));

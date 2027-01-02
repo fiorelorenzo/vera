@@ -74,6 +74,7 @@ const permission: Ask = {
 	cut: null,
 	why: null,
 	same: null,
+	renews: false,
 };
 
 const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
@@ -162,6 +163,7 @@ const ASKS: { [K in Ask["kind"]]: Extract<Ask, { kind: K }> } = {
 
 const HOWS: { [K in How["kind"]]: Extract<How, { kind: K }> } = {
 	decided: { kind: "decided", decision: "allow" },
+	chosen: { kind: "chosen", folder: "catalogo" },
 	answered: { kind: "answered", answers: [] },
 	dismissed: { kind: "dismissed" },
 	withdrawn: { kind: "withdrawn" },

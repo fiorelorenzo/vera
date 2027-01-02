@@ -1172,9 +1172,13 @@ fn shown(request: RequestId, ask: &Ask, whole: Option<&str>) -> Result<String, S
             lasts,
             why,
             cut,
+            renews,
             ..
         } => {
             text.push(format!("permission {}\ncall: {call}", request.0));
+            if *renews {
+                text.push("the code changed: a yes renews the rule".to_owned());
+            }
             match (cut, whole) {
                 (None, _) => text.push(format!("input: {input}")),
                 (Some(_), Some(whole)) => text.push(format!("input: {whole}")),

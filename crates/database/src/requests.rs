@@ -293,15 +293,21 @@ impl Database {
             Some((true, true)) => return Err(Error::No(Refusal::Answered)),
             Some((true, false)) => {}
         }
+        let named = folder
+            .path
+            .rsplit(['/', '\\'])
+            .find(|step| !step.is_empty());
+        let named = named.unwrap_or_default().to_owned();
         choose_folder(&mut tx, me, conversation, Some(folder)).await?;
         let decision = Decision::Allow;
         sqlx::query("update request set closed = true where id = $1")
             .bind(request.0)
             .execute(&mut *tx)
             .await?;
+        // By its name alone: a guest the conversation is shown to later reads no path of the person's computer.
         let closed = What::Closed {
             request,
-            how: How::Decided { decision },
+            how: How::Chosen { folder: named },
             by: Some(from.clone()),
         };
         append(&mut tx, conversation, &closed).await?;

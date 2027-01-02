@@ -558,6 +558,9 @@ pub struct Same {
     pub key: String,
     /// What the code of the folder holds, for a command: a rule passes while it is what was last said yes to.
     pub seen: String,
+    /// A rule for the act holds other code: a yes makes it pass again.
+    #[serde(default)]
+    pub renews: bool,
 }
 
 /// How long a rule lasts from the yes that gave it.
@@ -625,6 +628,9 @@ pub enum Ask {
         /// What a yes could be repeated for, when a rule may cover it.
         #[serde(default)]
         same: Option<Box<Same>>,
+        /// A yes makes a rule of the person's pass this again: the code changed since they last said yes.
+        #[serde(default)]
+        renews: bool,
     },
     Question {
         questions: Vec<Query>,
@@ -691,6 +697,10 @@ pub enum Decision {
 pub enum How {
     Decided {
         decision: Decision,
+    },
+    /// A yes to a folder the agent proposed: the name of the one taken, which may not be the one proposed.
+    Chosen {
+        folder: String,
     },
     Answered {
         answers: Vec<Reply>,

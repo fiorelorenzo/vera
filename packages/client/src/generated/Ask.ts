@@ -42,7 +42,11 @@ why: Grounds | null,
 /**
  * What a yes could be repeated for, when a rule may cover it.
  */
-same: Same | null, } | { "kind": "question", questions: Array<Query>, } | { "kind": "folder", 
+same: Same | null, 
+/**
+ * A yes makes a rule of the person's pass this again: the code changed since they last said yes.
+ */
+renews: boolean, } | { "kind": "question", questions: Array<Query>, } | { "kind": "folder", 
 /**
  * The name the folder goes by.
  */

@@ -72,6 +72,7 @@ const account = (id: string, of: string, more: object = {}) => {
 		state: "ok",
 		why: null,
 		same: null,
+		renews: false,
 		ends_at: null,
 		limited_until: null,
 		connected_at: NOW - 86_400_000 * 40,

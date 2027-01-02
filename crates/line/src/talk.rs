@@ -165,6 +165,7 @@ fn told(work: &Work) -> String {
                 None => format!("asks {what}"),
                 Some(closed) => match &closed.how {
                     How::Decided { decision } => format!("{decision:?} {what}"),
+                    How::Chosen { folder } => format!("taken {folder}: {what}"),
                     How::Answered { .. } => format!("answered {what}"),
                     How::Dismissed => format!("left without answer {what}"),
                     How::Withdrawn | How::Unknown => format!("withdrawn {what}"),
