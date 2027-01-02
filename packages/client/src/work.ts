@@ -150,6 +150,10 @@ export const stop = (conversation: ConversationId) => invoke<void>("stop", { con
 export const decide = (conversation: ConversationId, request: RequestId, decision: Decision) =>
 	invoke<void>("decide", { conversation, request, decision });
 
+/** Yes to the folder the agent proposed in a request: the work goes on there. */
+export const workIn = (conversation: ConversationId, request: RequestId, folder: JobFolder) =>
+	invoke<void>("work_in", { conversation, request, folder });
+
 /** Yes or no to the rule proposed after a request. */
 export const answerOffer = (conversation: ConversationId, request: RequestId, given: boolean) =>
 	invoke<void>("answer_offer", { conversation, request, given });

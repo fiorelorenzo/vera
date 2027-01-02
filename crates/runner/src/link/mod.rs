@@ -48,6 +48,10 @@ const LEAVING: usize = 256;
 /// Whether the computer's person shares a folder for jobs to work in, and with which project.
 pub type MayWork = Arc<dyn Fn(&Path) -> Option<Permit> + Send + Sync>;
 
+/// The folders the computer's person shared to work in, beside the usual one, asked each time they are needed.
+/// Nothing on a computer where folders are not shared: its agents propose none.
+pub type SharedFolders = Arc<dyn Fn() -> Option<Vec<PathBuf>> + Send + Sync>;
+
 /// A job may work in a folder.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Permit {
@@ -66,6 +70,8 @@ pub struct Link {
     pub job: Job,
     /// Whether a job may work in a folder chosen for it, asked when it is about to.
     pub may_work: MayWork,
+    /// What an agent may propose to work in.
+    pub shared_folders: SharedFolders,
     /// What the computer hears and says besides its jobs, when it is one that joined.
     pub host: Option<Host>,
 }
@@ -153,6 +159,7 @@ struct Conversations {
     server: String,
     job: Job,
     may_work: MayWork,
+    shared_folders: SharedFolders,
     books: PathBuf,
     out: Out,
     person: Option<AccountId>,
@@ -167,7 +174,7 @@ impl Conversations {
         let Some(person) = self.person else { return };
         let to = self.live.entry(conversation).or_insert_with(|| {
             let (to, inbox) = mpsc::unbounded_channel();
-            let one = Conversation::new(
+            let mut one = Conversation::new(
                 self.engine.clone(),
                 person,
                 conversation,
@@ -176,6 +183,7 @@ impl Conversations {
                 self.books.clone(),
                 self.out.clone(),
             );
+            one.shared_folders = self.shared_folders.clone();
             self.tasks.spawn(one.run(inbox));
             to
         });
@@ -362,6 +370,7 @@ pub async fn run(link: Link, stop: impl Future<Output = ()>) -> Result<(), Faile
         server: link.server.trim_end_matches('/').to_owned(),
         job: link.job,
         may_work: link.may_work,
+        shared_folders: link.shared_folders,
         books,
         out: out.clone(),
         person: None,

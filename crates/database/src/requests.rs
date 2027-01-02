@@ -4,12 +4,13 @@
 use crate::{
     Database, Error, Result,
     conversations::{Standing, append, hold, json, parsed, place, remember, standing},
+    permissions::choose_folder,
 };
 use sqlx::{PgConnection, Postgres, Transaction, types::Uuid};
 use vera_domain::access::Action;
 use vera_protocol::{
-    AccountId, ActionId, Computer, ComputerId, ConversationId, Decision, How, MessageId, Now,
-    Progress, Refusal, Reply, RequestId, SessionId, What, Where, Without, runner::Order,
+    AccountId, ActionId, Computer, ComputerId, ConversationId, Decision, How, JobFolder, MessageId,
+    Now, Progress, Refusal, Reply, RequestId, SessionId, What, Where, Without, runner::Order,
 };
 
 /// The longest name of a step, or of something that runs behind.
@@ -247,6 +248,50 @@ impl Database {
             .await
     }
 
+    /// A yes to the folder the agent proposed: the conversation has it from now on, and the agent goes on there.
+    pub async fn work_in(
+        &self,
+        me: AccountId,
+        conversation: ConversationId,
+        action: ActionId,
+        request: RequestId,
+        folder: JobFolder,
+        from: &Where,
+    ) -> Result<()> {
+        let Some((mut tx, _)) = self.acting(me, conversation, action).await? else {
+            return Ok(());
+        };
+        let found: Option<(bool, bool)> = sqlx::query_as(
+            "select proposal, closed from request where id = $1 and conversation_id = $2",
+        )
+        .bind(request.0)
+        .bind(conversation.0)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match found {
+            None => return Err(Error::No(Refusal::Unknown)),
+            Some((false, _)) => return Err(Error::No(Refusal::NotAllowed)),
+            Some((true, true)) => return Err(Error::No(Refusal::Answered)),
+            Some((true, false)) => {}
+        }
+        choose_folder(&mut tx, me, conversation, Some(folder)).await?;
+        let decision = Decision::Allow;
+        sqlx::query("update request set closed = true where id = $1")
+            .bind(request.0)
+            .execute(&mut *tx)
+            .await?;
+        let closed = What::Closed {
+            request,
+            how: How::Decided { decision },
+            by: Some(from.clone()),
+        };
+        append(&mut tx, conversation, &closed).await?;
+        let order = Order::Decide { request, decision };
+        remember(&mut tx, conversation, action, Some(&order)).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// The answers to a question.
     pub async fn answer(
         &self,
@@ -305,8 +350,8 @@ impl Database {
         let Some((mut tx, _)) = self.acting(me, conversation, action).await? else {
             return Ok(());
         };
-        let found: Option<(bool, bool, bool)> = sqlx::query_as(
-            "select question, closed, hash is not null and not opened from request
+        let found: Option<(bool, bool, bool, bool)> = sqlx::query_as(
+            "select question, closed, hash is not null and not opened, proposal from request
              where id = $1 and conversation_id = $2",
         )
         .bind(request.0)
@@ -319,8 +364,10 @@ impl Database {
                 return Err(Error::No(Refusal::NotAllowed));
             }
             Some((_, true, ..)) => return Err(Error::No(Refusal::Answered)),
-            // Nobody says yes to what they could not read.
-            Some((_, _, true)) if matches!(how, How::Decided { decision } if decision != Decision::Deny) =>
+            // Nobody says yes to what they could not read, nor to a folder without saying which.
+            Some((_, _, unread, proposal))
+                if (unread || proposal)
+                    && matches!(how, How::Decided { decision } if decision != Decision::Deny) =>
             {
                 return Err(Error::No(Refusal::NotAllowed));
             }

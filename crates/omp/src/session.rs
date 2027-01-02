@@ -2,8 +2,8 @@
 
 use crate::{
     Answer, Approval, Asked, Choice, Decision, Ending, Error, Event, Facts, Gate, Helper,
-    HelperState, Note, Notice, Paid, Permission, Question, Running, Step, Turn, Usage, process,
-    project,
+    HelperState, Note, Notice, Paid, Permission, Proposal, Proposed, Question, Running, Step, Turn,
+    Usage, process, project,
     rpc::{Inbox, Limits, Rpc, Said},
     words::{joined, unjoined},
 };
@@ -244,10 +244,17 @@ pub struct Setup {
     pub told: String,
     /// Commands cannot reach past their wall. Without one, each command is asked, every time.
     pub walled: bool,
+    /// The names of the folders the agent may propose the work for, with the tool that proposes: none where nobody
+    /// is asked for a folder.
+    pub folders: Option<Vec<String>>,
 }
 
 /// The name of the question by which the extension asks for a call to be decided.
 const GATE: &str = "vera:gate";
+/// And of the one by which the agent proposes a folder.
+const FOLDER: &str = "vera:folder";
+/// The tool that asks it.
+const PROPOSING: &str = "propose_folder";
 
 /// A running omp with one conversation open. Dropping it ends the process.
 pub struct Session {
@@ -384,6 +391,21 @@ impl Session {
     /// Lets a call of a [`Gate`] run, or not.
     pub fn pass(&self, id: &str, allowed: bool) -> Result<(), Error> {
         let value = if allowed { "Allow" } else { "Deny" };
+        self.rpc
+            .send(&ExtensionUiResponse::ValueUiResponse(ValueUiResponse {
+                id: id.to_owned(),
+                value: value.to_owned(),
+            }))
+    }
+
+    /// Answers a proposal of a folder, see [`Event::Propose`].
+    pub fn proposed(&self, id: &str, answer: Proposed) -> Result<(), Error> {
+        let value = match answer {
+            Proposed::Yes => "yes",
+            Proposed::No => "no",
+            Proposed::Here => "here",
+            Proposed::Unknown => "unknown",
+        };
         self.rpc
             .send(&ExtensionUiResponse::ValueUiResponse(ValueUiResponse {
                 id: id.to_owned(),
@@ -545,6 +567,7 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
         "project": project,
         "walled": setup.walled,
         "told": setup.told,
+        "folders": setup.folders,
         // A folder of the job among the data of the product: the one copy this conversation works on.
         "copy": copy,
     });
@@ -568,6 +591,7 @@ fn given(setup: &Setup) -> Vec<String> {
         .iter()
         .filter(|t| !WITHHELD.contains(&t.as_str()))
         .cloned()
+        .chain(setup.folders.iter().map(|_| PROPOSING.to_owned()))
         .collect()
 }
 
@@ -581,7 +605,9 @@ fn tools(setup: &Setup) -> (Vec<String>, Vec<String>) {
     // it asks nothing.
     let mut helpers: Vec<String> = tools
         .iter()
-        .filter(|t| *t != "ask" && (*t != "task" || setup.approval == Approval::Never))
+        .filter(|t| {
+            *t != "ask" && *t != PROPOSING && (*t != "task" || setup.approval == Approval::Never)
+        })
         .cloned()
         .collect();
     helpers.push("yield".into());
@@ -1035,6 +1061,28 @@ impl Listener {
                         Ok(())
                     }
                     // A call that cannot be read is not run.
+                    Err(_) => dismiss(&self.rpc, id),
+                }
+            }
+            ExtensionUiRequest::Select(SelectUiRequest {
+                id,
+                title,
+                approval: None,
+                ..
+            }) if title.starts_with(FOLDER) => {
+                #[derive(serde::Deserialize)]
+                struct Named {
+                    name: String,
+                }
+                match serde_json::from_str::<Named>(&title[FOLDER.len()..]) {
+                    Ok(named) => {
+                        let proposal = Proposal {
+                            id,
+                            name: unjoined(&named.name),
+                        };
+                        self.tell(Event::Propose(proposal)).await;
+                        Ok(())
+                    }
                     Err(_) => dismiss(&self.rpc, id),
                 }
             }

@@ -847,6 +847,14 @@ pub enum FromDevice {
         action: ActionId,
         running: String,
     },
+    /// Yes to the folder the agent proposed in this request: the work of the conversation goes on there. A no is
+    /// `Decide` with `deny`. Only the author of the conversation.
+    WorkIn {
+        conversation: ConversationId,
+        action: ActionId,
+        request: RequestId,
+        folder: JobFolder,
+    },
     /// The answer to a rule proposed in `Offered`. Only the author of the conversation.
     AnswerOffer {
         conversation: ConversationId,

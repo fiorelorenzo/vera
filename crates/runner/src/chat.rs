@@ -441,6 +441,8 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
         | Event::Working
         | Event::Stepped { .. }
         | Event::Waiting { .. }
+        // Never offered here: this trial has no shared folders.
+        | Event::Propose(_)
         | Event::Closed(None) => Ok(()),
     }
 }

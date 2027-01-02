@@ -15,7 +15,7 @@ On macOS (Seatbelt) and Linux (bubblewrap) every process of a job runs behind a 
 | Vera's own server and services on this computer | Never, in any mode and with any yes |
 | A git project | The job works on a copy made from the last commit, and its commits come back on a branch. It can read the whole history of the repository, stashes and other branches too |
 
-By default an agent works in `~/Vera`. A folder of yours is opened to it only by your choice on that computer; in a folder that is not a git project, it works on the files themselves.
+By default an agent works in `~/Vera`. A folder of yours is opened to it only by your choice on that computer; in a folder that is not a git project, it works on the files themselves. An agent may propose one of the folders you share, by name, with a card: it moves there only on your yes. A page it reads could make it propose one of your shared folders, which you then see and refuse or allow; it cannot make up a card for a folder you did not share or name.
 
 Windows is not supported yet as a computer for agents: it has no wall. On a Linux system that cannot make the wall, every command and every write is asked, and so is each path outside the folder and each web address, and the app says why.
 

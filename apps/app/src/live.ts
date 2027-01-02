@@ -13,6 +13,7 @@ import {
 	stop as stopWork,
 	type Work,
 	type WorkState,
+	workIn,
 } from "@vera/client";
 import { type Actions, type Live, onWay, tasksOf } from "@vera/conversation";
 import { useMemo } from "react";
@@ -60,6 +61,7 @@ export function useLive(
 			decide: (request, decision) => decide(conversation, request, decision),
 			answer: (request, replies) => answer(conversation, request, replies),
 			answerOffer: (request, given) => answerOffer(conversation, request, given),
+			workIn: (request, folder) => workIn(conversation, request, folder),
 			leave: (request) => dismissQuestion(conversation, request),
 			openStep: (step) => openStep(conversation, step),
 			stopRunning: (running) => stopRunning(conversation, running),
@@ -86,10 +88,22 @@ export function useLive(
 			look: look ?? NOBODY,
 			offline,
 			computer: state.now?.computer?.name,
+			folders: state.now?.computer
+				? {
+						computer: state.now.computer.id,
+						paths: (state.now.computer.machine?.folders ?? [])
+							.filter((folder) => folder.work && !folder.missing && !folder.usual)
+							.map((folder) => folder.path),
+					}
+				: undefined,
 			sending: going.requests,
 			refused: new Map(
 				state.refused.flatMap(({ send }): [RequestId, string][] =>
-					send.do === "decide" || send.do === "answer" || send.do === "dismiss" || send.do === "answer_offer"
+					send.do === "decide" ||
+					send.do === "answer" ||
+					send.do === "dismiss" ||
+					send.do === "work_in" ||
+					send.do === "answer_offer"
 						? [[send.request, send.action]]
 						: [],
 				),

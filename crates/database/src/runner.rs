@@ -558,9 +558,10 @@ async fn apply(
                 .filter(|same| hash.is_none() && fits(same))
                 .map(json)
                 .transpose()?;
+            let proposal = matches!(ask, vera_protocol::Ask::Folder { .. });
             let added = sqlx::query(
-                "insert into request (id, conversation_id, question, step, hash, same)
-                 values ($1, $2, $3, $4, $5, $6)
+                "insert into request (id, conversation_id, question, step, hash, same, proposal)
+                 values ($1, $2, $3, $4, $5, $6, $7)
                  on conflict (id) do nothing",
             )
             .bind(request.0)
@@ -569,6 +570,7 @@ async fn apply(
             .bind(step)
             .bind(hash)
             .bind(same)
+            .bind(proposal)
             .execute(&mut *tx)
             .await?;
             if added.rows_affected() == 1 {

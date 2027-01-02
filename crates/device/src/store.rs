@@ -89,6 +89,7 @@ impl Item {
             | FromDevice::Dismiss { conversation, .. }
             | FromDevice::StopRunning { conversation, .. }
             | FromDevice::AnswerOffer { conversation, .. }
+            | FromDevice::WorkIn { conversation, .. }
             | FromDevice::SetMode { conversation, .. }
             | FromDevice::SetFolder { conversation, .. }
             | FromDevice::Seen { conversation, .. } => *conversation,
@@ -108,6 +109,7 @@ impl Item {
             | FromDevice::Dismiss { action, .. }
             | FromDevice::StopRunning { action, .. }
             | FromDevice::AnswerOffer { action, .. }
+            | FromDevice::WorkIn { action, .. }
             | FromDevice::SetMode { action, .. }
             | FromDevice::SetFolder { action, .. }
             | FromDevice::Seen { action, .. } => Some(action),

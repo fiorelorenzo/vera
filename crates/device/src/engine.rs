@@ -1197,6 +1197,7 @@ impl Engine {
                 && matches!(
                     item.send,
                     FromDevice::Decide { .. }
+                        | FromDevice::WorkIn { .. }
                         | FromDevice::Answer { .. }
                         | FromDevice::Dismiss { .. }
                 )

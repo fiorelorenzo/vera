@@ -100,7 +100,8 @@ impl Database {
         let Some((mut tx, _)) = self.acting(me, conversation, action).await? else {
             return Ok(());
         };
-        let found: Option<(String, Option<Uuid>, Option<Uuid>, Option<bool>)> = sqlx::query_as(
+        type Offered = (String, Option<Uuid>, Option<Uuid>, Option<bool>);
+        let found: Option<Offered> = sqlx::query_as(
             "select r.same, c.computer_id, c.agent_id, r.offer_until > now()
              from request r join conversation c on c.id = r.conversation_id
              where r.id = $1 and r.conversation_id = $2 and r.same is not null",

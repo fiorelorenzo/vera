@@ -26,6 +26,7 @@ const live: Live = {
 		decide: async () => {},
 		answer: async () => {},
 		answerOffer: async () => {},
+		workIn: async () => {},
 		leave: async () => {},
 		openStep: async () => null,
 		stopRunning: async () => {},
@@ -36,6 +37,7 @@ const live: Live = {
 	look: { colour: "coral", character: "owl" },
 	offline: false,
 	computer: "Portatile",
+	folders: undefined,
 	sending: new Set(),
 	refused: new Map(),
 	yours: true,
@@ -152,6 +154,7 @@ const ASKS: { [K in Ask["kind"]]: Extract<Ask, { kind: K }> } = {
 		kind: "question",
 		questions: [{ id: "q", text: "which?", header: null, options: [], multi: false, recommended: null }],
 	},
+	folder: { kind: "folder", name: "sito", path: "/folder/sito", copy: true },
 	unknown: { kind: "unknown" },
 };
 

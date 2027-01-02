@@ -201,6 +201,10 @@ fn readable_ask(ask: &mut Ask) {
             tidy(call);
             reaches.iter_mut().for_each(tidy);
         }
+        Ask::Folder { name, path, .. } => {
+            tidy(name);
+            tidy_some(path);
+        }
         Ask::Question { questions } => {
             for query in questions {
                 tidy(&mut query.text);

@@ -42,4 +42,16 @@ why: Grounds | null,
 /**
  * What a yes could be repeated for, when a rule may cover it.
  */
-same: Same | null, } | { "kind": "question", questions: Array<Query>, } | { "kind": "unknown" };
+same: Same | null, } | { "kind": "question", questions: Array<Query>, } | { "kind": "folder", 
+/**
+ * The name the folder goes by.
+ */
+name: string, 
+/**
+ * Where it is on the computer. Nothing when the computer does not share it: the person shares it first.
+ */
+path: string | null, 
+/**
+ * The work would be on a copy of its git project, which comes back as commits. Otherwise it writes there.
+ */
+copy: boolean, } | { "kind": "unknown" };

@@ -215,6 +215,7 @@ pub fn run() {
             work::decide,
             work::answer,
             work::answer_offer,
+            work::work_in,
             work::dismiss_question,
             work::stop_running,
             work::set_mode,

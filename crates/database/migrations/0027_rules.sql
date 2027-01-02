@@ -6,6 +6,8 @@ alter table request add column same text;
 -- Until when the rule proposed after its yes would hold, while it is proposed and not answered.
 alter table request add column offer_until timestamptz;
 grant update (offer_until) on request to vera_app;
+-- The agent proposes a folder: its yes carries the folder, which the conversation has from then on.
+alter table request add column proposal boolean not null default false;
 
 -- One act of one person by one of their agents, in one folder of one computer: the yeses to it, and once they gave it the rule that lets it by
 -- without asking until `until`. A no to the rule proposed is kept in the same way, so that it is not proposed again.

@@ -138,3 +138,17 @@
 .said li > p {
 	white-space: pre-wrap;
 }
+
+.folder {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+	overflow-wrap: anywhere;
+}
+.folder code {
+	font: var(--text-code);
+}
+.path {
+	font: var(--text-code);
+	color: var(--muted);
+}

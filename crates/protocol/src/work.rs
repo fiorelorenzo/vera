@@ -627,6 +627,16 @@ pub enum Ask {
     Question {
         questions: Vec<Query>,
     },
+    /// The agent proposes the folder the work needs: a yes takes the work there, a no goes on without it. Nothing
+    /// is chosen before the answer.
+    Folder {
+        /// The name the folder goes by.
+        name: String,
+        /// Where it is on the computer. Nothing when the computer does not share it: the person shares it first.
+        path: Option<String>,
+        /// The work would be on a copy of its git project, which comes back as commits. Otherwise it writes there.
+        copy: bool,
+    },
     /// Something this app is too old to understand.
     #[serde(other)]
     Unknown,

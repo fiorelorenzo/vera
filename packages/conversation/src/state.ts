@@ -21,7 +21,13 @@ export function onWay(state: WorkState) {
 	const running = new Set<string>();
 	let stop = false;
 	for (const send of state.sending) {
-		if (send.do === "decide" || send.do === "answer" || send.do === "dismiss" || send.do === "answer_offer")
+		if (
+			send.do === "decide" ||
+			send.do === "answer" ||
+			send.do === "dismiss" ||
+			send.do === "work_in" ||
+			send.do === "answer_offer"
+		)
 			requests.add(send.request);
 		else if (send.do === "send_now" || send.do === "take_back") messages.add(send.message);
 		else if (send.do === "stop_running") running.add(send.running);

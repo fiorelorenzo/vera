@@ -157,6 +157,7 @@ const live = (more: Partial<Live> = {}): Live => ({
 		stopWaiting: async () => {},
 		answer: async () => {},
 		answerOffer: async () => {},
+		workIn: async () => {},
 		leave: async () => {},
 		openStep: async () => ({ input: null, output: null }),
 		stopRunning: async () => {},
@@ -165,6 +166,7 @@ const live = (more: Partial<Live> = {}): Live => ({
 	look: ELIA.look,
 	offline: false,
 	computer: PORTATILE.name,
+	folders: undefined,
 	sending: new Set(),
 	refused: new Map(),
 	yours: true,
@@ -283,6 +285,26 @@ export function WorkStates() {
 			</With>
 			<With value={{ offline: true, sending: new Set(["r5"]) }}>
 				<Segment items={[request("r5", permission({ call: "bash: pnpm deploy" }))]} />
+			</With>
+			{/* A folder proposed, worked on in a copy or as it is, and one the computer does not share. */}
+			<With>
+				<Segment
+					items={[
+						request("f1", { kind: "folder", name: "catalogo", path: "/Users/luca/Sites/catalogo", copy: true }),
+						request("f2", { kind: "folder", name: "Preventivi", path: "/Users/luca/Preventivi", copy: false }),
+						request("f3", { kind: "folder", name: "Foto", path: null, copy: false }),
+						request(
+							"f4",
+							{ kind: "folder", name: "catalogo", path: "/Users/luca/Sites/catalogo", copy: true },
+							closed({ kind: "decided", decision: "allow" }),
+						),
+						request(
+							"f5",
+							{ kind: "folder", name: "Foto", path: null, copy: false },
+							closed({ kind: "decided", decision: "deny" }),
+						),
+					]}
+				/>
 			</With>
 			{/* A rule proposed, given and declined, and one whose answer is on its way. */}
 			<With>

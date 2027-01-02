@@ -437,6 +437,30 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await has(page, "luca@example.com");
 		},
 	},
+	"folder-proposed": {
+		seed: {
+			state: atWork([
+				did("m2", {
+					did: "request",
+					request: "f1",
+					ask: {
+						kind: "folder",
+						name: "studio-nord-sito",
+						path: "/Users/luca/Progetti/studio-nord-sito",
+						copy: true,
+					},
+					closed: null,
+				}),
+				did("m2", {
+					did: "request",
+					request: "f2",
+					ask: { kind: "folder", name: "Foto cantiere", path: null, copy: false },
+					closed: null,
+				}),
+			]),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
 	"rule-offer": {
 		seed: {
 			state: atWork([

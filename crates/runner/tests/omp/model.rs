@@ -176,7 +176,10 @@ fn reply(messages: &[Value], again: bool) -> Reply {
     let done = messages[at + 1..]
         .iter()
         .filter(|m| match again {
-            true => m["role"] == "tool",
+            // The notice that the work moved to a folder is a step too: the script goes on past what it was at.
+            true => {
+                m["role"] == "tool" || text(&m["content"]).contains("you now work in the folder")
+            }
             false => m["tool_calls"].as_array().is_some_and(|c| !c.is_empty()),
         })
         .count();

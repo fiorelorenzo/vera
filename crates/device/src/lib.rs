@@ -371,6 +371,24 @@ impl Device {
         .await
     }
 
+    /// Yes to the folder the agent proposed in a request: the work goes on there.
+    pub async fn work_in(
+        &self,
+        conversation: ConversationId,
+        request: RequestId,
+        folder: JobFolder,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::WorkIn {
+                conversation,
+                action,
+                request,
+                folder: folder.clone(),
+            }
+        })
+        .await
+    }
+
     /// Yes or no to the rule proposed after a request.
     pub async fn answer_offer(
         &self,

@@ -22,6 +22,8 @@ vi.mock("@vera/client", () => ({
 	},
 	decide: async (conversation: string, request: string, decision: string) =>
 		core.sent?.({ conversation, request, decision }),
+	workIn: async (conversation: string, request: string, folder: unknown) =>
+		core.sent?.({ conversation, request, folder }),
 	answerOffer: async (conversation: string, request: string, given: boolean) =>
 		core.sent?.({ conversation, request, given }),
 	answer: async (conversation: string, request: string, replies: { chosen: string[] }[]) =>

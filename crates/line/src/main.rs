@@ -634,6 +634,7 @@ async fn list(home: &Home, out: &Out) -> Result<u8, Stop> {
             for (request, ask) in open_requests(&live.work) {
                 asks.push(match ask {
                     Ask::Permission { call, .. } => format!("  permission {}: {call}", request.0),
+                    Ask::Folder { name, .. } => format!("  folder {}: {name}", request.0),
                     _ => format!("  question {}", request.0),
                 });
             }
@@ -1203,6 +1204,16 @@ fn shown(request: RequestId, ask: &Ask, whole: Option<&str>) -> Result<String, S
                 }
             }
         }
+        Ask::Folder { name, path, copy } => {
+            text.push(format!("folder {}: {name}", request.0));
+            match path {
+                Some(path) => text.push(format!("path: {path}")),
+                None => text.push("not shared by the computer".to_owned()),
+            }
+            if *copy {
+                text.push("the work is on a copy that comes back as commits".to_owned());
+            }
+        }
         Ask::Unknown => {
             return Err(Stop::failed(
                 "it asks something this program is too old to show",
@@ -1273,6 +1284,28 @@ async fn answer(
         }
         (Ask::Permission { .. }, _) => {
             return Err(Stop::failed("a permission takes `allow` or `deny`"));
+        }
+        (Ask::Folder { path, .. }, Some(Verdict::Allow)) => {
+            let computer = live
+                .state
+                .now
+                .as_ref()
+                .and_then(|now| now.computer.as_ref());
+            let (Some(path), Some(computer)) = (path, computer.map(|computer| computer.id)) else {
+                return Err(Stop::failed(
+                    "the folder is not shared: it can only be denied here",
+                ));
+            };
+            let path = path.clone();
+            device
+                .work_in(id, request, JobFolder { computer, path })
+                .await?;
+        }
+        (Ask::Folder { .. }, Some(Verdict::Deny)) => {
+            device.decide(id, request, Decision::Deny).await?;
+        }
+        (Ask::Folder { .. }, _) => {
+            return Err(Stop::failed("a folder takes `allow` or `deny`"));
         }
         (Ask::Question { .. }, Some(Verdict::Dismiss)) => {
             device.dismiss_question(id, request).await?;

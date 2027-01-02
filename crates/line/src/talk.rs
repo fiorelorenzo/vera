@@ -152,6 +152,7 @@ fn told(work: &Work) -> String {
                     let first = questions.first().map_or("", |q| q.text.as_str());
                     format!("question {}: {first}", request.0)
                 }
+                Ask::Folder { name, .. } => format!("folder {}: {name}", request.0),
                 Ask::Unknown => format!("request {}", request.0),
             };
             match closed {
