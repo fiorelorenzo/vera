@@ -2,12 +2,13 @@
  * The way in on the person's own machine, with no account to make: their name the first time, then one press. Anywhere
  * else it is `SignIn`.
  */
-import { type Access, enterAsOwner, type Failure, type Owner, owner } from "@vera/client";
-import { announce, Button, Face, Field, LanguageContext, Notice, useWords, words } from "@vera/ui";
+import { enterAsOwner, type Failure, type Owner, owner } from "@vera/client";
+import { announce, Button, Field, LanguageContext, type Mood, Notice, useWords, words } from "@vera/ui";
 import { type FormEvent, useContext, useEffect, useState } from "react";
 import { failureOf, failures } from "./failures";
-import { SignIn } from "./SignIn";
-import look from "./Welcome.module.css";
+import { type Outside, SignIn } from "./SignIn";
+import { useAttention, Way } from "./Way";
+import look from "./Way.module.css";
 
 const all = words({
 	it: {
@@ -40,10 +41,16 @@ const all = words({
 const AGAIN_MS = 1000;
 const LONG_MS = 30_000;
 
-type Out = Exclude<Access, { is: "signed_in" | "stopped" }>;
+type Props = {
+	access: Outside;
+	/** As in `Way`. */
+	arriving: boolean;
+	onArrived(): void;
+	/** Told true when the person presses to get in on their own machine, and false when that did not work. */
+	onEntering(entering: boolean): void;
+};
 
-/** `onEntering` is told true when the person presses to get in this way, and false when that did not work. */
-export function Welcome({ access, onEntering }: { access: Out; onEntering(entering: boolean): void }) {
+export function Welcome({ access, arriving, onArrived, onEntering }: Props) {
 	const [who, setWho] = useState<Owner>();
 	useEffect(() => {
 		let live = true;
@@ -64,18 +71,20 @@ export function Welcome({ access, onEntering }: { access: Out; onEntering(enteri
 		};
 	}, []);
 	if (!who) return null;
-	if (who.is === "absent") return <SignIn access={access} />;
-	return <Own who={who} note={access.is === "entering" ? null : access.note} onEntering={onEntering} />;
+	if (who.is === "absent") return <SignIn access={access} arriving={arriving} onArrived={onArrived} />;
+	const note = access.is === "entering" ? null : access.note;
+	return <Own who={who} note={note} arriving={arriving} onArrived={onArrived} onEntering={onEntering} />;
 }
 
 function Own({
 	who,
 	note,
+	arriving,
+	onArrived,
 	onEntering,
-}: {
+}: Omit<Props, "access"> & {
 	who: Exclude<Owner, { is: "absent" }>;
-	note: Extract<Out, { note: unknown }>["note"];
-	onEntering(entering: boolean): void;
+	note: Extract<Outside, { note: unknown }>["note"];
 }) {
 	const say = useWords(all);
 	const said = useWords(failures);
@@ -91,6 +100,7 @@ function Own({
 		return () => window.clearTimeout(timer);
 	}, [starting]);
 	const name = typed ?? (who.is === "new" ? who.suggested : "");
+	const { attending, attends } = useAttention(who.is);
 
 	const enter = (event: FormEvent) => {
 		event.preventDefault();
@@ -113,9 +123,11 @@ function Own({
 	}, [why]);
 
 	const title = starting ? say.starting : who.is === "new" ? say.ask : say.back;
+	let mood: Mood | undefined;
+	if (why) mood = "sorry";
+	else if (starting || busy) mood = "busy";
 	return (
-		<main className={look.way}>
-			<Face look={{ colour: "sand", character: "pebble" }} state={starting ? "asleep" : "ready"} size="hero" />
+		<Way arriving={arriving} onArrived={onArrived} mood={mood} attending={attending}>
 			<h1>{title}</h1>
 			{/* Said as the name is asked: what one goes without, not as a warning. */}
 			{who.is === "new" && <p>{say.without}</p>}
@@ -134,11 +146,11 @@ function Own({
 							onFocus={(event) => event.target.select()}
 						/>
 					)}
-					<Button type="submit" kind="main" busy={busy} disabled={who.is === "new" && !name.trim()}>
+					<Button {...attends} type="submit" kind="main" busy={busy} disabled={who.is === "new" && !name.trim()}>
 						{who.is === "new" ? say.start : say.enter.replace("{name}", who.name)}
 					</Button>
 				</form>
 			)}
-		</main>
+		</Way>
 	);
 }

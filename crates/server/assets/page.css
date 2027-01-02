@@ -39,6 +39,7 @@ body {
 [hidden] {
 	display: none !important;
 }
+/* The frame of the app's way in: one column in the middle, the one who greets, a title, one thing to do. */
 main {
 	flex: 1;
 	display: flex;
@@ -46,7 +47,7 @@ main {
 	justify-content: center;
 	align-items: center;
 	gap: var(--space-4);
-	padding: var(--space-8) var(--space-5);
+	padding: var(--space-6) var(--space-5);
 }
 section {
 	display: flex;
@@ -54,11 +55,197 @@ section {
 	align-items: center;
 	gap: var(--space-4);
 	width: 100%;
-	max-width: var(--dialog);
+	max-width: var(--measure);
 	text-align: center;
 }
+/* The one who greets: the app's pebble, as far as a page with no framework can have it. It wakes, breathes, blinks and
+   looks around; the script has it follow a pointer that comes near. Still, it is awake. */
+.greeter {
+	--agent: var(--agent-yellow);
+	flex: none;
+	width: var(--face-greeter);
+	height: var(--face-greeter);
+	overflow: visible;
+	transform-origin: 50% 88%;
+	animation:
+		stretch 0.9s ease-out 0.42s both,
+		breathe 3.6s ease-in-out 1.4s infinite;
+}
+.greeter .s-hi {
+	stop-color: color-mix(in oklab, var(--agent) 55%, var(--eye-white));
+}
+.greeter .s-mid {
+	stop-color: var(--agent);
+}
+.greeter .s-lo {
+	stop-color: color-mix(in oklab, var(--agent) 80%, var(--face-shade));
+}
+.greeter .fa {
+	fill: var(--agent);
+}
+.greeter .fw,
+.greeter .sclera,
+.greeter .spark {
+	fill: var(--eye-white);
+}
+.greeter .fd {
+	fill: color-mix(in oklab, var(--agent) 54%, var(--face-shade));
+}
+.greeter .line {
+	fill: none;
+	stroke-linecap: round;
+}
+.greeter .sw {
+	stroke: var(--eye-white);
+}
+.greeter .sd {
+	stroke: color-mix(in oklab, var(--agent) 54%, var(--face-shade));
+}
+.greeter .rim {
+	fill: color-mix(in oklab, var(--agent) 54%, var(--face-shade));
+	opacity: 0.26;
+	transform: translateY(2.3%);
+}
+.greeter .iris {
+	fill: color-mix(in oklab, var(--agent) 52%, var(--eye-pupil));
+}
+.greeter .pupil {
+	fill: var(--eye-pupil);
+}
+.greeter .socket {
+	fill: color-mix(in oklab, var(--agent) 54%, var(--face-shade));
+	opacity: 0.14;
+}
+.greeter .lash {
+	fill: none;
+	stroke: color-mix(in oklab, var(--agent) 24%, var(--eye-pupil));
+	stroke-width: 3.2;
+	stroke-linecap: round;
+}
+/* Shut when it arrives, then opened; and from then on shut for a moment at uneven times. */
+.greeter .lids {
+	opacity: 0;
+	animation:
+		open 0.42s steps(1, end) both,
+		blink 11s steps(1, end) 1.4s infinite;
+}
+.greeter .look {
+	animation: around 13s ease-in-out 2s infinite;
+}
+.greeter .ball {
+	animation: peek 13s ease-in-out 2s infinite;
+}
+/* The pointer has its eyes: they stop wandering while the script moves them. */
+.greeter[data-held] :is(.look, .ball) {
+	animation: none;
+	transition: translate 0.18s ease-out;
+}
+@keyframes open {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+@keyframes blink {
+	0%,
+	1.3%,
+	31%,
+	32.2%,
+	33.4%,
+	71%,
+	72.2% {
+		opacity: 0;
+	}
+	0.1%,
+	31.1%,
+	32.3%,
+	71.1% {
+		opacity: 1;
+	}
+	1.2%,
+	32.1%,
+	33.3%,
+	72.1% {
+		opacity: 0;
+	}
+}
+@keyframes stretch {
+	35% {
+		scale: 0.94 1.1;
+		translate: 0 -5%;
+	}
+	65% {
+		scale: 1.05 0.95;
+		translate: none;
+	}
+}
+@keyframes breathe {
+	50% {
+		scale: 1.018 1.045;
+	}
+}
+@keyframes around {
+	0%,
+	12%,
+	44%,
+	58%,
+	90%,
+	100% {
+		translate: none;
+	}
+	15%,
+	24% {
+		translate: -4% 0;
+	}
+	27%,
+	41% {
+		translate: 4% -1%;
+	}
+	61%,
+	70% {
+		translate: 2% 3%;
+	}
+	73%,
+	87% {
+		translate: -3% -2%;
+	}
+}
+@keyframes peek {
+	0%,
+	12%,
+	44%,
+	58%,
+	90%,
+	100% {
+		translate: none;
+	}
+	15%,
+	24% {
+		translate: -2.5% 0;
+	}
+	27%,
+	41% {
+		translate: 2.5% -0.5%;
+	}
+	61%,
+	70% {
+		translate: 1% 2%;
+	}
+	73%,
+	87% {
+		translate: -2% -1%;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.greeter,
+	.greeter * {
+		animation: none !important;
+	}
+}
 h1 {
-	font: var(--text-title);
+	font: var(--text-hero);
 	letter-spacing: var(--tracking-title);
 	text-wrap: balance;
 	overflow-wrap: anywhere;
@@ -67,28 +254,208 @@ h1:focus {
 	outline: 0;
 }
 p {
+	max-width: var(--measure-text);
 	text-wrap: balance;
 	overflow-wrap: anywhere;
 }
 .sub,
-.fine {
+.fine,
+section > p,
+details p {
 	color: var(--muted);
 }
-.fine {
-	max-width: var(--measure-text);
+.fine,
+details p {
 	font: var(--text-small);
 }
+
+/* The face is there first; the rest comes in softly after it, and can be pressed at once. */
+section > h1,
+section > .sub,
+section > .actions,
+section > .button,
+section > .card {
+	animation: come var(--move-rise) var(--ease) backwards;
+	animation-delay: var(--come-title);
+}
+section > .sub {
+	animation-delay: var(--come-words);
+}
+section > .actions,
+section > .button,
+section > .card {
+	animation-delay: var(--come-button);
+}
+@keyframes come {
+	from {
+		opacity: 0;
+		translate: 0 var(--come-rise);
+	}
+}
+
 h2 {
-	margin-top: var(--space-4);
+	margin-top: var(--space-6);
 	font: var(--text-body);
 	font-weight: var(--weight-strong);
 }
-.quiet {
+.field,
+.actions,
+details,
+.card {
+	width: 100%;
+	max-width: var(--entry);
+}
+.actions {
+	display: grid;
+	gap: var(--space-2);
+}
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1-5);
+	color: var(--muted);
+	font: var(--text-small);
+}
+input {
+	min-height: var(--button-tall);
+	border: 0;
+	border-radius: var(--radius-row);
+	padding: var(--space-2) var(--space-4);
+	background: var(--surface);
+	color: var(--ink);
+	font: var(--text-body);
+	text-align: center;
+}
+/* One button is the thing to do; the others are words to press. */
+button,
+.button {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
+	gap: var(--space-2);
+	min-height: var(--touch);
+	border: 0;
+	border-radius: var(--radius-row);
+	padding: var(--space-2) var(--space-6);
+	background: transparent;
+	color: var(--muted);
+	font: inherit;
+	font-weight: var(--weight-strong);
+	text-decoration: none;
+	cursor: pointer;
+}
+button:hover,
+.button:hover {
+	background: var(--hover);
+	color: var(--ink);
+}
+.main,
+.main:hover {
+	min-height: var(--button-tall);
+	background: var(--ink);
+	color: var(--surface);
+}
+.actions > .button {
+	width: 100%;
+}
+section > .button {
+	width: 100%;
+	max-width: var(--entry);
+}
+button:active:not(:disabled) {
+	scale: 0.97;
+}
+button:disabled {
+	cursor: progress;
+}
+button[aria-busy="true"]::after {
+	content: "…";
+}
+:focus-visible {
+	outline: var(--focus-width) solid var(--ink);
+	outline-offset: var(--focus-width);
+}
+.quiet,
+summary,
+footer a {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 	min-height: var(--touch);
 	color: var(--muted);
 	font: var(--text-small);
+}
+/* What not everybody wants: closed until it is asked for. */
+details {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+}
+summary {
+	display: flex;
+	width: 100%;
+	gap: var(--space-1-5);
+	border-radius: var(--radius-row);
+	list-style: none;
+	cursor: pointer;
+}
+summary::-webkit-details-marker {
+	display: none;
+}
+summary::after {
+	content: "›";
+	rotate: 90deg;
+}
+details[open] summary::after {
+	rotate: -90deg;
+}
+details > * + * {
+	margin-top: var(--space-2);
+}
+details p {
+	margin-inline: auto;
+}
+
+/* Rows as the app's lists. */
+.card {
+	padding: var(--space-2);
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	list-style: none;
+	text-align: left;
+}
+.card li {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	min-height: var(--row);
+	padding: var(--space-2) var(--space-3);
+	overflow-wrap: anywhere;
+}
+.card small {
+	display: block;
+	color: var(--muted);
+	font: var(--text-caption);
+}
+.ways li {
+	flex-direction: row;
+	justify-content: space-between;
+	align-items: center;
+	gap: var(--space-3);
+}
+.ways button {
+	border-radius: var(--radius-button);
+	padding-inline: var(--space-4);
+	background: var(--surface-2);
+	color: var(--ink);
+}
+/* Short lines to copy, not rows to press. */
+.codes li {
+	min-height: 0;
+	align-items: center;
+	padding-block: var(--space-1-5);
+	font-variant-numeric: tabular-nums;
 }
 .icons {
 	display: flex;
@@ -98,7 +465,10 @@ h2 {
 .icon {
 	position: relative;
 	width: var(--button-tall);
+	min-height: var(--button-tall);
 	padding: 0;
+	background: var(--surface);
+	color: var(--ink);
 	user-select: none;
 	-webkit-touch-callout: none;
 }
@@ -144,138 +514,44 @@ h2 {
 	min-height: 0;
 	accent-color: var(--ink);
 }
+#problem {
+	max-width: var(--entry);
+	border-radius: var(--radius-field);
+	padding: var(--space-3) var(--space-4);
+	background: var(--surface);
+	font: var(--text-small);
+	text-align: center;
+}
+#problem::before {
+	content: "⚠ ";
+	color: var(--warning);
+}
+footer {
+	display: flex;
+	justify-content: center;
+	gap: var(--space-4);
+	padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom));
+}
+.quiet,
+footer a {
+	text-decoration: none;
+}
+footer a {
+	min-width: var(--touch);
+}
 @media print {
 	footer,
+	.greeter,
 	#codes .actions,
 	#codes .icons,
 	#codes [role="status"] {
 		display: none;
 	}
 }
-.card {
-	width: 100%;
-	padding: var(--space-2);
-	border-radius: var(--radius-panel);
-	background: var(--surface);
-	list-style: none;
-	text-align: left;
-}
-.card li {
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	min-height: var(--row);
-	padding: var(--space-2) var(--space-3);
-	overflow-wrap: anywhere;
-}
-/* Short lines to copy, not rows to press. */
-.codes li {
-	min-height: 0;
-	align-items: center;
-	padding-block: var(--space-1-5);
-	font-variant-numeric: tabular-nums;
-}
-.card small {
-	display: block;
-	color: var(--muted);
-	font: var(--text-caption);
-}
-.ways li {
-	flex-direction: row;
-	justify-content: space-between;
-	align-items: center;
-	gap: var(--space-3);
-}
-.ways button {
-	min-height: var(--touch);
-	border-radius: var(--radius-button);
-	padding-inline: var(--space-4);
-	background: var(--surface-2);
-}
-.field,
-.actions {
-	width: 100%;
-	max-width: var(--measure-text);
-}
-.field {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-1-5);
-	color: var(--muted);
-	font: var(--text-small);
-	text-align: left;
-}
-input {
-	min-height: var(--button);
-	border: 0;
-	border-radius: var(--radius-field);
-	padding: var(--space-2) var(--space-4);
-	background: var(--surface);
-	color: var(--ink);
-	font: var(--text-body);
-}
-.actions {
-	display: grid;
-	gap: var(--space-2);
-}
-button,
-.button {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: var(--space-2);
-	min-height: var(--button-tall);
-	border: 0;
-	border-radius: var(--radius-row);
-	padding: var(--space-2) var(--space-6);
-	background: var(--surface);
-	color: var(--ink);
-	font: inherit;
-	font-weight: var(--weight-strong);
-	text-decoration: none;
-	cursor: pointer;
-}
-.main {
-	background: var(--ink);
-	color: var(--surface);
-}
-button:active:not(:disabled) {
-	scale: 0.97;
-}
-button:disabled {
-	cursor: progress;
-}
-button[aria-busy="true"]::after {
-	content: "…";
-}
-:focus-visible {
-	outline: var(--focus-width) solid var(--ink);
-	outline-offset: var(--focus-width);
-}
-#problem {
-	max-width: var(--measure-text);
-	border-radius: var(--radius-field);
-	padding: var(--space-3) var(--space-4);
-	background: var(--surface);
-	color: var(--danger);
-	text-align: center;
-}
-footer {
-	display: flex;
-	justify-content: center;
-	gap: var(--space-4);
-	padding: var(--space-4);
-}
-footer a {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	min-width: var(--touch);
-	min-height: var(--touch);
-	color: var(--muted);
-	font: var(--text-small);
-}
 @media (prefers-reduced-motion: reduce) {
+	section > * {
+		animation: none !important;
+	}
 	button:active:not(:disabled) {
 		scale: none;
 	}

@@ -178,9 +178,9 @@ export function Today({
 				{section(say.finished, finished)}
 				{offer}
 				{asks.length + again.length + finished.length === 0 && !setup?.cards && (
-					<div className={look.asleep}>
+					<div className={look.resting}>
 						{agents.map((agent) => (
-							<Face key={agent.id} look={agent.look} state="asleep" size="large" />
+							<Face key={agent.id} look={agent.look} size="large" lively />
 						))}
 					</div>
 				)}

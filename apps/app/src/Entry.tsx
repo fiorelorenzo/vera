@@ -1,6 +1,7 @@
 import { type Access, watchAccess } from "@vera/client";
 import { useEffect, useState } from "react";
 import { App } from "./App";
+import type { Outside } from "./SignIn";
 import { ANSWER_MS, Stopped } from "./Stopped";
 import { Welcome } from "./Welcome";
 
@@ -22,14 +23,39 @@ export function Entry() {
 		if (signedOut) history.replaceState(null, "");
 	}, [signedOut]);
 
+	// Who comes in from the browser is greeted on the way: the screen stays a moment over Today, and leaves.
+	const [last, setLast] = useState<Outside>();
+	const [arriving, setArriving] = useState(false);
+	const outside = access && access.is !== "signed_in" && access.is !== "stopped" ? access : undefined;
+	if (outside && outside !== last) {
+		setLast(outside);
+		setArriving(false);
+	}
+	if (access?.is === "signed_in" && last && !arriving) {
+		// On one's own machine the press goes from signed out straight to in.
+		if ((last.is !== "signed_out" || connect) && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+			setArriving(true);
+		else setLast(undefined);
+	}
+
 	if (broken) return <Stopped why="broken" />;
 	if (!access) return null;
-	switch (access.is) {
-		case "signed_in":
-			return <App connectNow={connect} />;
-		case "stopped":
-			return <Stopped why={access.problem} />;
-		default:
-			return <Welcome access={access} onEntering={setConnect} />;
-	}
+	if (access.is === "stopped") return <Stopped why={access.problem} />;
+	const greeted = outside ?? (arriving ? last : undefined);
+	return (
+		<>
+			{access.is === "signed_in" && <App connectNow={connect} />}
+			{greeted && (
+				<Welcome
+					access={greeted}
+					arriving={arriving && !outside}
+					onArrived={() => {
+						setArriving(false);
+						setLast(undefined);
+					}}
+					onEntering={setConnect}
+				/>
+			)}
+		</>
+	);
 }

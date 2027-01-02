@@ -126,6 +126,8 @@ async fn every_page_in_both_languages_themes_and_widths() {
                     ("confirm-it-is-you", account.as_str()),
                     ("sign-in", signin.as_str()),
                     ("start-from-app", "/signin"),
+                    ("way-back", "/way-back"),
+                    ("way-back-over", "/way-back/new?t=over"),
                     ("terms", "/terms"),
                     ("privacy", "/privacy"),
                 ] {
@@ -157,6 +159,12 @@ async fn every_page_in_both_languages_themes_and_widths() {
                 world.browser.look(&luca, language, dark, width).await;
                 world.confirmed(&luca, &ways).await;
                 camera.take(&mut world, &luca, "ways").await;
+                world.browser.press(&luca, "codes").await;
+                world
+                    .browser
+                    .until(&luca, "!document.getElementById('codes').hidden")
+                    .await;
+                camera.take(&mut world, &luca, "codes").await;
                 world.visit(&sara, &links[1]).await;
                 camera.take(&mut world, &sara, "invite-known").await;
                 world.visit(&sara, &signin).await;
