@@ -236,14 +236,18 @@ impl Database {
                 .ok_or(Error::No(Refusal::Unknown))?,
             ),
             None => {
+                // A sign-in that says nothing of whose it is takes the place of the one of its way, or it would be one
+                // more each time. Keys are told apart by the person, who may have several.
                 sqlx::query_scalar(
                     "select id from provider_account
-                     where account_id = me() and provider = $1 and who = $2 and kind = $3
+                     where account_id = me() and provider = $1 and kind = $3
+                       and (who = $2 or (who is null and $2::text is null and kind = 'sign_in' and way = $4))
                      order by made_at limit 1 for update",
                 )
                 .bind(connect.provider)
                 .bind(connect.who)
                 .bind(connect.connected.word())
+                .bind(connect.way)
                 .fetch_optional(&mut *tx)
                 .await?
             }

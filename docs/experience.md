@@ -239,7 +239,7 @@ No question about the account opens by itself: an invitation and the offer of th
 
 **Where a way cannot work,** the app takes the next one by itself: ChatGPT normally comes back to the computer in front of the person, and where Vera cannot hear it there (a phone, or another program holding the place) it gives a code to type, after saying that ChatGPT must have that switched on.
 
-**The way back.** The browser ends on a page of Vera's, in its look, in the person's language, light or dark: done, refused, too late, another account than the one signing in again, or not reached, each with what to do. It tries to close itself, and the app comes in front with the account there, said connected once the list holds it. Signing in again with another mail never takes the place of the account that was there: Vera names the one to use and says to sign out on the provider's site. A return that is not of the sign-in under way is not passed on.
+**The way back.** The browser ends on a page of Vera's, in its look, in the person's language, light or dark: done, refused, too late, another account than the one signing in again, or not reached, each with what to do. It tries to close itself, and the app comes in front with the account there, said connected once the list holds it. Signing in again with another mail never takes the place of the account that was there: Vera names the one to use and says to sign out on the provider's site. Where the provider gives no mail (Kiro), whoever signs in takes its place, also from the start, so that it is not one more each time; Vera says so before the browser opens. A return that is not of the sign-in under way is not passed on.
 
 An account connected in a way no longer offered goes on working.
 

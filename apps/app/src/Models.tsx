@@ -356,6 +356,16 @@ export function Models({
 		if (way) choose(way, account.id);
 		else void start({ way: account.way, replaces: account.id });
 	};
+	/**
+	 * The account a sign-in takes the place of: the one signed in again, or, where the provider says nothing of whose an
+	 * account is, the one already there from the same way.
+	 */
+	const replacedBy = ({ sign_in: signIn }: SigningIn) =>
+		accounts?.find((a) =>
+			signIn.replaces
+				? a.id === signIn.replaces
+				: a.provider === signIn.provider && a.way === signIn.way && a.connection === "sign_in" && !a.who,
+		);
 	/** What the person does in a sign-in under way. */
 	const doing = ({ sign_in: signIn }: SigningIn) => {
 		const provider = providers?.find((p) => p.provider === signIn.provider);
@@ -437,7 +447,7 @@ export function Models({
 								providers?.find((p) => p.provider === signing.sign_in.provider)?.name ?? signing.sign_in.provider,
 							)}
 							way={doing(signing)}
-							previous={accounts?.find((a) => a.id === signing.sign_in.replaces)?.who ?? undefined}
+							old={replacedBy(signing)}
 							// With no list to hold it, there is nothing to wait for.
 							listed={!accounts || !!failed || accounts.some((a) => a.id === signing.sign_in.account)}
 							others={otherKinds(signing)}

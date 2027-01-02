@@ -157,6 +157,11 @@ test("every provider of omp has one way in, and another only where the first can
 	expect(of("zai")).toEqual(["zai"]);
 });
 
+test("an account id that omp makes up is not given as whose the account is", async () => {
+	expect((await signedIn("kiro", "sara")).who).toBeUndefined();
+	expect((await signedIn("anthropic", "sara")).who).toBe("sara@example.com");
+});
+
 test("a question that is a choice we make is answered by the service, and never shown", async () => {
 	for (const [way, page] of [
 		["github-copilot", "https://github.com/device"],
