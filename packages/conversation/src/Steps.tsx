@@ -1,5 +1,5 @@
 import type { Detail, Work } from "@vera/client";
-import { Button, Icon, useWords, words } from "@vera/ui";
+import { Button, Dots, Icon, useWords, words } from "@vera/ui";
 import { memo, useContext, useState } from "react";
 import { Call } from "./Call";
 import { StatusContext, useLive } from "./context";
@@ -49,13 +49,15 @@ const failed = (step: Step) => step.result?.ok === false;
 type State = "running" | "waiting" | "halted" | "unknown" | "done" | "failed";
 
 const ICONS = {
-	running: "busy",
 	waiting: "lock",
 	halted: "stop",
 	unknown: "chevron",
 	done: "check",
 	failed: "warning",
 } as const;
+
+/** What stands before a step: the mark of a wait while it runs. */
+const Sign = ({ state }: { state: State }) => (state === "running" ? <Dots /> : <Icon name={ICONS[state]} />);
 
 /** A step with no result runs only while something runs and nothing of it waits for the person. */
 function useStateOf() {
@@ -89,15 +91,20 @@ const One = memo(function One({ step }: { step: Step }) {
 	const [open, setOpen] = useState(false);
 	const [detail, setDetail] = useState<Detail>();
 	const [noLine, setNoLine] = useState(false);
+	const [opening, setOpening] = useState(false);
 	const state = useStateOf()(step);
 	const name = useNameOf();
 	const more = step.more || !!step.result?.more;
 	const show = () => {
 		setNoLine(false);
-		live.actions.openStep(step.step).then(
-			(found) => (found ? setDetail(found) : setNoLine(true)),
-			() => setNoLine(true),
-		);
+		setOpening(true);
+		live.actions
+			.openStep(step.step)
+			.then(
+				(found) => (found ? setDetail(found) : setNoLine(true)),
+				() => setNoLine(true),
+			)
+			.finally(() => setOpening(false));
 	};
 	return (
 		<li>
@@ -108,7 +115,7 @@ const One = memo(function One({ step }: { step: Step }) {
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
 			>
-				<Icon name={ICONS[state]} />
+				<Sign state={state} />
 				<span>{sentence(tools, step.tool, step.intent, state === "done")}</span>
 				<span className="unseen">{name(state)}</span>
 			</button>
@@ -118,7 +125,11 @@ const One = memo(function One({ step }: { step: Step }) {
 					<Call input={detail?.input ?? step.input} />
 					<p>{say.output}</p>
 					<pre>{detail?.output ?? (step.result ? step.result.output || say.empty : name(state))}</pre>
-					{more && !detail && <Button onClick={show}>{say.whole}</Button>}
+					{more && !detail && (
+						<Button busy={opening} onClick={show}>
+							{say.whole}
+						</Button>
+					)}
 					{noLine && <p role="status">{say.noLine}</p>}
 				</div>
 			)}
@@ -152,7 +163,7 @@ export function Steps({ steps }: { steps: readonly Step[] }) {
 	return (
 		<div className={look.steps} data-failed={failures > 0 || undefined}>
 			<button type="button" className={look.fold} aria-expanded={open} onClick={() => setOpen(!open)}>
-				<Icon name={unfinished ? ICONS[stateOf(unfinished)] : failures ? "warning" : "check"} />
+				{unfinished ? <Sign state={stateOf(unfinished)} /> : <Icon name={failures ? "warning" : "check"} />}
 				<span>
 					{!only && <strong>{tools.steps(steps.length)}</strong>}
 					{!only && failures > 0 && <strong className={look.bad}>{`, ${tools.failed(failures)}`}</strong>}

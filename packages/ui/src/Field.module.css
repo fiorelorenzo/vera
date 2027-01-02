@@ -120,7 +120,7 @@
 	background: var(--agent);
 	color: var(--on-agent);
 }
-.message .send:disabled {
+.message .send:disabled:not([data-busy]) {
 	background: var(--surface-3);
 	color: var(--muted);
 }

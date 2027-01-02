@@ -150,6 +150,8 @@ export const Jobs = memo(function Jobs({
 				title={talk.title || (agent?.name ?? say.jobs)}
 				{...(detail ? { detail } : {})}
 				{...(tone ? { tone } : {})}
+				// On its way or at work: what the line says is still going on.
+				waiting={talk.stands !== "asks" && (talk.waiting || talk.unsent > 0 || talk.stands === "working")}
 				{...(agent
 					? {
 							leading: (

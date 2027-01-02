@@ -1,6 +1,6 @@
 import { type Permissions as Defaults, permissions, setPermissions } from "@vera/client";
-import { Segmented, useWords, words } from "@vera/ui";
-import { useEffect, useState } from "react";
+import { Segmented, Skeleton, useWaiting, useWords, words } from "@vera/ui";
+import { useCallback, useEffect, useState } from "react";
 import look from "./Permissions.module.css";
 
 const all = words({
@@ -13,6 +13,8 @@ const all = words({
 			"L'agente non chiede, salvo per pagare, scrivere ad altri o pubblicare. Dove scrivono anche altri si parte in Auto.",
 		autoRisk: "Riduce il rischio, non è una garanzia: un invio nascosto negli script di un progetto può passare.",
 		yoloRisk: "Non è una garanzia. Usalo su progetti tuoi, non su codice di sconosciuti.",
+		reading: "Leggo le scelte…",
+		retry: "Riprova",
 		failed: "Non salvato: serve la connessione.",
 		unread: "Queste scelte si leggono quando c'è la connessione.",
 	},
@@ -25,6 +27,8 @@ const all = words({
 			"The agent does not ask, except to pay, write to others or publish. Where others write too, Auto is used.",
 		autoRisk: "It lowers the risk and is no guarantee: a send hidden in a project's scripts can pass.",
 		yoloRisk: "This is no guarantee. Use it on your own projects, not on code from strangers.",
+		reading: "Reading your choices…",
+		retry: "Retry",
 		failed: "Not saved: a connection is needed.",
 		unread: "These choices are read when there is a connection.",
 	},
@@ -36,11 +40,21 @@ export function Permissions() {
 	const [defaults, setDefaults] = useState<Defaults>();
 	const [problem, setProblem] = useState<"unread" | "failed">();
 
-	useEffect(() => {
+	const load = useCallback(() => {
+		setProblem(undefined);
 		permissions().then(setDefaults, () => setProblem("unread"));
 	}, []);
+	useEffect(load, [load]);
+	const reading = useWaiting(!defaults && !problem);
 
-	if (!defaults) return <p role="status">{problem ? say[problem] : ""}</p>;
+	// The line that says why is there before it has anything to say, so that it is heard when it does.
+	if (!defaults)
+		return (
+			<>
+				{reading && <Skeleton of="lines" label={say.reading} long={{ action: { label: say.retry, onAct: load } }} />}
+				<p role="status">{problem && !reading ? say[problem] : ""}</p>
+			</>
+		);
 
 	const save = (chosen: Defaults) => {
 		const before = defaults;

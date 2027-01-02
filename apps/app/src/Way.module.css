@@ -18,6 +18,12 @@
 .way > p {
 	animation-delay: var(--come-words);
 }
+/* A wait on this screen is read like its other words, and comes in with them. */
+.way > .said {
+	justify-content: center;
+	font: var(--text-body);
+	animation: come var(--move-rise) var(--ease) var(--come-words) backwards;
+}
 .actions {
 	animation-delay: var(--come-button);
 }

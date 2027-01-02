@@ -34,9 +34,12 @@ import {
 	Progress,
 	plural,
 	Row,
+	Skeleton,
 	Switch,
 	useFormats,
+	useWaiting,
 	useWords,
+	Waiting,
 	words,
 } from "@vera/ui";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -65,7 +68,7 @@ const all = words({
 			if (/^\D/.test(date)) return `da ${date}`;
 			return /^(8|11)\D/.test(date) ? `dall'${date}` : `dal ${date}`;
 		},
-		checking: "Controllo quanto resta…",
+		checking: "Controllo quanto resta",
 		unread: "Consumo non disponibile",
 		used: "usato",
 		resetsAt: (time: string) => `riparte alle ${time}`,
@@ -145,7 +148,7 @@ const all = words({
 		plan: "Subscription",
 		byUse: "Paid by use",
 		since: (date: string) => `since ${date}`,
-		checking: "Checking what is left…",
+		checking: "Checking what is left",
 		unread: "Usage not available",
 		used: "used",
 		resetsAt: (time: string) => `starts again at ${time}`,
@@ -260,6 +263,7 @@ export function Models({
 	// Nothing until they are read: a yes already given is never shown as a no.
 	const [plans, setPlans] = useState<SpaceId[]>();
 	const [failed, setFailed] = useState<Failure>();
+	const reading = useWaiting(!accounts && !failed);
 	const [problem, setProblem] = useState<Problem>();
 	const [signIns, setSignIns] = useState<SigningIn[]>([]);
 	const [started, setStarted] = useState<string>();
@@ -413,8 +417,8 @@ export function Models({
 					{said[failed]}
 				</Notice>
 			)}
-			{!accounts && !failed && <p className={look.quiet}>{say.loading}</p>}
-			{accounts && (
+			{reading && <Skeleton of="rows" label={say.loading} long={{ action: { label: say.retry, onAct: load } }} />}
+			{!reading && accounts && (
 				<>
 					<Choices
 						agents={agents}
@@ -424,7 +428,7 @@ export function Models({
 					<section aria-labelledby="accounts">
 						<h3 id="accounts">{say.accounts}</h3>
 						{problem?.where === "accounts" && <Notice tone="warning">{said[problem.why]}</Notice>}
-						{starting === "accounts" && <p role="status">{say.starting}</p>}
+						{starting === "accounts" && <Waiting>{say.starting}</Waiting>}
 						{sorted.length === 0 ? (
 							<p className={look.quiet}>{say.none}</p>
 						) : (
@@ -446,7 +450,7 @@ export function Models({
 						<section aria-labelledby="connect">
 							<h3 id="connect">{say.connect}</h3>
 							{problem?.where === "connect" && <Notice tone="warning">{said[problem.why]}</Notice>}
-							{starting === "connect" && <p role="status">{say.starting}</p>}
+							{starting === "connect" && <Waiting>{say.starting}</Waiting>}
 							<div className={look.tiles}>
 								{FIRST.map((first) => {
 									const provider = providers.find((p) => p.provider === first.provider);
@@ -643,7 +647,7 @@ function Account({
 			)}
 			{readable &&
 				(usage === undefined ? (
-					<p className={look.quiet}>{say.checking}</p>
+					<Waiting>{say.checking}</Waiting>
 				) : usage === "unread" ? (
 					<div className={look.unread}>
 						<p className={look.quiet}>{say.unread}</p>

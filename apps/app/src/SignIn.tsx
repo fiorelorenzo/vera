@@ -1,5 +1,5 @@
 import { type Access, type AccessNote, cancelSignIn, type Failure, signIn } from "@vera/client";
-import { announce, Button, type Mood, Notice, useWords, words } from "@vera/ui";
+import { announce, Button, type Mood, Notice, useWords, Waiting, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
 import { useShown } from "./shown";
@@ -16,6 +16,7 @@ const all = words({
 		again: "Apri di nuovo il browser",
 		back: "Annulla",
 		entering: "Accesso in corso…",
+		checking: "Controllo l'accesso",
 		ended:
 			"L'accesso è terminato da un altro dispositivo o è scaduto, e la copia su questo dispositivo è stata cancellata.",
 		kept: "L'accesso di questo dispositivo è terminato, ma alcuni messaggi non erano partiti: restano qui. Accedi con lo stesso account per inviarli.",
@@ -32,6 +33,7 @@ const all = words({
 		again: "Open the browser again",
 		back: "Cancel",
 		entering: "Signing in…",
+		checking: "Checking your sign-in",
 		ended: "Your access was ended from another device or ran out, and the copy on this device was erased.",
 		kept: "This device is no longer signed in, but some messages had not left: they stay here. Sign in with the same account to send them.",
 		offline: "The server did not answer on the way back from the browser. Check your connection, then open it again.",
@@ -93,7 +95,14 @@ export function SignIn({ access, arriving, onArrived }: { access: Outside; arriv
 				{step === "waiting" ? say.waiting : step === "entering" ? say.entering : say.title}
 			</h1>
 			{step === "signed_out" && <p>{say.what}</p>}
-			{step === "waiting" && <p>{say.waitingMore}</p>}
+			{/* The browser is the person's to finish: nothing says it is taking long, and the buttons are the way out. */}
+			{step === "waiting" && (
+				<Waiting long={false} className={look.said ?? ""}>
+					{say.waitingMore}
+				</Waiting>
+			)}
+			{/* Once the browser is back it cannot be cancelled, only waited for. */}
+			{step === "entering" && <Waiting className={look.said ?? ""}>{say.checking}</Waiting>}
 			{why && <Notice tone="warning">{why}</Notice>}
 			<div className={look.actions}>
 				{step === "signed_out" && (

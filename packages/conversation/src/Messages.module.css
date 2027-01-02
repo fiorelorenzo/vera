@@ -82,12 +82,7 @@
 	}
 }
 .writing {
-	display: inline-block;
-	width: var(--space-2);
-	height: var(--space-4);
-	border-radius: var(--radius-tail);
-	background: var(--agent);
-	animation: blink var(--blink) ease-in-out infinite alternate;
+	color: var(--muted);
 }
 /* How a message ended has a word, a colour and a shape. */
 .ending {
@@ -110,8 +105,9 @@
 [data-how="failed"] .ending::before {
 	clip-path: polygon(50% 4%, 100% 96%, 0 96%);
 }
+/* One that waits to leave is still on its way: the mark of a wait is its shape. */
 [data-how="waiting"] .ending::before {
-	border-radius: var(--radius-pill);
+	display: none;
 }
 .standing {
 	display: flex;
@@ -121,9 +117,4 @@
 	gap: var(--space-1-5);
 	font: var(--text-small);
 	color: var(--muted);
-}
-@keyframes blink {
-	to {
-		opacity: 0.25;
-	}
 }

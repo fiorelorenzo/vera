@@ -38,7 +38,8 @@ export function Asking({
 	children: ReactNode;
 	yes: string;
 	no: string;
-	busy: boolean;
+	/** Which of the two was pressed and is going on. */
+	busy: "yes" | "no" | undefined;
 	onYes(): void;
 	onNo(): void;
 	/** Of the heading that names the computer, one under the card's. */
@@ -70,10 +71,10 @@ export function Asking({
 			{asking.missing && <Notice tone="warning">{say.open}</Notice>}
 			<p>{children}</p>
 			<div className={look.choice}>
-				<Button disabled={busy} onClick={onNo}>
+				<Button busy={busy === "no"} disabled={busy === "yes"} onClick={onNo}>
 					{no}
 				</Button>
-				<Button kind="main" busy={busy} onClick={onYes}>
+				<Button kind="main" busy={busy === "yes"} disabled={busy === "no"} onClick={onYes}>
 					{yes}
 				</Button>
 			</div>

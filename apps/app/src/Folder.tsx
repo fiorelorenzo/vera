@@ -11,12 +11,14 @@ import {
 	announce,
 	Button,
 	Dialog,
+	Dots,
 	Icon,
 	IconButton,
 	LanguageContext,
 	Menu,
 	type MenuItem,
 	Notice,
+	useWaiting,
 	useWords,
 	words,
 } from "@vera/ui";
@@ -106,18 +108,23 @@ export function FolderButton({
 	const [asked, setAsked] = useState<FolderLook>();
 	const [busy, setBusy] = useState(false);
 	const [refused, setRefused] = useState<string>();
+	/* From the press until the picker answers, which after the choice is the computer looking at the folder. */
+	const [picking, setPicking] = useState(false);
+	const looking = useWaiting(picking);
 	const local = folders.here.local?.id;
 	const here = on === undefined || on === local ? local : undefined;
 	const several = new Set(choices.map((choice) => choice.computer)).size > 1;
 
 	const why = (error: unknown) => (typeof error === "string" && error ? error : said[failureOf(error)]);
 	const pick = async () => {
+		setPicking(true);
 		try {
 			const found = await pickFolder(language);
 			if (found) setAsked(found);
 		} catch (error) {
 			setRefused(why(error));
 		}
+		setPicking(false);
 	};
 	const share = async (found: FolderLook) => {
 		if (!here) return;
@@ -152,8 +159,15 @@ export function FolderButton({
 				up
 				items={items}
 				trigger={(button) => (
-					<button type="button" {...button} className={look.button} aria-label={say.work} title={say.work}>
-						<Icon name="folder" />
+					<button
+						type="button"
+						{...button}
+						className={look.button}
+						aria-label={say.work}
+						title={say.work}
+						aria-busy={picking || undefined}
+					>
+						{looking ? <Dots /> : <Icon name="folder" />}
 					</button>
 				)}
 			/>

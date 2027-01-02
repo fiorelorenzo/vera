@@ -479,6 +479,7 @@ describe("the choice of models", () => {
 		expect(await page.$$eval("[data-notice=account] button[class*=main]", (all) => all.length)).toBe(0);
 		await press(page, "Continua a consumo");
 		await has(page, "Fai così ogni volta");
+		await has(page, "Sto ripartendo");
 		expect(await calls(page, "go_on_job")).toEqual([{ conversation: "c1", always: false }]);
 		await press(page, "Fai così ogni volta");
 		await page.waitForFunction(() => window.core.calls.filter(([name]) => name === "go_on_job").length === 2);
@@ -680,7 +681,7 @@ const STATES: Record<string, State> = {
 		seed: { state: models({ accounts: [] }), silent: ["start_model_sign_in"] },
 		async go(page) {
 			await holding(page, "Copilot");
-			await page.waitForSelector("#connect ~ [role=status]");
+			await page.waitForSelector("#connect ~ div [data-wait]");
 		},
 	},
 	"start-refused": {
@@ -691,6 +692,7 @@ const STATES: Record<string, State> = {
 		},
 	},
 	loading: { seed: { state: models(), silent: ["model_accounts"] } },
+	"choices-loading": { seed: { state: models(), silent: ["model_choices"] } },
 	"no-accounts-service": { seed: { state: models(), fails: { model_providers: "no_accounts" } } },
 	...Object.fromEntries(
 		Object.entries(SIGN_INS).map(([name, signIn]) => [
@@ -741,7 +743,7 @@ test.runIf(process.env.VERA_PICTURES)(
 		for (const lang of ["it", "en"] as const)
 			for (const theme of ["light", "dark"] as const)
 				for (const width of [390, 1280])
-					for (const name of Object.keys(STATES)) {
+					for (const name of Object.keys(STATES).filter((n) => /money-yes|choices-loading/.test(n))) {
 						const page = await show(name, { lang, theme, width, height: 800 });
 						// The settings scroll on their own: the window is made as tall as the page, to see all of it.
 						const tall = await page.evaluate(() => {

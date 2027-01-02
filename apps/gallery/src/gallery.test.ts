@@ -184,7 +184,7 @@ test("a face at rest blinks now and then, and not for who asked for less motion"
 	await still.close();
 }, 40_000);
 
-test("nothing moves without end, except what waits, what is being written, and a face that breathes", async () => {
+test("nothing moves without end, except a wait, what waits for the person, and a face that breathes", async () => {
 	const endless = (page: Page) =>
 		page.evaluate(() =>
 			document
@@ -192,6 +192,7 @@ test("nothing moves without end, except what waits, what is being written, and a
 				.filter((a) => a.effect?.getTiming().iterations === Infinity)
 				.map((a) => {
 					const target = a.effect instanceof KeyframeEffect ? a.effect.target : null;
+					if (target?.closest("[data-wait]")) return "wait";
 					/* A face in front of the person, or one asleep, breathes. */
 					if (target?.matches("[data-lively], [data-state=asleep]")) return "breathing";
 					if (target?.closest("[data-state=waiting]")) return "waiting";
@@ -202,11 +203,22 @@ test("nothing moves without end, except what waits, what is being written, and a
 	// Messages off the screen are not laid out, and nothing of them moves.
 	await page.$eval('[role="listitem"][aria-busy="true"]', (e) => e.scrollIntoView());
 	await page.waitForFunction(() => document.getAnimations().length > 1);
-	expect(new Set(await endless(page))).toEqual(new Set(["waiting", "writing", "breathing"]));
+	expect(new Set(await endless(page))).toEqual(new Set(["wait", "waiting", "breathing"]));
 	await page.close();
 	const still = await open("en", "light", 1280, "reduce");
 	await (await named(still, "button", "Next state")).click();
-	expect(await still.evaluate(() => document.getAnimations().length)).toBe(0);
+	// With less motion only a wait still changes, and only how strong it is drawn.
+	const moving = await still.evaluate(() =>
+		document.getAnimations().flatMap((a) => {
+			const effect = a.effect as KeyframeEffect;
+			const changes = effect.getKeyframes().flatMap((frame) => Object.keys(frame));
+			const other = changes.filter(
+				(key) => !["offset", "computedOffset", "easing", "composite", "opacity"].includes(key),
+			);
+			return effect.target?.closest("[data-wait]") && !other.length ? [] : [effect.target?.outerHTML.slice(0, 80)];
+		}),
+	);
+	expect(moving).toEqual([]);
 	await still.close();
 }, 30_000);
 

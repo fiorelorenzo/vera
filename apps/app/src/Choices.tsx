@@ -13,7 +13,21 @@ import {
 	setModelChoice,
 	setPaidGoesOn,
 } from "@vera/client";
-import { announce, Icon, IconButton, Menu, type MenuItem, Notice, Switch, useFormats, useWords, words } from "@vera/ui";
+import {
+	announce,
+	Icon,
+	IconButton,
+	Menu,
+	type MenuItem,
+	Notice,
+	Skeleton,
+	Switch,
+	useFormats,
+	useWaiting,
+	useWords,
+	Waiting,
+	words,
+} from "@vera/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import look from "./Choices.module.css";
 import { failureOf, failures } from "./failures";
@@ -64,7 +78,8 @@ const all = words({
 		whose: "Scelta per",
 		everyone: "Tutti gli agenti",
 		asEveryone: "Come per tutti gli agenti",
-		loading: "Chiedo agli account quali modelli hanno…",
+		loading: "Chiedo agli account quali modelli hanno",
+		saving: "Salvo la scelta",
 		retry: "Riprova",
 		unlisted: "Un account non dice quali modelli ha.",
 		/* The line of a job that stops without it says these words too. */
@@ -113,7 +128,8 @@ const all = words({
 		whose: "Choice for",
 		everyone: "All agents",
 		asEveryone: "As for all agents",
-		loading: "Asking your accounts which models they have…",
+		loading: "Asking your accounts which models they have",
+		saving: "Saving your choice",
 		retry: "Retry",
 		unlisted: "An account does not say which models it has.",
 		goesOn: "When plans run out, go on with accounts paid by use",
@@ -172,6 +188,10 @@ export function Choices({
 		if (connected) void read(() => modelChoices(agent));
 	}, [agent, connected, changed, read]);
 
+	const reading = useWaiting(connected && !shown && !problem);
+	const [answering, setAnswering] = useState(false);
+	const slow = useWaiting(answering);
+
 	// With no account there is nothing to choose among: the page says to connect one.
 	if (!connected) return null;
 
@@ -182,10 +202,13 @@ export function Choices({
 		});
 	};
 	// Not shown as said before the server has it: money hangs on it.
-	const goOn = (on: boolean) =>
+	const goOn = (on: boolean) => {
+		setAnswering(true);
 		void read(() => setPaidGoesOn(on)).then((ok) => {
+			setAnswering(false);
 			if (ok) announce(say.saved);
 		});
+	};
 	/** The chain to keep of a row changed by hand. A row of the profile may show what is paid by use only because the
 	 * person's yes lets it in: saved as theirs it would stay after the yes is taken back, so of those only the one they
 	 * chose now is kept. With no yes to give there is no plan to spare, and all is theirs. */
@@ -244,7 +267,13 @@ export function Choices({
 				</Notice>
 			)}
 			{!shown ? (
-				!problem && <p className={look.quiet}>{say.loading}</p>
+				reading && (
+					<Skeleton
+						of="rows"
+						label={say.loading}
+						long={{ action: { label: say.retry, onAct: () => void read(() => modelChoices(agent)) } }}
+					/>
+				)
 			) : (
 				<>
 					<fieldset className={look.presets}>
@@ -270,6 +299,7 @@ export function Choices({
 					{!agent && shown.paid_goes_on !== null && (
 						<div className={look.paid}>
 							<Switch label={say.goesOn} detail={say.goesOnMeans} checked={shown.paid_goes_on} onChange={goOn} />
+							{slow && <Waiting>{say.saving}</Waiting>}
 						</div>
 					)}
 					<h3>{custom ? say.custom : say.each}</h3>

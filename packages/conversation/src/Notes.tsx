@@ -1,5 +1,5 @@
 import type { Notice, SpaceId, Work } from "@vera/client";
-import { Button, Icon, Panel, plural, useFormats, useWords, words } from "@vera/ui";
+import { Button, Icon, Panel, plural, useFormats, useWaiting, useWords, Waiting, words } from "@vera/ui";
 import { useContext, useState } from "react";
 import { type Live, LiveContext } from "./context";
 import { called, useRestarts } from "./providers";
@@ -72,6 +72,7 @@ const all = words({
 		nothingToDo: "Non devi fare niente.",
 		noHour: "Non si sa quando riparte. Scrivi quando vuoi riprovare.",
 		dontRestart: "Non ripartire",
+		restarting: "Sto ripartendo",
 		stillLimited: (tries: number) =>
 			`Il limite c'era ancora dopo ${tries} tentativi: non riparte più da solo. Scrivi quando vuoi riprovare.`,
 		another: "Scegli un altro modello",
@@ -154,6 +155,7 @@ const all = words({
 		nothingToDo: "There is nothing you need to do.",
 		noHour: "When it restarts is not known. Write when you want to try again.",
 		dontRestart: "Do not restart",
+		restarting: "Starting again",
 		stillLimited: (tries: number) =>
 			`The limit was still there after ${tries} tries: it does not restart by itself any more. Write when you want to try again.`,
 		another: "Choose another model",
@@ -348,11 +350,13 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 function AccountCard({ notice, live }: { notice: Extract<Notice, { notice: "account" }>; live: Live | null }) {
 	const say = useWords(all);
 	const restarts = useRestarts();
-	const [acting, setActing] = useState(false);
+	const [acting, setActing] = useState<"stop" | "go" | "always">();
 	const [failed, setFailed] = useState(false);
 	// After a yes for this job, the yes for every time is offered, once.
 	const [offered, setOffered] = useState(false);
 	const waits = live?.stopped === notice && live.resumesAt !== null;
+	// Between the yes and the start, which the computer makes.
+	const restarting = useWaiting(offered && waits);
 	const { provider, fault, account, by_use, paid_off } = notice;
 	const name = called(provider, notice.name || provider);
 	const who = account ? `${name} (${account})` : name;
@@ -382,17 +386,17 @@ function AccountCard({ notice, live }: { notice: Extract<Notice, { notice: "acco
 				return [say.silent(who), say.tryLater];
 		}
 	})();
-	const act = (doing: Promise<void> | undefined, done?: () => void) => {
-		setActing(true);
+	const act = (which: NonNullable<typeof acting>, doing: Promise<void> | undefined, done?: () => void) => {
+		setActing(which);
 		setFailed(false);
 		void doing
 			?.then(done)
 			.catch(() => setFailed(true))
-			.finally(() => setActing(false));
+			.finally(() => setActing(undefined));
 	};
 	// All quiet: waiting is what is best, and it asks for nothing. What spends money least of all stands out.
-	const button = (words: string, onClick: () => void) => (
-		<Button kind="quiet" busy={acting} onClick={onClick}>
+	const button = (words: string, onClick: () => void, which?: typeof acting) => (
+		<Button kind="quiet" busy={!!which && acting === which} onClick={onClick}>
 			{words}
 		</Button>
 	);
@@ -404,18 +408,24 @@ function AccountCard({ notice, live }: { notice: Extract<Notice, { notice: "acco
 				foot={
 					(open || offered) && (
 						<>
-							{waits && button(say.dontRestart, () => act(live?.actions.stopWaiting()))}
+							{waits && button(say.dontRestart, () => act("stop", live?.actions.stopWaiting()), "stop")}
 							{open && button(say.another, () => live?.openModels())}
 							{open &&
 								paid_off &&
 								!offered &&
-								button(say.goOn, () => act(live?.actions.goOnPaid(false), () => setOffered(true)))}
-							{offered && button(say.always, () => act(live?.actions.goOnPaid(true), () => setOffered(false)))}
+								button(say.goOn, () => act("go", live?.actions.goOnPaid(false), () => setOffered(true)), "go")}
+							{offered &&
+								button(
+									say.always,
+									() => act("always", live?.actions.goOnPaid(true), () => setOffered(false)),
+									"always",
+								)}
 						</>
 					)
 				}
 			>
 				<p>{body}</p>
+				{restarting && <Waiting>{say.restarting}</Waiting>}
 				<p role="status" className={look.note}>
 					{failed ? say.notDone : ""}
 				</p>

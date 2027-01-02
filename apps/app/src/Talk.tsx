@@ -42,7 +42,19 @@ import {
 	standingOf,
 	Thread,
 } from "@vera/conversation";
-import { announce, Button, EmptyState, IconButton, Notice, useWords, words } from "@vera/ui";
+import {
+	announce,
+	Button,
+	EmptyState,
+	IconButton,
+	Notice,
+	Skeleton,
+	useLong,
+	useWaiting,
+	useWords,
+	Waiting,
+	words,
+} from "@vera/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
@@ -60,7 +72,9 @@ const all = words({
 		writeWorking: "Scrivi per correggere il lavoro",
 		writeLater: "Scrivi per dopo",
 		writeWaiting: "Scrivi: parte quando il lavoro riparte",
-		catching: "Sto recuperando i messaggi…",
+		catching: "Sto recuperando i messaggi",
+		reading: "Apro la conversazione…",
+		retry: "Riprova",
 		later: "Il resto arriva quando torna la connessione.",
 		empty: "Ancora nessun messaggio.",
 		unreadable: "Questa conversazione non si può leggere dalla copia sul dispositivo. Chiudi Vera e riaprila.",
@@ -75,7 +89,7 @@ const all = words({
 		dontRestart: "Non ripartire",
 		paying: "Qui continua a consumo, quando il piano è finito.",
 		stopPaying: "Smetti",
-		stopLeaving: "Richiesta di fermare in invio…",
+		stopLeaving: "Richiesta di fermare in invio",
 		stopOffline: "Il lavoro si ferma quando torna la connessione. Per ora continua.",
 		missed: "Il lavoro era già finito: non c'era niente da fermare.",
 		read: "Il messaggio era già partito: è ancora nella conversazione. La copia è nel campo.",
@@ -103,7 +117,9 @@ const all = words({
 		writeWorking: "Write to correct the work",
 		writeLater: "Write for later",
 		writeWaiting: "Write: it goes when the work restarts",
-		catching: "Fetching the messages…",
+		catching: "Fetching the messages",
+		reading: "Opening the conversation…",
+		retry: "Retry",
 		later: "The rest arrives when the connection is back.",
 		empty: "No messages yet.",
 		unreadable: "This conversation cannot be read from the copy on the device. Close Vera and open it again.",
@@ -118,7 +134,7 @@ const all = words({
 		dontRestart: "Do not restart",
 		paying: "This goes on paid by use when the plan is used up.",
 		stopPaying: "Stop that",
-		stopLeaving: "Sending the request to stop…",
+		stopLeaving: "Sending the request to stop",
 		stopOffline: "The work stops when the connection is back. For now it goes on.",
 		missed: "The work had already finished: there was nothing to stop.",
 		read: "The message had already left: it is still in the conversation. The copy is in the field.",
@@ -143,20 +159,6 @@ const all = words({
 
 /** Ctrl and the full stop, or Command on a Mac, as the systems stop what runs. */
 const STOP_KEYS = "Control+. Meta+.";
-
-/** Said only when it lasts: a moment of catching up is not news. */
-function useLasting(on: boolean, after: number): boolean {
-	const [lasting, setLasting] = useState(false);
-	useEffect(() => {
-		if (!on) return;
-		const timer = window.setTimeout(() => setLasting(true), after);
-		return () => {
-			window.clearTimeout(timer);
-			setLasting(false);
-		};
-	}, [on, after]);
-	return on && lasting;
-}
 
 /** One conversation: what was said, and the field. */
 export function Talk({
@@ -200,7 +202,10 @@ export function Talk({
 	const [notOpened, setNotOpened] = useState(false);
 	const [decided, setDecided] = useState(false);
 
-	useEffect(() => watchConversation(id, setMessages, () => setUnreadable(true)), [id]);
+	/** How many times the person asked for it again, when it was long in coming. */
+	const [tries, setTries] = useState(0);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another try watches again
+	useEffect(() => watchConversation(id, setMessages, () => setUnreadable(true)), [id, tries]);
 
 	const [{ work, state }, setWork] = useState<{ work: readonly Work[]; state: WorkState }>({
 		work: [],
@@ -255,7 +260,7 @@ export function Talk({
 		};
 	}, [open, said]);
 	// Not for the moment the conversation takes to follow its end.
-	const farAway = useLasting(!!away, 400);
+	const farAway = useLong(!!away, 400);
 
 	const going = useMemo(() => onWay(state), [state]);
 	const offline = connection !== "online";
@@ -328,7 +333,8 @@ export function Talk({
 	}, [stoppable]);
 
 	const behind = !gone && !!listed && !listed.waiting && (listed.behind || (messages?.length === 0 && listed.last > 0));
-	const catching = useLasting(behind, 600);
+	// Said only when it lasts: a moment of catching up is not news.
+	const catching = useLong(behind, 600);
 	const fetching = connection === "online" ? say.catching : say.later;
 	useEffect(() => {
 		if (catching) announce(fetching);
@@ -393,11 +399,15 @@ export function Talk({
 		if (gone) onRewriteAsNew(back);
 		else drafts.reclaim(id, back.text, back.asked).catch(() => {});
 	};
+	// Nothing to show yet, with more to come when there is a line.
+	const opening = useWaiting(
+		!gone && !unreadable && (messages === undefined || (behind && messages.length === 0 && !offline)),
+	);
 	// The messages of a gone conversation come back with it, and are shown as refused.
-	const shown = gone ? [] : (messages ?? []);
+	const shown = gone || opening ? [] : (messages ?? []);
 	const after = (
 		<>
-			{catching && <p className={look.quiet}>{fetching}</p>}
+			{catching && !opening && <Waiting {...(offline ? { long: false as const } : {})}>{fetching}</Waiting>}
 			{/* While it waits for the person the card says so, not what it was doing. */}
 			{!gone && agent && standing === "working" && <NowLine agent={agent} state={FACES[standing]} now={state.now} />}
 			{/* Not while something written here is still to leave: it may already be asking. */}
@@ -451,7 +461,9 @@ export function Talk({
 					{say.read}
 				</Notice>
 			)}
-			{going.stop && <p className={look.quiet}>{offline ? say.stopOffline : say.stopLeaving}</p>}
+			{going.stop && (
+				<Waiting {...(offline ? { long: false as const } : {})}>{offline ? say.stopOffline : say.stopLeaving}</Waiting>
+			)}
 			{!gone && yours && waitsFor && farAway && (
 				<div className={look.asks}>
 					<span>{say.asks}</span>
@@ -485,7 +497,7 @@ export function Talk({
 							messages={shown}
 							agent={agent?.name ?? say.agent}
 							face={agent?.look}
-							work={gone ? undefined : work}
+							work={gone || opening ? undefined : work}
 							marked={marked}
 							sent={sent}
 							onCancel={letGo}
@@ -498,7 +510,14 @@ export function Talk({
 							}}
 						>
 							{gone && <EmptyState title={say.goneTitle}>{say.gone}</EmptyState>}
-							{!gone && messages?.length === 0 && !behind && returned.length === 0 && (
+							{opening && (
+								<Skeleton
+									of="messages"
+									label={say.reading}
+									long={{ action: { label: say.retry, onAct: () => setTries(tries + 1) } }}
+								/>
+							)}
+							{!gone && !opening && messages?.length === 0 && !behind && returned.length === 0 && (
 								<p className={look.quiet}>{say.empty}</p>
 							)}
 							{after}
@@ -537,7 +556,12 @@ export function Talk({
 								}
 								stop={
 									stoppable
-										? { label: waiting ? say.dontRestart : say.stop, shortcut: STOP_KEYS, onStop: stop }
+										? {
+												label: waiting ? say.dontRestart : say.stop,
+												shortcut: STOP_KEYS,
+												onStop: stop,
+												busy: going.stop || stopAsked !== undefined,
+											}
 										: undefined
 								}
 								before={

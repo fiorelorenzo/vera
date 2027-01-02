@@ -1,5 +1,5 @@
 import type { Query, Reply, RequestId } from "@vera/client";
-import { Button, Check, ChoiceCards, Field, Panel, plural, useWords, words } from "@vera/ui";
+import { Button, Check, ChoiceCards, Dots, Field, Panel, plural, useWords, words } from "@vera/ui";
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { useLive } from "./context";
 import { focused } from "./focus";
@@ -17,7 +17,7 @@ const all = words({
 		missing: "Rispondi a ogni domanda per confermare.",
 		theirs: "Risponde chi ha avviato il lavoro.",
 		early: "La scheda si era appena mossa: premi di nuovo.",
-		onWay: "Invio della risposta…",
+		onWay: "Invio della risposta",
 		offline: "La risposta parte quando torna la connessione.",
 		refused: "La risposta non è stata accettata. Riprova.",
 		notSaved: "La risposta non è stata salvata sul dispositivo. Riprova.",
@@ -32,7 +32,7 @@ const all = words({
 		missing: "Answer every question to confirm.",
 		theirs: "Who gave the work answers.",
 		early: "The card had just moved: press again.",
-		onWay: "Sending the answer…",
+		onWay: "Sending the answer",
 		offline: "The answer leaves when the connection is back.",
 		refused: "The answer was not accepted. Try again.",
 		notSaved: "The answer was not saved on the device. Try again.",
@@ -58,6 +58,8 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 	const named = useId();
 	const [drafts, setDrafts] = useState<Record<string, Draft>>(() => kept.get(request) ?? {});
 	const [pressed, setPressed] = useState(false);
+	/** Which of the two was pressed, which is the one that carries the mark of the wait. */
+	const [chose, setChose] = useState<"leave" | "confirm">();
 	const [notSaved, setNotSaved] = useState(false);
 	const card = useRef<HTMLDivElement>(null);
 	const still = useStill(card);
@@ -82,9 +84,10 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 	const picked = (query: Query) => (!query.multi && written(query) ? [] : of(query).chosen);
 	const complete = questions.every((query) => picked(query).length > 0 || written(query) !== "");
 
-	const send = (doing: () => Promise<void>) => {
+	const send = (which: "leave" | "confirm", doing: () => Promise<void>) => {
 		if (busy) return;
 		setPressed(true);
+		setChose(which);
 		setNotSaved(false);
 		card.current?.dispatchEvent(new CustomEvent("vera-answered", { bubbles: true }));
 		doing().catch(() => {
@@ -99,7 +102,7 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 			chosen: picked(query),
 			other: written(query) || null,
 		}));
-		send(() => live.actions.answer(request, replies));
+		send("confirm", () => live.actions.answer(request, replies));
 	};
 
 	return (
@@ -122,14 +125,20 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 						<>
 							<Button
 								kind="quiet"
+								busy={busy && chose === "leave"}
 								aria-disabled={busy || undefined}
 								onClick={(event) => {
-									if (still.accepts(event)) send(() => live.actions.leave(request));
+									if (still.accepts(event)) send("leave", () => live.actions.leave(request));
 								}}
 							>
 								{say.leave}
 							</Button>
-							<Button kind="main" aria-disabled={busy || !complete || undefined} onClick={confirm}>
+							<Button
+								kind="main"
+								busy={busy && chose === "confirm"}
+								aria-disabled={busy || !complete || undefined}
+								onClick={confirm}
+							>
 								{say.confirm}
 							</Button>
 						</>
@@ -214,6 +223,13 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 				<p role="status" className={look.why}>
 					{still.early ? say.early : ""}
 					{onWay ? (live.offline ? say.offline : say.onWay) : ""}
+					{/* Where a button was pressed here, the mark is on it. */}
+					{onWay && !chose && (
+						<>
+							{" "}
+							<Dots />
+						</>
+					)}
 					{refusal ? say.refused : ""}
 					{notSaved ? say.notSaved : ""}
 				</p>
