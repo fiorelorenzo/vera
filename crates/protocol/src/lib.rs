@@ -248,6 +248,8 @@ pub enum Entered {
         account: AccountId,
         /// The team whose invitation was taken on the way in.
         team: Option<String>,
+        /// The invitation was left as it is: it is offered once this device may take it.
+        waits: bool,
     },
     /// A new person: their name is asked.
     Name,

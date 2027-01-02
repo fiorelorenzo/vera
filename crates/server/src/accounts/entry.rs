@@ -135,14 +135,8 @@ pub async fn enter(
         (None, Some(email)) => app.db.account_of(email).await?,
         (None, None) => return Err(OUTSIDE_UNVERIFIED),
     };
-    let (account, team, new) = match account {
-        Some(account) => {
-            let team = match &invite {
-                Some(invite) => accepted(&app, invite, account).await?,
-                None => None,
-            };
-            (account, team, false)
-        }
+    let (account, mut team, new) = match account {
+        Some(account) => (account, None, false),
         None => {
             let email = proved.email.ok_or(OUTSIDE_UNVERIFIED)?;
             if !app.db.invited(&email).await? {
@@ -176,6 +170,23 @@ pub async fn enter(
         // Of a known account, a new device waits: whoever reads the mailbox gets in too.
         .enter(account, device, body.kind, body.known.as_deref(), !new)
         .await?;
+    // A new person took every invitation of theirs with the account. Of one that is there, only a device that is not
+    // held takes one: whoever reads the mailbox would join a team its person never said yes to.
+    let mut waits = false;
+    if let Some(invite) = invite.filter(|_| !new) {
+        if entered.held_until.is_some() {
+            app.db.keep_invite(&invite, entered.session).await?;
+            waits = true;
+        } else {
+            match app.db.accept(&invite, account).await {
+                Ok(joined) => team = joined,
+                // Nothing to take is not a fault; one for another address is said when it is offered.
+                Err(Error::No(Refusal::Unknown)) => {}
+                Err(Error::No(_)) => waits = true,
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
     if entered.held_until.is_some() {
         tell(&app, account, Happened::NewDevice(device.into()));
     } else if !new {
@@ -185,6 +196,7 @@ pub async fn enter(
         token: entered.token,
         account,
         team,
+        waits,
     }))
 }
 
@@ -204,16 +216,6 @@ impl Spent {
             }
         }
         Ok(())
-    }
-}
-
-/// Takes an invitation for an account that is there: nothing to take is not a fault, another address is said.
-async fn accepted(app: &App, invite: &str, account: AccountId) -> Result<Option<String>, Fail> {
-    match app.db.accept(invite, account).await {
-        Ok(team) => Ok(team),
-        Err(Error::No(Refusal::Unknown)) => Ok(None),
-        Err(Error::No(_)) => Err(OTHER_ADDRESS),
-        Err(error) => Err(error.into()),
     }
 }
 

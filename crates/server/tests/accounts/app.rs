@@ -206,6 +206,43 @@ async fn a_person_joins_from_an_invitation_and_a_new_phone_waits_for_the_yes_of_
     assert!(listed.iter().any(|d| d.current && d.name == "Studio"));
     let other = desk.id_of("iPhone").await;
 
+    // A tablet of hers with the link of an invitation: nothing is taken by getting in, and it is offered there after
+    // the yes.
+    let owner = Device::new(&world, "Officina", DeviceKind::Desktop).await;
+    owner.joins(&world, "Luca").await;
+    let riva = world
+        .team(owner.gate.account().await.unwrap().id, "Officina Riva")
+        .await;
+    let path = format!("/api/spaces/{}/invites", riva.0);
+    let body = json!({ "email": "sara@example.com", "role": "member", "language": "en" });
+    let (status, _) = world
+        .api("POST", &path, Some(&token_of(&owner)), Some(body))
+        .await;
+    assert_eq!(status, 204);
+    let link = world.mail.invitation("sara@example.com").await.link();
+    let token = link.rsplit('/').next().unwrap();
+    let tablet = Device::new(&world, "Tablet", DeviceKind::Phone).await;
+    tablet
+        .gate
+        .link(&format!("com.letsrebase.vera://invite?token={token}"))
+        .await;
+    tablet.enters(&world, "sara@example.com", None).await;
+    let standing = tablet.gate.standing().borrow().clone();
+    assert!(
+        standing.invited && standing.joined.is_none(),
+        "{standing:?}"
+    );
+    let early = tablet.gate.accept_invitation().await;
+    assert_eq!(early.unwrap_err(), Failure::Held);
+    let new = desk.id_of("Tablet").await;
+    desk.gate.admit(new).await.unwrap();
+    tablet.gate.accept_invitation().await.unwrap();
+    let standing = tablet.gate.standing().borrow().clone();
+    assert_eq!(standing.joined.as_deref(), Some("Officina Riva"));
+    assert!(!standing.invited);
+    desk.gate.sign_out_device(new, "Tablet".into()).await;
+    owner.gate.sign_out().await;
+
     desk.gate.sign_out_device(other, "iPhone".into()).await;
     assert_eq!(desk.gate.standing().borrow().pending, []);
     phone.until(ended(AccessNote::Ended)).await;

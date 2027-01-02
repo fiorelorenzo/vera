@@ -119,6 +119,23 @@ impl Database {
         Ok(team)
     }
 
+    /// An invitation opened on a device that is held lives until a week after the wait, so that the person finds it
+    /// also when nobody says yes; never past three weeks from when it was made. Of their own address alone.
+    pub async fn keep_invite(&self, token: &str, session: SessionId) -> Result<()> {
+        sqlx::query(
+            "update invite set expires_at = greatest(invite.expires_at,
+                 least(s.held_until + interval '7 days', invite.made_at + interval '21 days'))
+             from session s join account a on a.id = s.account_id
+             where s.id = $2 and s.held_until > now() and invite.token = $1 and invite.expires_at > now()
+                 and lower(invite.email) = lower(a.email)",
+        )
+        .bind(secret::hash(token).as_slice())
+        .bind(session.0)
+        .execute(&self.gate)
+        .await?;
+        Ok(())
+    }
+
     /// Keeps a passkey made on the device of `session`, while that device is there and not held. False otherwise.
     pub async fn add_passkey(
         &self,

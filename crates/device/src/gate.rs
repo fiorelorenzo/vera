@@ -92,7 +92,6 @@ pub enum Note {
     Kept,
     /// The link came and the sign-in did not finish, for this reason.
     NotInvited,
-    OtherAddress,
     Unverified,
     Offline,
     Expired,
@@ -629,6 +628,7 @@ impl Gate {
             token,
             account,
             team,
+            waits,
         } = entered
         else {
             return Ok(true);
@@ -640,14 +640,13 @@ impl Gate {
         };
         self.write(SESSION, &session)?;
         self.forget(ASKED);
-        self.forget(INVITE);
+        if !waits {
+            self.forget(INVITE);
+        }
         self.forget(KNOWN);
         *lock(&self.naming) = None;
         self.enter(session).await;
-        self.standing.send_modify(|standing| {
-            standing.invited = false;
-            standing.joined = team;
-        });
+        self.standing.send_modify(|standing| standing.joined = team);
         Ok(false)
     }
 
@@ -876,7 +875,6 @@ impl Gate {
             // A refusal of who they are ends the wait; anything else can be tried again with the same sign-in.
             let refused = match failure {
                 Failure::NotInvited => Some(Note::NotInvited),
-                Failure::OtherAddress => Some(Note::OtherAddress),
                 Failure::Unverified => Some(Note::Unverified),
                 _ => None,
             };
@@ -948,8 +946,11 @@ impl Gate {
             held.running = false;
             held.failed = Some(Failure::Failed);
         }
-        self.standing
-            .send_modify(|standing| standing.pending = pending);
+        let invited = self.invite().is_some();
+        self.standing.send_modify(|standing| {
+            standing.pending = pending;
+            standing.invited = invited;
+        });
         self.count_kept();
         self.state.send_replace(access);
         if let Some(mut devices) = devices {

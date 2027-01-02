@@ -289,7 +289,8 @@ async fn a_team_invites_an_address_and_only_its_mailbox_gets_the_link() {
         403
     );
 
-    // Whoever is not in yet takes it by the same act that gets them in, whatever the capitals.
+    // Whoever reads her mailbox and gets in on a new device joins nothing by that: it waits for a yes, and lives past
+    // the week a held device waits.
     let riva = world.team(owner.account, "Officina Riva").await;
     let other = format!("/api/spaces/{}/invites", riva.0);
     assert_eq!(
@@ -307,10 +308,42 @@ async fn a_team_invites_an_address_and_only_its_mailbox_gets_the_link() {
         .enter(proof, &verifier, "Telefono", "phone", more)
         .await;
     assert_eq!(
-        (status, &said["team"]),
-        (200, &json!("Officina Riva")),
+        (status, &said["team"], &said["waits"]),
+        (200, &Value::Null, &json!(true)),
         "{said}"
     );
+    let phone = signed_in(status, &said);
+    let spaces = world.t.db.spaces(member.account).await.unwrap();
+    assert!(!spaces.iter().any(|s| s.id == riva), "{spaces:?}");
+    let (_, pending) = world.api("GET", &other, Some(&owner.token), None).await;
+    let week_ahead = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        + 13 * 24 * 60 * 60 * 1000;
+    assert!(
+        pending[0]["ends"].as_u64().unwrap() > week_ahead as u64,
+        "{pending}"
+    );
+    // After the yes of a device of hers, the phone takes it.
+    let (_, listed) = world
+        .api("GET", "/api/devices", Some(&member.token), None)
+        .await;
+    let new = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "Telefono")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let admit = format!("/api/devices/{new}/admit");
+    let (status, _) = world.api("POST", &admit, Some(&member.token), None).await;
+    assert_eq!(status, 204);
+    let take = format!("/api/invitation/{}", link.rsplit('/').next().unwrap());
+    let (status, said) = world.api("POST", &take, Some(&phone.token), None).await;
+    assert_eq!((status, said), (200, json!({ "team": "Officina Riva" })));
 
     // Listed for whoever runs the team, and taken back.
     let (status, waiting) = world.api("GET", &path, Some(&owner.token), None).await;
