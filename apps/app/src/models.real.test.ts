@@ -428,7 +428,8 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await w.accessible("asked-yes");
 		await page.keyboard.press("Space");
 		await expect.poll(words, { timeout: 60_000 }).toEqual({ asked: true, left: true });
-		await page.click("input[role=switch]");
+		// The team's, and not the one about money above it.
+	await page.click("[data-team] input[role=switch]");
 		await page.waitForFunction(async () => (await window.__bridge("team_plans", {})).ok.length === 0);
 		await w.accessible("accounts-all");
 		await onCard("Studio", say.remove);
