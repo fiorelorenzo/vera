@@ -560,14 +560,12 @@ impl Link {
             Some((job.given.token.clone()?, id, until))
         });
         // The plan restarts, or another model can answer: by a choice of the person, or a new account.
+        // The account it waits on is free again at its stated hour alone: only at the job's own, which is no sooner.
         if let Some(due) = looked.waits
             && !plan.pending
-            && (due || plan.free)
+            && (due || plan.free.iter().any(|id| Some(*id) != looked.limit_of))
         {
-            turn!(
-                self,
-                self.db.resume(person, conversation, due && !plan.free)
-            )?;
+            turn!(self, self.db.resume(person, conversation))?;
         }
         if plan.pending || plan.unlisted {
             // What it had holds until the list comes: no new token, and none taken away.

@@ -28,6 +28,7 @@ type LookedRow = (
     i64,
     Option<bool>,
     bool,
+    Option<Uuid>,
 );
 
 /// A conversation of a computer, as far as its token and accounts go.
@@ -46,6 +47,8 @@ pub struct Looked {
     pub turned: i64,
     /// It waits for a plan to restart: whether that time has come.
     pub waits: Option<bool>,
+    /// The account whose limit it waits on.
+    pub limit_of: Option<SecretId>,
     /// Its person said what is paid by use may go on with it.
     pub paid: bool,
 }
@@ -352,7 +355,7 @@ impl Database {
                     c.turned,
                     -- Each within a minute of its hour, so that those of one hour do not all start in one instant.
                     c.resumes_at + (abs(hashtext(c.id::text) % 60)) * interval '1 second' <= now(),
-                    coalesce(c.paid_until > now(), false)
+                    coalesce(c.paid_until > now(), false), c.limit_of
              from conversation c join space s on s.id = c.space_id
              where c.agent_id is not null and c.computer_id = $1 and c.author_id = me()",
         )
@@ -361,18 +364,21 @@ impl Database {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, agent, team, yes, ordered, turned, waits, paid)| {
-                let looked = Looked {
-                    agent: AgentId(agent),
-                    chat: is_chat_id(ConversationId(id)),
-                    asks: team.filter(|_| !yes).map(SpaceId),
-                    ordered,
-                    turned,
-                    waits,
-                    paid,
-                };
-                (ConversationId(id), looked)
-            })
+            .map(
+                |(id, agent, team, yes, ordered, turned, waits, paid, limit_of)| {
+                    let looked = Looked {
+                        agent: AgentId(agent),
+                        chat: is_chat_id(ConversationId(id)),
+                        asks: team.filter(|_| !yes).map(SpaceId),
+                        ordered,
+                        turned,
+                        waits,
+                        paid,
+                        limit_of: limit_of.map(SecretId),
+                    };
+                    (ConversationId(id), looked)
+                },
+            )
             .collect())
     }
 

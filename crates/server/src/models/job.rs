@@ -20,8 +20,8 @@ pub struct Plan {
     pub chains: Chains,
     /// The accounts of the conversation's own chain, one for each of its models.
     pub own: Vec<SecretId>,
-    /// A model of that chain can answer now, none at its limit.
-    pub free: bool,
+    /// The accounts of that chain that can answer now, none at its limit.
+    pub free: Vec<SecretId>,
     /// The accounts the person's money is not to be spent on: paid by use, without their yes, and in no chain they made.
     pub spared: Vec<SecretId>,
     /// The first choice of the conversation's own turns.
@@ -173,7 +173,9 @@ impl Models {
         plan.free = plan
             .own
             .iter()
-            .any(|id| mine.account(*id).is_some_and(|a| self.fault(a).is_none()));
+            .copied()
+            .filter(|id| mine.account(*id).is_some_and(|a| self.fault(a).is_none()))
+            .collect();
         // A kind with no model of its own, as when no plan can answer for it, is done with what the job runs on: omp
         // would take one of the others by itself.
         let of = |kind| {

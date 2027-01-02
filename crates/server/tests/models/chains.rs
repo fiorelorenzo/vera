@@ -390,3 +390,79 @@ async fn a_limit_with_no_stated_end_starts_nothing_again() {
     assert!(!waits);
     world.end().await;
 }
+
+/// Whether the job waits for its hour.
+async fn waits(world: &World, person: &Person, conversation: ConversationId) -> bool {
+    let summary = world.t.db.summary(person.account, conversation).await;
+    summary.unwrap().unwrap().resumes_at.is_some()
+}
+
+/// A limit of a few seconds, met again at every start: the job starts again no sooner than a few minutes however soon
+/// the account reads as free, and after three starts it says so and waits for its person.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_short_limit_that_comes_back_starts_a_job_no_sooner_than_the_floor_and_only_three_times()
+{
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    let (computer, conversation, _) = waiting(&world, &sara).await;
+    computer.new_token(conversation, None).await;
+    let given = until(&computer, conversation, |g| !g.providers.is_empty()).await;
+    world
+        .set(json!({ "failing": { "sara": { "status": 429, "retryAfter": 5 } } }))
+        .await;
+
+    for stop in 1..=4 {
+        // Once the account reads as free again, omp's next request finds it still at its limit.
+        let end = Instant::now() + Duration::from_secs(30);
+        while world
+            .answered(&computer.token(conversation).unwrap(), &given.chains.own[0])
+            .await
+            .0
+            != 429
+        {
+            assert!(Instant::now() < end, "stop {stop} never came");
+            computer.listen(Duration::from_millis(500)).await;
+        }
+        computer.failed(conversation);
+        if stop == 4 {
+            break;
+        }
+        let end = Instant::now() + Duration::from_secs(30);
+        while !waits(&world, &sara, conversation).await {
+            assert!(Instant::now() < end, "stop {stop} waits for no hour");
+            computer.listen(Duration::from_millis(200)).await;
+        }
+        // Past the provider's hour and a look at the jobs: not yet.
+        computer.listen(Duration::from_secs(16)).await;
+        assert!(
+            waits(&world, &sara, conversation).await,
+            "stop {stop} started again at the provider's own hour"
+        );
+        let due = format!(
+            "update conversation set resumes_at = now() - interval '2 minutes' where id = '{}'",
+            conversation.0
+        );
+        sql(&world, due).await;
+        let end = Instant::now() + Duration::from_secs(30);
+        while waits(&world, &sara, conversation).await {
+            assert!(Instant::now() < end, "stop {stop} never started again");
+            computer.listen(Duration::from_millis(200)).await;
+        }
+    }
+
+    let end = Instant::now() + Duration::from_secs(30);
+    while !notices(&world, &sara, conversation)
+        .await
+        .contains(&Notice::StillLimited { tries: 3 })
+    {
+        assert!(
+            Instant::now() < end,
+            "{:?}",
+            notices(&world, &sara, conversation).await
+        );
+        computer.listen(Duration::from_millis(200)).await;
+    }
+    assert!(!waits(&world, &sara, conversation).await);
+    world.end().await;
+}

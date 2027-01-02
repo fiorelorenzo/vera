@@ -675,7 +675,7 @@ async fn add(
             }
             sqlx::query(
                 "update conversation
-                 set turned = last, resumed = case when $2 then resumed else 0 end, limit_back = null,
+                 set turned = last, resumed = case when $2 and not $3 then resumed else 0 end, limit_back = null,
                      resumes_at = case when $2 and not $3 then
                          case when limit_back is null then resumes_at
                              else greatest(limit_back, now() + interval '5 minutes') end end

@@ -2,47 +2,43 @@
 //! or once another model can answer. Until then the words said in it wait on the server, which holds all of it: a
 //! computer asleep or a server restarted meanwhile only makes it later.
 
-use crate::{Database, Error, Result, conversations::remember};
+use crate::{Database, Error, Result, SecretId, conversations::remember};
 use vera_domain::conversation::is_chat_id;
 use vera_protocol::{AccountId, ActionId, ConversationId, Refusal, runner::Order};
 
 impl Database {
-    /// A limit that ends at `back_at`, in milliseconds since 1970, stops the turn under way if nothing else serves it:
-    /// the job waits for that time once the turn has failed, and not while omp still waits for it inside.
+    /// A limit of `account` that ends at `back_at`, in milliseconds since 1970, stops the turn under way if nothing
+    /// else serves it: the job waits for that time once the turn has failed, and not while omp still waits for it inside.
     pub async fn wait_for_plan(
         &self,
         me: AccountId,
         conversation: ConversationId,
+        account: SecretId,
         back_at: i64,
     ) -> Result<()> {
         let mut tx = self.seen_by(me).await?;
         sqlx::query(
-            "update conversation set limit_back = to_timestamp($2::float8 / 1000)
+            "update conversation set limit_back = to_timestamp($2::float8 / 1000), limit_of = $3
              where id = $1 and author_id = me()",
         )
         .bind(conversation.0)
         .bind(back_at)
+        .bind(account.0)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(())
     }
 
-    /// A waiting job goes on, once: its computer is given the order, before the words that waited. `by_itself` when
-    /// its hour came, and not because its person changed something: those are counted.
-    pub async fn resume(
-        &self,
-        me: AccountId,
-        conversation: ConversationId,
-        by_itself: bool,
-    ) -> Result<()> {
+    /// A waiting job goes on, once: its computer is given the order, before the words that waited. Every time is
+    /// counted, whatever made it go on, so that a limit that only ran out never reads as its person's doing.
+    pub async fn resume(&self, me: AccountId, conversation: ConversationId) -> Result<()> {
         let mut tx = self.seen_by(me).await?;
         let waited = sqlx::query(
-            "update conversation set resumes_at = null, resumed = case when $2 then resumed + 1 else 0 end
+            "update conversation set resumes_at = null, resumed = resumed + 1
              where id = $1 and author_id = me() and resumes_at is not null",
         )
         .bind(conversation.0)
-        .bind(by_itself)
         .execute(&mut *tx)
         .await?;
         if waited.rows_affected() == 1 {

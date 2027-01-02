@@ -126,7 +126,7 @@ impl Teller {
             } = fault
             {
                 self.db
-                    .wait_for_plan(self.person, conversation, back_at)
+                    .wait_for_plan(self.person, conversation, account, back_at)
                     .await?;
             }
             // Without them nothing is known to be paid by use, and the line says the fault alone.

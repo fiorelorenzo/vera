@@ -799,16 +799,21 @@ async fn a_job_goes_on_by_itself_only_a_few_times_and_is_its_persons_to_stop() {
         i64::try_from(now.unwrap().as_millis()).unwrap() + 60_000
     };
     let id = job.id;
+    let plan = vera_database::SecretId(ActionId::new().0);
     let resumes = async || summary(&t.db, s.luca, id).await.resumes_at;
     for _ in 0..3 {
-        t.db.wait_for_plan(s.luca, job.id, soon()).await.unwrap();
+        t.db.wait_for_plan(s.luca, job.id, plan, soon())
+            .await
+            .unwrap();
         assert_eq!(resumes().await, None, "waiting while the turn is under way");
         job.report(&t, failed()).await;
         assert!(resumes().await.unwrap() > soon() + 200_000);
-        t.db.resume(s.luca, job.id, true).await.unwrap();
+        t.db.resume(s.luca, job.id).await.unwrap();
         assert_eq!(resumes().await, None);
     }
-    t.db.wait_for_plan(s.luca, job.id, soon()).await.unwrap();
+    t.db.wait_for_plan(s.luca, job.id, plan, soon())
+        .await
+        .unwrap();
     job.report(&t, failed()).await;
     assert_eq!(resumes().await, None, "a fourth time by itself");
     let page = t.db.read(s.luca, job.id, 0).await.unwrap();
@@ -829,7 +834,9 @@ async fn a_job_goes_on_by_itself_only_a_few_times_and_is_its_persons_to_stop() {
     assert!(!summary(&t.db, s.luca, job.id).await.paying);
 
     // Stopped while it waits, it waits no more.
-    t.db.wait_for_plan(s.luca, job.id, soon()).await.unwrap();
+    t.db.wait_for_plan(s.luca, job.id, plan, soon())
+        .await
+        .unwrap();
     job.report(&t, failed()).await;
     assert!(resumes().await.is_some());
     let last = t.db.read(s.luca, job.id, 0).await.unwrap().events.len() as i64;

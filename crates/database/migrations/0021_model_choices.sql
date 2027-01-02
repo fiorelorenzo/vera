@@ -74,10 +74,12 @@ alter table permission_default drop column model;
 alter table conversation add column resumes_at timestamptz;
 -- When the limit reached in the turn under way ends: the job waits for it only if that turn fails.
 alter table conversation add column limit_back timestamptz;
+-- The account whose limit it is: its own hour coming back is what is waited for, not another model becoming free.
+alter table conversation add column limit_of uuid;
 alter table conversation add column paid_until timestamptz;
 -- How many times in a row the job went on by itself and stopped again: past a few, it waits for its person.
 alter table conversation add column resumed smallint not null default 0;
-grant update (resumes_at, limit_back, paid_until, resumed) on conversation to vera_app;
+grant update (resumes_at, limit_back, limit_of, paid_until, resumed) on conversation to vera_app;
 
 -- The money is its author's: whoever else writes in the conversation, and an agent, say nothing of it.
 create function own_money() returns trigger language plpgsql as $$
