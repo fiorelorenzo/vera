@@ -243,8 +243,6 @@ export function App({ connectNow }: { connectNow: boolean }) {
 			// Escape that ends the composing of a character is not about the conversation.
 			if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
 			if (document.querySelector("dialog[open]")) return;
-			// Codes shown once are not left by a key.
-			if (document.querySelector("[data-keeps]")) return;
 			if (history.state?.settings) {
 				[...document.querySelectorAll<HTMLElement>("[data-way-back]")].find((way) => way.offsetParent)?.click();
 			} else close();
@@ -505,6 +503,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 							team={settings.team}
 							onPage={openPage}
 							onLeave={closeSettings}
+							onTalk={openTalk}
 							list={list}
 							drafts={drafted.size}
 							standing={standing}

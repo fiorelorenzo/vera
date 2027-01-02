@@ -200,6 +200,11 @@ function why(error: string, say: (typeof all)["it"], provider: string, previous:
 	return known[error];
 }
 
+/* What was looked at and opened, by sign-in and page. Kept outside the card: a sign-in is drawn anew where its row
+   changes place, as when the first account appears, and the browser must not open again. */
+const looked = new Set<string>();
+const opened = new Set<string>();
+
 /** One sign-in under way, from what the server shows to its end. */
 export function SignIn({
 	signing,
@@ -248,7 +253,7 @@ export function SignIn({
 	/** The person types or pastes back what the page gives them. */
 	const typedBack = !!ask || way === "key" || way === "paste" || (show?.returns_to ? !listening : paste);
 	/** The page this card opened last: before that, nothing says to go on there, or to open it again. */
-	const [openedUrl, setOpenedUrl] = useState<string>();
+	const [openedUrl, setOpenedUrl] = useState(() => (url && opened.has(`${id} ${url}`) ? url : undefined));
 	const title = `sign-in-${id}`;
 	const heading = useRef<HTMLHeadingElement>(null);
 	/** What could not be done about it. */
@@ -303,26 +308,27 @@ export function SignIn({
 			setFailed(undefined);
 			setUnopened(false);
 			setOpenedUrl(address);
+			opened.add(`${id} ${address}`);
 			openLink(address).catch((cause) => {
+				opened.delete(`${id} ${address}`);
 				setOpenedUrl(undefined);
 				setFailed(said[failureOf(cause)]);
 				setUnopened(true);
 			});
 		},
-		[said],
+		[said, id],
 	);
 	// No press that the app can make by itself, and no page in front of what has to be read: each page of a sign-in the
 	// person started is looked at once, when it first arrives, and opens only if it asks for nothing here.
-	const looked = useRef<string>(undefined);
 	const unheard = !!show?.returns_to && !listening;
 	const byItself = !code && !typedBack && !!url?.startsWith("https://");
 	// Before the paint, so that a button for a page that opens by itself is never seen.
 	useLayoutEffect(() => {
-		if (!started || status !== "working" || !url || looked.current === url) return;
-		looked.current = url;
+		if (!started || status !== "working" || !url || looked.has(`${id} ${url}`)) return;
+		looked.add(`${id} ${url}`);
 		if (unheard && onInstead) onInstead();
 		else if (byItself) open(url);
-	}, [started, status, url, unheard, byItself, onInstead, open]);
+	}, [id, started, status, url, unheard, byItself, onInstead, open]);
 	const copy = (text: string) =>
 		navigator.clipboard.writeText(text).then(
 			() => {

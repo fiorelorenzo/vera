@@ -60,6 +60,7 @@ const all = words({
 		firstSays: "Gli agenti lavorano con il tuo abbonamento o con una chiave API.",
 		haveKey: "Ho una chiave API",
 		findOther: "Cerca un altro fornitore",
+		another: "Aggiungi un altro account",
 		yourPlan: "Abbonamento",
 		others: plural({ one: "Un altro", other: "Altri {n}" }),
 		find: "Cerca un fornitore",
@@ -108,7 +109,7 @@ const all = words({
 		rename: "Rinomina",
 		remove: "Scollega",
 		nameLabel: "Nome dell'account",
-		nameHelp: "Per distinguere due account dello stesso fornitore. Vuoto lo toglie.",
+		nameHelp: "Per distinguere due account dello stesso fornitore. Lascialo vuoto per toglierlo.",
 		save: "Salva",
 		cancel: "Annulla",
 		removeTitle: "Scollegare {name}?",
@@ -150,6 +151,7 @@ const all = words({
 		firstSays: "Agents work with your subscription or an API key.",
 		haveKey: "I have an API key",
 		findOther: "Find another provider",
+		another: "Add another account",
 		yourPlan: "Subscription",
 		others: plural({ one: "One more", other: "{n} more" }),
 		find: "Find a provider",
@@ -293,6 +295,8 @@ export function Models({
 	const [starting, setStarting] = useState<Problem["where"]>();
 	const [chooser, setChooser] = useState<"all" | "key">();
 	const [before, setBefore] = useState<Before>();
+	/** The account in whose row another one of its provider was asked for. */
+	const [from, setFrom] = useState<string>();
 	const [risk, setRisk] = useState<Start & { warning: string }>();
 
 	// What was asked before a later reading, or before a yes given here, no longer says how things are.
@@ -338,7 +342,8 @@ export function Models({
 	};
 	const start = async ({ way, replaces }: Start, acceptRisk = false) => {
 		if (starting) return;
-		setStarting(replaces ? "accounts" : "connect");
+		const where = replaces || from ? "accounts" : "connect";
+		setStarting(where);
 		setProblem(undefined);
 		try {
 			const answer = await startModelSignIn(way, replaces, acceptRisk);
@@ -353,7 +358,7 @@ export function Models({
 		} catch (error) {
 			setBefore(undefined);
 			setRisk(undefined);
-			failing(replaces ? "accounts" : "connect", error);
+			failing(where, error);
 		}
 		setStarting(undefined);
 	};
@@ -452,9 +457,9 @@ export function Models({
 		/>
 	);
 	/** What has to be said or answered before a sign-in of `replaces` starts, and what it failed at. */
-	const asking = (replaces: string | null) => (
+	const asking = (place: string | null) => (
 		<>
-			{before && before.replaces === replaces && (
+			{before && (before.replaces ?? from ?? null) === place && (
 				<Inline label={say.beforeTitle} onLeave={refuse} className={look.ask ?? ""}>
 					{before.instead && <p>{say.insteadCode}</p>}
 					{before.way.setting && <SettingNote setting={before.way.setting} />}
@@ -466,14 +471,14 @@ export function Models({
 							kind="main"
 							data-autofocus
 							busy={!!starting}
-							onClick={() => void start({ way: before.way.id, replaces })}
+							onClick={() => void start({ way: before.way.id, replaces: before.replaces })}
 						>
 							{say.go}
 						</Button>
 					</div>
 				</Inline>
 			)}
-			{risk && risk.replaces === replaces && (
+			{risk && (risk.replaces ?? from ?? null) === place && (
 				<Inline label={say.riskTitle} onLeave={() => setRisk(undefined)} className={look.ask ?? ""}>
 					<p className={look.name}>{say.riskTitle}</p>
 					<p>
@@ -501,7 +506,10 @@ export function Models({
 		if (!provider || (!empty && taken.has(first.provider))) return [];
 		return [{ ...first, plan: provider.plan, way: provider.ways.find((w) => !w.off) }];
 	});
-	const chooserOf = (which: "all" | "key") => () => setChooser(chooser === which ? undefined : which);
+	const chooserOf = (which: "all" | "key") => () => {
+		setFrom(undefined);
+		setChooser(chooser === which ? undefined : which);
+	};
 	const inChooser = providers && chooser && (
 		<Inline label={say.find} onLeave={() => setChooser(undefined)}>
 			<Chooser key={chooser} providers={providers} keys={chooser === "key"} onPick={(way) => choose(way, null)} />
@@ -605,7 +613,8 @@ export function Models({
 								<h3 id="accounts">{say.accounts}</h3>
 								{problem?.where === "accounts" && <Notice tone="warning">{said[problem.why]}</Notice>}
 								{starting === "accounts" && <Waiting>{say.starting}</Waiting>}
-								{sorted.map((account) => {
+								{sorted.map((account, at) => {
+									const way = providers?.find((p) => p.provider === account.provider)?.ways.find((w) => !w.off);
 									const under = signIns.filter((s) => s.sign_in.replaces === account.id);
 									return (
 										<Account
@@ -616,6 +625,15 @@ export function Models({
 											)}
 											shared={shared}
 											onSignAgain={under.length ? undefined : () => signAgain(account)}
+											onAnother={
+												way &&
+												(() => {
+													setFrom(account.id);
+													choose(way, null);
+												})
+											}
+											// Searched for: the first row that offers it is open.
+											sought={sought === "another" && at === 0}
 											onName={(label) => void rename(account, label)}
 											onRemove={() => void remove(account)}
 											onEnded={load}
@@ -636,7 +654,10 @@ export function Models({
 												key={first.provider}
 												type="button"
 												disabled={!first.way}
-												onClick={() => first.way && choose(first.way, null)}
+												onClick={() => {
+													setFrom(undefined);
+													if (first.way) choose(first.way, null);
+												}}
 											>
 												<Mark provider={first.provider} name={first.name} />
 												<span>
@@ -685,6 +706,8 @@ function Account({
 	others,
 	shared,
 	onSignAgain,
+	onAnother,
+	sought,
 	onName,
 	onRemove,
 	onEnded,
@@ -697,6 +720,9 @@ function Account({
 	shared: readonly string[];
 	/** Nothing while it is being signed in again. */
 	onSignAgain: (() => void) | undefined;
+	/** Connects one more account of its provider. Nothing where that cannot be done. */
+	onAnother: (() => void) | undefined;
+	sought: boolean;
 	onName(label: string): void;
 	onRemove(): void;
 	/** The server found that its sign-in has ended. */
@@ -709,7 +735,10 @@ function Account({
 	const name = called(account.provider, account.name);
 	const shown = account.label ?? name;
 	const readable = account.state === "ok" || account.state === "limited";
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useState(sought);
+	useEffect(() => {
+		if (sought) setOpen(true);
+	}, [sought]);
 	const [doing, setDoing] = useState<"name" | "remove">();
 	const [usage, setUsage] = useState<ModelUsage | "unread">();
 	const read = useCallback(() => {
@@ -784,7 +813,7 @@ function Account({
 				}
 			>
 				<p className={look.quiet}>{say.since(format.date(account.connected_at))}</p>
-				{doing === "name" ? (
+				{doing === "name" && (
 					<Name
 						account={account}
 						onSave={(label) => {
@@ -793,7 +822,8 @@ function Account({
 						}}
 						onCancel={() => setDoing(undefined)}
 					/>
-				) : doing === "remove" ? (
+				)}
+				{doing === "remove" && (
 					<Confirm
 						question={say.removeTitle.replace("{name}", shown)}
 						yes={say.remove}
@@ -809,14 +839,19 @@ function Account({
 						{shared.length > 0 && <p>{`${say.removeTeams} ${shared.join(", ")}.`}</p>}
 						<p className={look.quiet}>{say.removeProvider}</p>
 					</Confirm>
-				) : (
-					<div className={look.actions}>
-						<Button onClick={() => setDoing("name")}>{say.rename}</Button>
-						<Button kind="quiet" onClick={() => setDoing("remove")}>
-							{say.remove}
-						</Button>
-					</div>
 				)}
+				{/* Kept while one of them is going on, so that the focus has where to go back to. */}
+				<div className={look.actions} hidden={!!doing}>
+					{onAnother && (
+						<Button data-setting="another" onClick={onAnother}>
+							{say.another}
+						</Button>
+					)}
+					<Button onClick={() => setDoing("name")}>{say.rename}</Button>
+					<Button kind="quiet" onClick={() => setDoing("remove")}>
+						{say.remove}
+					</Button>
+				</div>
 			</Fold>
 		</article>
 	);

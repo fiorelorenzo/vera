@@ -40,6 +40,20 @@
 .pages :global(div:has(> input)) {
 	background: var(--surface);
 }
+.waiting {
+	display: flex;
+	align-items: center;
+	justify-self: start;
+	gap: var(--space-2);
+	min-height: var(--button);
+	border: 0;
+	border-radius: var(--radius-button);
+	background: var(--surface);
+	padding: var(--space-1) var(--space-3);
+	font-weight: var(--weight-strong);
+	text-align: left;
+	cursor: pointer;
+}
 .title {
 	margin: 0;
 	padding-inline: var(--space-1);
@@ -117,7 +131,8 @@
 	.settings[data-page] .pages {
 		display: grid;
 	}
-	.page .phone {
+	.page .phone,
+	.page > .phoneOnly {
 		display: none;
 	}
 	.pages li button {

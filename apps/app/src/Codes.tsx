@@ -7,6 +7,7 @@ import { announce, Button, CodeField, Dialog, IconButton, Inline, Notice, useWor
 import { useEffect, useState } from "react";
 import look from "./Codes.module.css";
 import { failureOf, failures } from "./failures";
+import { holdRoute } from "./route";
 
 const all = words({
 	it: {
@@ -17,7 +18,7 @@ const all = words({
 		keep: "Conserva questi codici: ognuno vale una volta, per rientrare se perdi la mail. Li vedi solo ora.",
 		copy: "Copia",
 		copied: "Copiati",
-		done: "Fatto",
+		done: "Li ho salvati",
 		resend: "Rimanda",
 		retry: "Riprova",
 		close: "Annulla",
@@ -30,7 +31,7 @@ const all = words({
 		keep: "Keep these codes: each works once, to get back in if you lose your mailbox. You see them only now.",
 		copy: "Copy",
 		copied: "Copied",
-		done: "Done",
+		done: "I have saved them",
 		resend: "Send again",
 		retry: "Retry",
 		close: "Cancel",
@@ -38,11 +39,13 @@ const all = words({
 });
 
 export function CodesDialog({
+	account,
 	open,
 	email,
 	onClose,
 	onMade,
 }: {
+	account: string;
 	open: boolean;
 	email: string;
 	onClose(): void;
@@ -58,20 +61,36 @@ export function CodesDialog({
 	};
 	return (
 		<Dialog open={open} onClose={close} title={say.title} kept={kept}>
-			{open && <Making email={email} onClose={close} onMade={onMade} onKept={setKept} />}
+			{open && <Making account={account} email={email} onClose={close} onMade={onMade} onKept={setKept} />}
 		</Dialog>
 	);
 }
 
+/** Kept on this device while codes made for an account have not been said to be saved. */
+const unseen = (account: string) => `vera.codes-unseen.${account}`;
+export const codesUnseen = (account: string) => localStorage.getItem(unseen(account)) !== null;
+
 /** The same in the row of the account's page, where nothing is put over it. */
-export function CodesHere({ email, onClose, onMade }: { email: string; onClose(): void; onMade(): void }) {
+export function CodesHere({
+	account,
+	email,
+	onClose,
+	onMade,
+}: {
+	account: string;
+	email: string;
+	onClose(): void;
+	onMade(): void;
+}) {
 	const say = useWords(all);
 	const [kept, setKept] = useState(false);
-	// Escape does not throw away codes by chance, and does not leave the page with them on it either.
+	// Codes being made replace the old ones, and codes made are shown only once: until the person says they have them
+	// nothing leads away, the system's back included.
+	useEffect(() => (kept ? holdRoute() : undefined), [kept]);
 	return (
 		<Inline label={say.title} onLeave={() => !kept && onClose()} className={look.here ?? ""}>
 			<h3>{say.title}</h3>
-			<Making email={email} onClose={onClose} onMade={onMade} onKept={setKept} />
+			<Making account={account} email={email} onClose={onClose} onMade={onMade} onKept={setKept} />
 			{!kept && (
 				<Button kind="quiet" onClick={onClose}>
 					{say.close}
@@ -83,11 +102,13 @@ export function CodesHere({ email, onClose, onMade }: { email: string; onClose()
 
 /** From the numbers to the codes, once for each time it is opened. */
 function Making({
+	account,
 	email,
 	onClose,
 	onMade,
 	onKept,
 }: {
+	account: string;
 	email: string;
 	onClose(): void;
 	onMade(): void;
@@ -118,6 +139,8 @@ function Making({
 		if (value.length !== 6) return;
 		setBusy(true);
 		onKept(true);
+		// Should the app close before the person says they have them, the account's page says so.
+		localStorage.setItem(unseen(account), "1");
 		makeCodes(value)
 			.then(
 				(made) => {
@@ -126,6 +149,7 @@ function Making({
 				},
 				(error) => {
 					onKept(false);
+					localStorage.removeItem(unseen(account));
 					setFailed(failureOf(error));
 				},
 			)
@@ -145,7 +169,7 @@ function Making({
 				() => announce(said.failed),
 			);
 		return (
-			<div className={look.codes} data-keeps>
+			<div className={look.codes}>
 				<p>{say.keep}</p>
 				<ol>
 					{codes.map((code) => (
@@ -155,7 +179,16 @@ function Making({
 				<div className={look.choice}>
 					<IconButton icon="copy" label={say.copy} onClick={copy} />
 					{/* biome-ignore lint/a11y/noAutofocus: what was typed in is gone, and the focus comes here */}
-					<Button kind="main" autoFocus data-autofocus onClick={onClose}>
+					<Button
+						kind="main"
+						autoFocus
+						data-autofocus
+						onClick={() => {
+							localStorage.removeItem(unseen(account));
+							onKept(false);
+							onClose();
+						}}
+					>
 						{say.done}
 					</Button>
 				</div>

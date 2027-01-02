@@ -487,19 +487,19 @@ export function Devices({
 			{(computer.here === "not_connected" || (computer.now && computer.now.is !== "done")) && (
 				<ThisComputer computer={computer} level={3} />
 			)}
-			{held === null &&
-				(joining ? (
-					<Inline label={say.letIn} onLeave={() => setJoining(false)}>
-						<Join />
-						<Button kind="quiet" onClick={() => setJoining(false)}>
-							{say.cancel}
-						</Button>
-					</Inline>
-				) : (
-					<Button className={look.wide ?? ""} data-setting="computers" onClick={() => setJoining(true)}>
-						{say.letIn}
+			{joining && held === null && (
+				<Inline label={say.letIn} onLeave={() => setJoining(false)}>
+					<Join />
+					<Button kind="quiet" onClick={() => setJoining(false)}>
+						{say.cancel}
 					</Button>
-				))}
+				</Inline>
+			)}
+			{held === null && (
+				<Button className={look.wide ?? ""} data-setting="computers" hidden={joining} onClick={() => setJoining(true)}>
+					{say.letIn}
+				</Button>
+			)}
 			<AccountOffer me={me} moment="devices" />
 			{stuck && <Notice tone="warning">{say.notErased}</Notice>}
 			{standing.kept > 0 && (

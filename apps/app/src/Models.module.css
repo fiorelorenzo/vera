@@ -269,3 +269,6 @@
 	mask-repeat: no-repeat;
 	mask-size: contain;
 }
+.actions[hidden] {
+	display: none;
+}

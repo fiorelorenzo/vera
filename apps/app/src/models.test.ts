@@ -249,7 +249,7 @@ describe("connecting", () => {
 	}, 60_000);
 
 	test("shows a code large with one button, which copies it and opens the browser", async () => {
-		const page = await onModels();
+		const page = await onModels({ state: models({ accounts: [] }) });
 		await holding(page, "Copilot");
 		const id = await begun(page);
 		const show = { url: "https://example.com/device", instructions: null, code: "VERA-0042", returns_to: null };
@@ -284,7 +284,7 @@ describe("connecting", () => {
 	}, 60_000);
 
 	test("keeps the place to paste when the way back stops being heard", async () => {
-		const page = await onModels();
+		const page = await onModels({ state: models({ accounts: [] }) });
 		await holding(page, "ChatGPT");
 		const id = await begun(page);
 		const heard = signing({ ...HEARD, id, way: "openai-codex", provider: "openai-codex" }, { listening: true });
@@ -299,7 +299,7 @@ describe("connecting", () => {
 	}, 60_000);
 
 	test("opens by itself only a page that comes encrypted", async () => {
-		const page = await onModels();
+		const page = await onModels({ state: models({ accounts: [] }) });
 		await holding(page, "Copilot");
 		const id = await begun(page);
 		const show = { url: "http://127.0.0.1:8080/authorize", instructions: null, code: null, returns_to: null };
@@ -497,6 +497,17 @@ describe("accounts", () => {
 		await press(page, "Scollega", "[data-inline] button");
 		await page.waitForFunction(() => !document.querySelector('[data-account="a3"]'));
 		expect(await calls(page, "remove_model_account")).toEqual([{ id: "a3" }]);
+		await page.done();
+	}, 60_000);
+
+	test("connects a second account of a provider from its row, and the focus comes back after a no", async () => {
+		const page = await onModels();
+		await onAccount(page, "a1", "Rinomina");
+		await press(page, "Annulla", "[data-inline] button");
+		await page.waitForFunction(() => document.activeElement?.textContent === "Rinomina");
+		await onAccount(page, "a1", "Aggiungi un altro account");
+		await page.waitForSelector("[data-status=working]");
+		expect(await calls(page, "start_model_sign_in")).toEqual([{ way: "anthropic", replaces: null, acceptRisk: false }]);
 		await page.done();
 	}, 60_000);
 

@@ -51,6 +51,18 @@ const away = () => !!(step()?.talk || step()?.agent || step()?.fresh || step()?.
 // A page loaded again with a question on show keeps that step in the history, and nothing shows it: leave it.
 if (step()?.asking) history.back();
 
+/** The step of the history that nothing leads away from, while there is one. */
+let held: Step | undefined;
+
+/** Keeps the person where they are, whatever is pressed, the system's back included, until what is returned is called. */
+export function holdRoute(): () => void {
+	const here = step();
+	held = here;
+	return () => {
+		if (held === here) held = undefined;
+	};
+}
+
 /**
  * Where the person is, kept in the history of the page, so that the back button and gesture of a phone go back. Of
  * what is in view there is never more than one step over Today: going from one to another takes its place. The list of
@@ -59,11 +71,16 @@ if (step()?.asking) history.back();
 export function useRoute() {
 	const [route, setRoute] = useState(read);
 	useEffect(() => {
-		const moved = () => setRoute(read());
+		const moved = () => {
+			// The browser has gone already: the step is put back on top.
+			if (held !== undefined) history.pushState(held, "");
+			setRoute(read());
+		};
 		addEventListener("popstate", moved);
 		return () => removeEventListener("popstate", moved);
 	}, []);
 	const go = useCallback((next: Step, push: boolean) => {
+		if (held !== undefined) return;
 		if (push) history.pushState(next, "");
 		else history.replaceState(next, "");
 		setRoute(read());

@@ -1,5 +1,5 @@
-import type { Account, Agent, Listing, SpaceId, Standing } from "@vera/client";
-import { Field, Icon, type IconName, useWords, words } from "@vera/ui";
+import type { Account, Agent, ConversationId, Listing, SpaceId, Standing } from "@vera/client";
+import { Face, Field, Icon, type IconName, plural, useWords, words } from "@vera/ui";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
 import { Models } from "./Models";
@@ -20,6 +20,9 @@ const all = words({
 		found: "Risultati",
 		none: "Nessun risultato.",
 		licences: "Licenze di terze parti",
+		waits: "{name} aspetta te",
+		requests: plural({ one: "{n} richiesta per te", other: "{n} richieste per te" }),
+		another: "Aggiungi un altro account",
 		models: "Modelli",
 		modelsMore:
 			"account abbonamento claude chatgpt gemini copilot chiave api fornitore accesso limite consumo piano team veloce equilibrato migliore riserva revisore controllo",
@@ -51,6 +54,9 @@ const all = words({
 		found: "Results",
 		none: "Nothing found.",
 		licences: "Third-party licences",
+		waits: "{name} is waiting for you",
+		requests: plural({ one: "{n} request for you", other: "{n} requests for you" }),
+		another: "Add another account",
 		models: "Models",
 		modelsMore:
 			"account subscription claude chatgpt gemini copilot api key provider sign in limit usage plan team fast balanced best reserve reviewer check",
@@ -86,6 +92,7 @@ const ICONS: Record<Listed, IconName> = {
 /** The things of the pages that are looked for by name: each is marked on its page as `data-setting`. */
 const THINGS = {
 	connect: "models",
+	another: "models",
 	speed: "models",
 	kinds: "models",
 	paid: "models",
@@ -115,6 +122,7 @@ export function Settings({
 	team,
 	onPage,
 	onLeave,
+	onTalk,
 	list,
 	agents,
 	drafts,
@@ -131,6 +139,7 @@ export function Settings({
 	/** `push` where the list is left behind, so that back comes to it. */
 	onPage(page: SettingsPage, push: boolean): void;
 	onLeave(): void;
+	onTalk(conversation: ConversationId): void;
 	list: Listing;
 	agents: readonly Agent[];
 	/** Fields with something begun and not sent. */
@@ -174,6 +183,16 @@ export function Settings({
 	const body = useRef<HTMLElement>(null);
 	usePointedAt(body, sought);
 
+	// The bar of the app, which says who waits, is not here: it is said beside the way back, and leads there.
+	const asks = list.conversations.filter((talk) => talk.stands === "asks" && talk.yours);
+	const asker = agents.find((one) => one.id === asks[0]?.agent);
+	const waiting = asks[0] && (
+		<button type="button" className={look.waiting} onClick={() => asks[0] && onTalk(asks[0].id)}>
+			{asker && <Face look={asker.look} state="waiting" size="small" />}
+			{asks.length === 1 && asker ? say.waits.replace("{name}", asker.name) : say.requests(asks.length)}
+		</button>
+	);
+
 	const go = (to: SettingsPage, thing?: Thing) => {
 		// With the page not on the screen, the list is the only thing on it and is left behind.
 		onPage(to, !body.current?.offsetParent);
@@ -187,6 +206,7 @@ export function Settings({
 					<Icon name="back" />
 					{say.app}
 				</button>
+				{waiting}
 				<p className={look.title} aria-hidden="true">
 					{say.title}
 				</p>
@@ -251,6 +271,7 @@ export function Settings({
 					<Icon name="back" />
 					{deep ? say.title : say.app}
 				</button>
+				{waiting && <div className={look.phoneOnly}>{waiting}</div>}
 				<h2 id="settings-page" ref={heading} tabIndex={-1}>
 					{say[shown]}
 				</h2>

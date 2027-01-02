@@ -371,7 +371,13 @@ export function CodesReminder({ me }: { me: Account }) {
 					/>
 				</div>
 			)}
-			<CodesDialog open={making} email={me.email} onClose={() => setMaking(false)} onMade={() => setMade(true)} />
+			<CodesDialog
+				account={me.id}
+				open={making}
+				email={me.email}
+				onClose={() => setMaking(false)}
+				onMade={() => setMade(true)}
+			/>
 		</>
 	);
 }

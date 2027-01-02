@@ -27,7 +27,7 @@ import {
 } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import { AccountOffer, accountless } from "./account";
-import { CodesHere } from "./Codes";
+import { CodesHere, codesUnseen } from "./Codes";
 import { failureOf, failures } from "./failures";
 import { useShown } from "./shown";
 import look from "./Ways.module.css";
@@ -51,6 +51,7 @@ const all = words({
 		keep: "Annulla",
 		take: "Togli",
 		removed: "Impronta tolta.",
+		unseen: "L'ultima volta non hai confermato di aver salvato i codici di recupero. Creane di nuovi.",
 		save: "Usa l'impronta",
 		make: "Crea codici",
 		held: "Questo dispositivo è nuovo: fino al {date} non si cambia da qui come si entra.",
@@ -73,6 +74,7 @@ const all = words({
 		keep: "Cancel",
 		take: "Remove",
 		removed: "Fingerprint removed.",
+		unseen: "Last time you did not confirm you saved the recovery codes. Make new ones.",
 		save: "Use your fingerprint",
 		make: "Make codes",
 		held: "This device is new: until {date} the ways in are not changed from here.",
@@ -165,6 +167,7 @@ export function Ways({ me }: { me: Account | undefined }) {
 								{say.held.replace("{date}", format.day(closed))}
 							</Notice>
 						)}
+						{!making && codesUnseen(account.id) && <Notice tone="warning">{say.unseen}</Notice>}
 						{kept.length > 0 && (
 							<div className={look.fingers}>
 								<List label={say.fingers}>
@@ -206,14 +209,16 @@ export function Ways({ me }: { me: Account | undefined }) {
 								<Button kind="main" busy={opening} data-setting="finger" onClick={save}>
 									{say.save}
 								</Button>
-								{account.email && !making && (
-									<Button data-setting="codes" onClick={() => setMaking(true)}>
+								{account.email && (
+									<Button data-setting="codes" hidden={making} onClick={() => setMaking(true)}>
 										{say.make}
 									</Button>
 								)}
 							</div>
 						)}
-						{making && <CodesHere email={account.email} onClose={() => setMaking(false)} onMade={load} />}
+						{making && (
+							<CodesHere account={account.id} email={account.email} onClose={() => setMaking(false)} onMade={load} />
+						)}
 					</>
 				)
 			)}

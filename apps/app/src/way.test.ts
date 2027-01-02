@@ -4,7 +4,7 @@
 /* Getting in and out, the new device and its yes, the fingerprint, and the settings of devices. */
 import type { Page } from "puppeteer-core";
 import { describe, expect, test } from "vitest";
-import { announced, calls, has, open, press, serveApp, text, world } from "../test/harness";
+import { announced, atWork, calls, has, open, press, serveApp, text, world } from "../test/harness";
 
 serveApp();
 
@@ -306,7 +306,7 @@ describe("settings", () => {
 		await has(page, "Abbiamo mandato 6 numeri a luca@example.com");
 		await page.type("[data-inline] input", "123456");
 		await has(page, "AB2C-DE3F-GH4J");
-		await press(page, "Fatto", "[data-inline] button");
+		await press(page, "Li ho salvati", "[data-inline] button");
 		await page.waitForFunction(() => !document.querySelector("[data-inline]"));
 		await page.done();
 	}, 30_000);
@@ -752,10 +752,51 @@ describe("no dead end, and nothing lost", () => {
 		await page.mouse.click(5, 5);
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		expect(await text(page)).toContain("AB2C-DE3F-GH4J");
-		await press(page, "Fatto", "[data-inline] button");
+		await press(page, "Li ho salvati", "[data-inline] button");
 		await page.waitForFunction(() => !document.querySelector("[data-inline]"));
 		await page.done();
 	}, 30_000);
+
+	test("nothing leads away from codes until they are said to be saved, and a closed app says they were not", async () => {
+		const page = await open({ state: world({ account_of: ME }) });
+		await settings(page);
+		await press(page, "Accesso", "[data-settings-pages] button");
+		await has(page, "luca@example.com");
+		await press(page, "Crea codici");
+		await page.waitForSelector(`[data-inline] ${six}`);
+		await page.type(`[data-inline] ${six}`, "123456");
+		await has(page, "AB2C-DE3F-GH4J");
+		await press(page, "Torna a Vera");
+		await press(page, "Dispositivi", "[data-settings-pages] button");
+		await page.goBack();
+		await page.goBack();
+		await page.keyboard.press("Escape");
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await text(page)).toContain("AB2C-DE3F-GH4J");
+		// The app closed and opened again.
+		await page.reload({ waitUntil: "networkidle0" });
+		await has(page, "non hai confermato di aver salvato i codici");
+		await press(page, "Crea codici");
+		await page.waitForSelector(`[data-inline] ${six}`);
+		await page.type(`[data-inline] ${six}`, "123456");
+		await has(page, "AB2C-DE3F-GH4J");
+		await press(page, "Li ho salvati", "[data-inline] button");
+		await page.waitForFunction(() => !document.body.innerText.includes("non hai confermato"));
+		expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Crea codici");
+		await press(page, "Torna a Vera");
+		await title(page, "Vera");
+		await page.done();
+	}, 60_000);
+
+	test("an agent that waits for a yes is seen from settings, and one press goes to it", async () => {
+		for (const width of [390, 1280]) {
+			const page = await open({ state: atWork([]) }, { width });
+			await settings(page);
+			await press(page, "Ada aspetta te", "[data-settings-pages] button, main section button");
+			await title(page, "Visita al cantiere");
+			await page.done();
+		}
+	}, 60_000);
 
 	test("codes being made are not left behind by closing", async () => {
 		const page = await open({ state: world({ account_of: ME }), silent: ["make_codes"] });
