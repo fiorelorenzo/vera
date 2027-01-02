@@ -145,6 +145,7 @@ const NOTICES: Notice[] = [
 		paid_off: false,
 	},
 	{ notice: "paid_now", to: "DeepSeek V4 Pro" },
+	{ notice: "still_limited", tries: 3 },
 	{ notice: "unknown" },
 ];
 
@@ -152,6 +153,7 @@ const live = (more: Partial<Live> = {}): Live => ({
 	actions: {
 		decide: async () => {},
 		goOnPaid: async () => {},
+		stopWaiting: async () => {},
 		answer: async () => {},
 		leave: async () => {},
 		openStep: async () => ({ input: null, output: null }),
