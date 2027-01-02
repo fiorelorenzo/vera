@@ -2,6 +2,7 @@
 import {
 	type Agent,
 	answer,
+	answerOffer,
 	type ConversationId,
 	decide,
 	dismissQuestion,
@@ -58,6 +59,7 @@ export function useLive(
 		() => ({
 			decide: (request, decision) => decide(conversation, request, decision),
 			answer: (request, replies) => answer(conversation, request, replies),
+			answerOffer: (request, given) => answerOffer(conversation, request, given),
 			leave: (request) => dismissQuestion(conversation, request),
 			openStep: (step) => openStep(conversation, step),
 			stopRunning: (running) => stopRunning(conversation, running),
@@ -87,7 +89,9 @@ export function useLive(
 			sending: going.requests,
 			refused: new Map(
 				state.refused.flatMap(({ send }): [RequestId, string][] =>
-					send.do === "decide" || send.do === "answer" || send.do === "dismiss" ? [[send.request, send.action]] : [],
+					send.do === "decide" || send.do === "answer" || send.do === "dismiss" || send.do === "answer_offer"
+						? [[send.request, send.action]]
+						: [],
 				),
 			),
 			yours,

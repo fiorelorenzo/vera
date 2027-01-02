@@ -371,6 +371,24 @@ impl Device {
         .await
     }
 
+    /// Yes or no to the rule proposed after a request.
+    pub async fn answer_offer(
+        &self,
+        conversation: ConversationId,
+        request: RequestId,
+        given: bool,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::AnswerOffer {
+                conversation,
+                action,
+                request,
+                given,
+            }
+        })
+        .await
+    }
+
     /// The answers to a question.
     pub async fn answer(
         &self,

@@ -31,6 +31,8 @@ A conversation has one of three modes. Your default is chosen in settings.
 
 Auto and Yolo lower the risk and guarantee nothing: a send hidden deep in a project's own scripts can pass. Use Yolo on your own projects, not on code from strangers. The rules and what was measured are in [the permissions notes](../crates/runner/src/permission/README.md).
 
+After three yeses to the same act, Vera proposes a rule that lets it pass without asking, for one agent in one folder of one computer, for 30 days. Only your yes to the proposal makes it, and Settings, Permissions, takes it back. It covers the very same command, as long as the scripts and programs of the project it runs are unchanged, or changes to one file. It is never proposed for what pays, writes to others, publishes or names something outside the folder, nor where others write. A rule does not follow what a program imports or the data it is given: a test run under a rule runs the test files as they are then.
+
 An agent that reads a page with hidden orders could send out whatever the job can read, because the internet is open. The wall itself does not let it read your model keys or your other folders. A service on this computer or your network could: Auto and Ask ask before reaching one, Yolo does not. Vera's own server and services on the computer are closed to jobs in every mode, on macOS and Linux. That does not hold for a server reached through another program that forwards to it, or a service the install did not declare.
 
 ## Keys and accounts

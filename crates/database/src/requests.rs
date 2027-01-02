@@ -330,12 +330,19 @@ impl Database {
             .bind(request.0)
             .execute(&mut *tx)
             .await?;
+        let decided = match how {
+            How::Decided { decision } => Some(decision),
+            _ => None,
+        };
         let closed = What::Closed {
             request,
             how,
             by: Some(from.clone()),
         };
         append(&mut tx, conversation, &closed).await?;
+        if let Some(decision) = decided {
+            crate::rules::answered(&mut tx, conversation, request, decision).await?;
+        }
         remember(&mut tx, conversation, action, Some(&order)).await?;
         tx.commit().await?;
         Ok(())

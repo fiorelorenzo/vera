@@ -350,6 +350,7 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
                 &one.call,
                 input.map(String::as_str),
                 one.why,
+                one.same,
             );
             asked.permission = Some(one.id);
             permission(&mut out, ask, asked)
@@ -466,6 +467,7 @@ mod tests {
             step: Some("1".into()),
             call: hidden.into(),
             why: None,
+            same: None,
         };
         for event in [
             Event::Text(hidden.into()),

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use vera_protocol::{Ending, Grounds, Later, Notice, Traffic, Unchecked, Why};
+pub use vera_protocol::{Ending, Grounds, Later, Notice, Same, Traffic, Unchecked, Why};
 
 /// Something that happened in a session, in the order it did.
 #[derive(Debug, Clone, PartialEq)]
@@ -161,6 +161,8 @@ pub struct Permission {
     pub call: String,
     /// Why it is asked, when whoever decides for the person asks it.
     pub why: Option<Grounds>,
+    /// What a yes could be repeated for, when a rule may cover it.
+    pub same: Option<Same>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -23,6 +23,7 @@ mod join;
 mod killed;
 mod line;
 mod refused;
+mod rules;
 #[cfg(unix)]
 mod service;
 mod stage;

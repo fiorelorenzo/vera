@@ -25,6 +25,7 @@ const live: Live = {
 	actions: {
 		decide: async () => {},
 		answer: async () => {},
+		answerOffer: async () => {},
 		leave: async () => {},
 		openStep: async () => null,
 		stopRunning: async () => {},
@@ -69,6 +70,7 @@ const permission: Ask = {
 	lasts: null,
 	cut: null,
 	why: null,
+	same: null,
 };
 
 const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
@@ -119,6 +121,14 @@ const DID: { [K in Work["did"]]: object } = {
 	helper: { did: "helper", helper: "h", kind: "task", about: null, state: "working" },
 	request: { did: "request", request: "r", ask: permission, closed: null },
 	stop: { did: "stop", by: "a" },
+	offer: {
+		did: "offer",
+		request: "r",
+		act: { act: "command", line: "pnpm test" },
+		folder: "/folder",
+		until: 0,
+		given: null,
+	},
 	judged: {
 		did: "judged",
 		tool: "bash",
@@ -186,6 +196,8 @@ const EVENTS: Record<Event["what"], "messages" | "a mark of a message" | "work" 
 	mode: "work",
 	notice: "work",
 	runs_later: "work",
+	offered: "work",
+	ruled: "work",
 	unknown: "work",
 };
 

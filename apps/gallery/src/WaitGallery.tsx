@@ -71,6 +71,7 @@ const live: Live = {
 	actions: {
 		decide: async () => {},
 		answer: async () => {},
+		answerOffer: async () => {},
 		leave: async () => {},
 		openStep: async () => null,
 		stopRunning: async () => {},
@@ -104,6 +105,7 @@ const permission: Ask = {
 	lasts: null,
 	cut: null,
 	why: null,
+	same: null,
 };
 
 /** Every wait of the interface, together: one family, and none of them still. */

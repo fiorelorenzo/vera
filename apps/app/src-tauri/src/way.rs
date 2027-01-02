@@ -6,7 +6,7 @@ use tauri_plugin_opener::OpenerExt;
 use vera_device::{Access, Entrance, Failure, Owner, Standing, Todo};
 use vera_protocol::{
     Account, Approved, ComputerId, DeviceSession, Invitation, JoinAsking, Passkey, Permissions,
-    SessionId,
+    Rule, RuleId, SessionId,
 };
 
 use crate::door::Door;
@@ -240,6 +240,16 @@ pub async fn permissions(door: State<'_, Door>) -> Result<Permissions, Failure> 
 #[tauri::command]
 pub async fn set_permissions(door: State<'_, Door>, defaults: Permissions) -> Result<(), Failure> {
     door.gate.set_permissions(&defaults).await
+}
+
+#[tauri::command]
+pub async fn rules(door: State<'_, Door>) -> Result<Vec<Rule>, Failure> {
+    door.gate.rules().await
+}
+
+#[tauri::command]
+pub async fn forget_rule(door: State<'_, Door>, rule: RuleId) -> Result<(), Failure> {
+    door.gate.forget_rule(rule).await
 }
 
 #[tauri::command]

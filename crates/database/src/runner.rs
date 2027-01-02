@@ -17,9 +17,9 @@ use sqlx::{Connection, PgConnection, Postgres, Transaction, types::Uuid};
 use std::time::Duration;
 use vera_domain::access::Action;
 use vera_protocol::{
-    AccountId, ActionId, AgentId, Author, ComputerId, ConversationId, Ending, HelperState, How,
-    LONGEST_MESSAGE, Machine, MessageId, Missing, Notice, Permissions, Piece, Progress, Refusal,
-    RequestId, What,
+    AccountId, ActionId, AgentId, Author, ComputerId, ConversationId, Ending, Grounds, HelperState,
+    How, LONGEST_MESSAGE, Machine, MessageId, Missing, Notice, Permissions, Piece, Progress,
+    Refusal, RequestId, Same, What,
     runner::{Hold, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
 };
 
@@ -313,6 +313,7 @@ impl Database {
             Err(error) => return Err(error),
         }
         let mine = Mine {
+            computer: runner.computer,
             agent: AgentId(agent),
             reported,
             writing: writing.map(MessageId),
@@ -498,6 +499,7 @@ impl Database {
 
 /// A conversation as its runner stands to it.
 struct Mine {
+    computer: ComputerId,
     agent: AgentId,
     reported: i64,
     writing: Option<MessageId>,
@@ -545,15 +547,20 @@ async fn apply(
                 return Err(Error::No(Refusal::TooLong));
             }
             let question = matches!(ask, vera_protocol::Ask::Question { .. });
-            let (step, hash) = match ask {
-                vera_protocol::Ask::Permission { step, cut, .. } => {
-                    (step.as_deref(), cut.as_deref())
-                }
-                _ => (None, None),
+            let (step, hash, same) = match ask {
+                vera_protocol::Ask::Permission {
+                    step, cut, same, ..
+                } => (step.as_deref(), cut.as_deref(), same.as_deref()),
+                _ => (None, None, None),
             };
+            // Of a call that is not all shown, or one too long to keep, no rule is proposed.
+            let same = same
+                .filter(|same| hash.is_none() && fits(same))
+                .map(json)
+                .transpose()?;
             let added = sqlx::query(
-                "insert into request (id, conversation_id, question, step, hash)
-                 values ($1, $2, $3, $4, $5)
+                "insert into request (id, conversation_id, question, step, hash, same)
+                 values ($1, $2, $3, $4, $5, $6)
                  on conflict (id) do nothing",
             )
             .bind(request.0)
@@ -561,6 +568,7 @@ async fn apply(
             .bind(question)
             .bind(step)
             .bind(hash)
+            .bind(same)
             .execute(&mut *tx)
             .await?;
             if added.rows_affected() == 1 {
@@ -605,12 +613,34 @@ async fn apply(
     }
 }
 
+/// Whether what a computer says is the same act is within what is kept of one.
+fn fits(same: &Same) -> bool {
+    let act = match &same.act {
+        vera_protocol::Act::Command { line } => line,
+        vera_protocol::Act::Change { file } => file,
+    };
+    (1..=1000).contains(&act.len())
+        && (1..=200).contains(&same.key.len())
+        && (1..=4096).contains(&same.folder.chars().count())
+}
+
 async fn add(
     tx: &mut PgConnection,
     conversation: ConversationId,
     mine: &Mine,
     what: &What,
 ) -> Result<()> {
+    if let What::Judged {
+        grounds: Grounds::Rule { rule },
+        ..
+    } = what
+    {
+        sqlx::query("select rule_served($1, $2)")
+            .bind(rule.0)
+            .bind(mine.computer.0)
+            .execute(&mut *tx)
+            .await?;
+    }
     // What was said already is neither kept nor counted again.
     if !begun(tx, conversation, what).await? {
         return Ok(());

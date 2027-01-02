@@ -56,6 +56,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			lasts: null,
 			cut,
 			why: null,
+			same: null,
 		});
 		let current = ask();
 		/* What the person was shown from its start to its end, as it was on the screen. */
@@ -86,6 +87,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 						wrong.push(`seed ${seed} ${decision} on ${on}\n${done.join("\n")}`);
 				},
 				answer: async () => {},
+				answerOffer: async () => {},
 				leave: async () => {},
 				openStep: () => new Promise((resolve) => (opening = resolve)),
 				stopRunning: async () => {},

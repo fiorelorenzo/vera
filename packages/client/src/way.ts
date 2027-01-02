@@ -11,6 +11,8 @@ import type { JoinAsking } from "./generated/JoinAsking";
 import type { Owner } from "./generated/Owner";
 import type { Passkey } from "./generated/Passkey";
 import type { Permissions } from "./generated/Permissions";
+import type { Rule } from "./generated/Rule";
+import type { RuleId } from "./generated/RuleId";
 import type { SessionId } from "./generated/SessionId";
 import type { Standing } from "./generated/Standing";
 import type { Todo } from "./generated/Todo";
@@ -90,6 +92,10 @@ export const devices = () => invoke<DeviceSession[]>("devices");
 /** What new conversations take. */
 export const permissions = () => invoke<Permissions>("permissions");
 export const setPermissions = (defaults: Permissions) => invoke<void>("set_permissions", { defaults });
+/** The rules of the person that hold now, the newest first. */
+export const rules = () => invoke<Rule[]>("rules");
+/** Takes a rule back: the act is asked again. */
+export const forgetRule = (rule: RuleId) => invoke<void>("forget_rule", { rule });
 /** What was asked about devices and computers and is not done yet, now and after every change. */
 export const watchStanding = (on: (standing: Standing) => void, failed: Failed): Stop =>
 	watch("watch_standing", {}, on, failed);

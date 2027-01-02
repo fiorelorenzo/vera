@@ -2,6 +2,7 @@
 import type { Grounds } from "./Grounds";
 import type { Lasts } from "./Lasts";
 import type { Query } from "./Query";
+import type { Same } from "./Same";
 
 /**
  * What the agent waits for the person about.
@@ -37,4 +38,8 @@ cut: string | null,
 /**
  * Why auto asks, when it is auto that asks.
  */
-why: Grounds | null, } | { "kind": "question", questions: Array<Query>, } | { "kind": "unknown" };
+why: Grounds | null, 
+/**
+ * What a yes could be repeated for, when a rule may cover it.
+ */
+same: Same | null, } | { "kind": "question", questions: Array<Query>, } | { "kind": "unknown" };

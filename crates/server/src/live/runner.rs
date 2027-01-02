@@ -279,6 +279,8 @@ impl Link {
         };
         self.send(&welcome).await?;
         self.unshare().await?;
+        // Before any order: nothing is decided without them.
+        self.rules().await?;
         self.give_orders().await?;
         let mut seen = time::interval(SEEN_EVERY);
         seen.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -367,6 +369,7 @@ impl Link {
                 conversation,
             } if computer == mine => self.permit(Some(conversation)).await,
             Note::Models { account } if account == self.runner.account => self.keep_jobs().await,
+            Note::Rules { computer } if computer == mine => self.rules().await,
             Note::Folder {
                 computer,
                 conversation,
@@ -383,6 +386,12 @@ impl Link {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Tells the computer every rule that holds on it now.
+    async fn rules(&mut self) -> Result<(), End> {
+        let rules = turn!(self, self.db.rules_of(self.runner))?;
+        self.send(&ToRunner::Rules { rules }).await
     }
 
     /// Says the mode of one conversation, or of all, as it is now: it holds from the next call.

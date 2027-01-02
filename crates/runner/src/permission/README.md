@@ -24,6 +24,12 @@ What holds beside the rules:
 - In a folder with no repository behind it, a file is copied into the runner's folder of the conversation (`before/`) before an edit first changes it: 20 MB a file, 200 MB a conversation. What cannot be kept is asked.
 - A mode chosen on a device is counted once, and a looser one is not set over a change the device had not seen. A mode made stricter during a look holds for that call.
 
+## The person's rules
+
+After three yeses to the same act the server proposes a rule (`crates/database/src/rules.rs`); the runner says what the act is (`same.rs`) and applies the rules it is told, in auto and ask, before anything else. A call a rule lets by is recorded as judged, with the rule, and counted.
+
+The same command is the same line, character for character, with the same folder and options, while the scripts a known runner finds (`scripts.rs`) and the code files or executables the line names hold what they held. The same change is a change to one file. Nothing is the same, so the person is asked again, when the call: names a path or address outside the folder; has an expansion, a variable of its own or code written inline; runs a program that reaches elsewhere (`shell.rs`, `ELSEWHERE`) or git with a remote; is a message, payment or publication by the rules above; was refused before; is a helper's, or of a tool the person's own settings ask for. Where others write there are no rules. The list of programs that reach elsewhere is not complete, and a program of the project that sends something by itself is covered once its person let it by three times.
+
 ## Yolo
 
 Asks only before a message, a payment or a publication. The rules that ask decide first. Then every command, and every call that reaches outside the folder, is shown to the same model with that one question; reading, searching and editing inside the folder passes with no look. With no model, or one that fails, only what the rules of auto pass on their own goes on. Yolo can be what new conversations start in; where others of a team write too, they start in auto. A conversation shown to a guest goes back to auto and says so, and so do the conversations of an account that is won back.

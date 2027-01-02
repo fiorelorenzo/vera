@@ -3,6 +3,7 @@ import { memo, type ReactNode } from "react";
 import { type Helper, Helpers } from "./Helpers";
 import { ModeLine } from "./Mode";
 import { NoticeLine, RunsLater, StopLine, TurnLine, Unknown } from "./Notes";
+import { OfferLine } from "./Offer";
 import { Request } from "./Request";
 import { type Step, Steps } from "./Steps";
 import look from "./Work.module.css";
@@ -33,6 +34,8 @@ function one(
 				/>
 			);
 		}
+		case "offer":
+			return <OfferLine key={work.n} work={work} />;
 		case "stop":
 			return <StopLine key={work.n} work={work} />;
 		case "mode":

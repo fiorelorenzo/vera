@@ -85,14 +85,14 @@ fn folder_of(input: &Value) -> bool {
 }
 
 /// A file that runs something by itself later, or changes what a command that only looks does: git's own.
-fn sensitive(path: &str) -> bool {
+pub(super) fn sensitive(path: &str) -> bool {
     Path::new(path)
         .components()
         .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
 }
 
 /// A file that a server runs when what holds it is pushed.
-fn runs_on_push(path: &str) -> bool {
+pub(super) fn runs_on_push(path: &str) -> bool {
     let path = Path::new(path);
     let parts: Vec<_> = path.components().map(|part| part.as_os_str()).collect();
     parts

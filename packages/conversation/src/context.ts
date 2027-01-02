@@ -6,6 +6,8 @@ import { createContext, useContext } from "react";
 export type Actions = {
 	decide(request: RequestId, decision: Decision): Promise<void>;
 	answer(request: RequestId, replies: Reply[]): Promise<void>;
+	/** Yes or no to the rule proposed after a request. */
+	answerOffer(request: RequestId, given: boolean): Promise<void>;
 	leave(request: RequestId): Promise<void>;
 	/** `null` without a line to the server. */
 	openStep(step: string): Promise<Detail | null>;

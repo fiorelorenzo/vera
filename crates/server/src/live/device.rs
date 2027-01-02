@@ -158,6 +158,11 @@ fn asked(request: &FromDevice) -> Asked {
             action,
             ..
         }
+        | FromDevice::AnswerOffer {
+            conversation,
+            action,
+            ..
+        }
         | FromDevice::SetMode {
             conversation,
             action,
@@ -599,6 +604,7 @@ impl Device {
             | FromDevice::Answer { .. }
             | FromDevice::Dismiss { .. }
             | FromDevice::StopRunning { .. }
+            | FromDevice::AnswerOffer { .. }
             | FromDevice::SetMode { .. }
             | FromDevice::SetFolder { .. }
             | FromDevice::Seen { .. }) => {
@@ -641,6 +647,7 @@ impl Device {
             | FromDevice::Decide { .. }
             | FromDevice::Answer { .. }
             | FromDevice::Dismiss { .. }
+            | FromDevice::AnswerOffer { .. }
             | FromDevice::SetMode { .. }
             | FromDevice::SetFolder { .. }
             // Only words that wait for an agent can be taken back: another device of the person wrote them.
@@ -909,6 +916,15 @@ async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(),
             action,
             running,
         } => db.stop_running(me, conversation, action, &running).await,
+        FromDevice::AnswerOffer {
+            conversation,
+            action,
+            request,
+            given,
+        } => {
+            db.answer_offer(me, conversation, action, request, given)
+                .await
+        }
         FromDevice::SetMode {
             conversation,
             action,

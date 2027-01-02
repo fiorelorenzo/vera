@@ -34,7 +34,10 @@ use vera_omp::{
     Answer, Approval, Decision, Event, Note, Notice, Returned, Running, Saved, Session, Setup,
     Unchecked, Written,
 };
-use vera_protocol::{AccountId, ConversationId, Permissions, runner::Chains};
+use vera_protocol::{
+    AccountId, AgentId, ConversationId, Permissions,
+    runner::{Allowed, Chains},
+};
 
 /// How often the connections of a job are told between the ends of its turns.
 const TALLY: Duration = Duration::from_secs(30);
@@ -161,6 +164,10 @@ struct Inner {
     tokens: Mutex<HashMap<ConversationId, Held>>,
     /// The mode of each conversation, see [`Engine::permit`].
     permissions: Mutex<HashMap<ConversationId, Permissions>>,
+    /// The person's rules that hold on this computer, see [`Engine::allow`].
+    rules: Mutex<Vec<Allowed>>,
+    /// The agent of each conversation, see [`Engine::belongs`]: a rule lets by that agent's calls only.
+    agents: Mutex<HashMap<ConversationId, AgentId>>,
     /// Looks at the calls the rules do not know, in auto.
     judge: Judge,
     /// Held while the engine runs.
@@ -328,6 +335,8 @@ impl Engine {
             conversations: Mutex::new(found),
             tokens: Mutex::default(),
             permissions: Mutex::default(),
+            rules: Mutex::default(),
+            agents: Mutex::default(),
             judge: Judge::default(),
             lock: Mutex::new(Some(lock)),
             closed: AtomicBool::new(false),
@@ -407,6 +416,16 @@ impl Engine {
     /// [`Mode::Ask`]: vera_protocol::Mode::Ask
     pub fn permit(&self, conversation: ConversationId, permissions: Permissions) {
         locked(&self.0.permissions).insert(conversation, permissions);
+    }
+
+    /// The agent that works in a conversation. Until told, no rule lets a call of it by.
+    pub fn belongs(&self, conversation: ConversationId, agent: AgentId) {
+        locked(&self.0.agents).insert(conversation, agent);
+    }
+
+    /// The rules of the person that hold on this computer, from the next call: they take the place of those before.
+    pub fn allow(&self, rules: Vec<Allowed>) {
+        *locked(&self.0.rules) = rules;
     }
 
     /// The token the models of a conversation's job are asked with from now on, also by the process it runs already:
@@ -1230,8 +1249,15 @@ impl Engine {
                     }
                     // Told already, before the person was asked about it.
                     Some(Event::Step(step)) if locked(&conversation.gates).told(&step.id) => {}
-                    Some(event) => {
+                    Some(mut event) => {
                         rest_at = Instant::now() + self.0.config.idle;
+                        // A card of omp's own takes what was weighed of its call.
+                        if let Event::Permission(asked) = &mut event
+                            && let Some(step) = &asked.step
+                            && asked.same.is_none()
+                        {
+                            asked.same = locked(&conversation.gates).same(step);
+                        }
                         if conversation.current.load(Ordering::SeqCst) == number
                             && let Err(error) = self.keep(&conversation, &event)
                         {

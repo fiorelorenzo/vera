@@ -1015,6 +1015,7 @@ impl Listener {
                     step: tool_call_id,
                     call: unjoined(&title),
                     why: None,
+                    same: None,
                 };
                 self.tell(Event::Permission(permission)).await;
                 Ok(())

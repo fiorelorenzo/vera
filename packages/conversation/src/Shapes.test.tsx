@@ -30,6 +30,7 @@ test.each(shapes)("$name", async (shape) => {
 		actions: {
 			decide,
 			answer,
+			answerOffer: async () => {},
 			leave: async () => {},
 			openStep: async () => ({ input: shape.whole, output: null }),
 			stopRunning: async () => {},

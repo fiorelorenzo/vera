@@ -213,6 +213,11 @@
 	const commands = {
 		about: () => ({ version: "0.0.0", protocol: 1 }),
 		permissions: () => state.permissions ?? { mode: "auto" },
+		rules: () => state.rules ?? [],
+		forget_rule: ({ rule }) => {
+			state.rules = (state.rules ?? []).filter((one) => one.id !== rule);
+			save();
+		},
 		set_permissions: ({ defaults }) => {
 			state.permissions = defaults;
 			save();
@@ -288,6 +293,7 @@
 		stop: ({ conversation }) => act(conversation, { do: "stop", after: 0 }),
 		decide: ({ conversation, request, decision }) => act(conversation, { do: "decide", request, decision }),
 		answer: ({ conversation, request, answers }) => act(conversation, { do: "answer", request, answers }),
+		answer_offer: ({ conversation, request, given }) => act(conversation, { do: "answer_offer", request, given }),
 		dismiss_question: ({ conversation, request }) => act(conversation, { do: "dismiss", request }),
 		stop_running: ({ conversation, running }) => act(conversation, { do: "stop_running", running }),
 		open_step: ({ step }) => (offline() ? null : (state.details?.[step] ?? null)),

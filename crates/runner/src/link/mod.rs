@@ -205,6 +205,7 @@ impl Conversations {
     /// What is given is heard with its mode and accounts first: nothing starts without them.
     fn held(&mut self, mut hold: Hold) {
         self.permit(hold.conversation, std::mem::take(&mut hold.permissions));
+        self.engine.belongs(hold.conversation, hold.agent);
         if let Some(models) = hold.models.take() {
             self.accounts(hold.conversation, models);
         }
@@ -254,6 +255,7 @@ impl Conversations {
             } => self.tell(conversation, In::Folder { lease, folder }),
             // For whoever keeps the computer's record, which the line has told.
             ToRunner::Unshare { .. } => {}
+            ToRunner::Rules { rules } => self.engine.allow(rules),
             ToRunner::Permissions {
                 conversation,
                 permissions,
@@ -297,6 +299,8 @@ impl Conversations {
     }
 
     fn cut(&mut self) {
+        // Nor take a rule back: everything is asked until it says them again.
+        self.engine.allow(Vec::new());
         // Nobody can turn yolo off while the server is not heard: auto until it says again.
         for (conversation, permissions) in &self.modes {
             if permissions.mode == Mode::Yolo {

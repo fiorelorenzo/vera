@@ -165,6 +165,11 @@ fn told(work: &Work) -> String {
             }
         }
         Did::Stop { .. } => "stop".into(),
+        Did::Offer { given, .. } => match given {
+            Some(true) => "a rule was given".into(),
+            Some(false) => "a rule was declined".into(),
+            None => "a rule is proposed".into(),
+        },
         Did::Judged { tool, asked, .. } => {
             let how = if *asked { "asked" } else { "let through" };
             format!("checked {tool}: {how}")

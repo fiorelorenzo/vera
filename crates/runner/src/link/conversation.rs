@@ -1362,6 +1362,7 @@ impl Conversation {
                     &permission.call,
                     call.as_ref().map(|(.., input)| input.as_str()),
                     permission.why,
+                    permission.same,
                 );
                 self.asked(permission.id, tool, print, ask).await;
             }
