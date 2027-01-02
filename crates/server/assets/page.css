@@ -61,7 +61,7 @@ section {
 /* The one who greets: the app's pebble, as far as a page with no framework can have it. It wakes, breathes, blinks and
    looks around; the script has it follow a pointer that comes near. Still, it is awake. */
 .greeter {
-	--agent: var(--agent-sand);
+	--agent: var(--agent-yellow);
 	flex: none;
 	width: var(--face-greeter);
 	height: var(--face-greeter);

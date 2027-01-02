@@ -313,6 +313,13 @@ fn invited(words: &Words, invitation: &Invitation, outside: Option<&str>) -> (St
             escape(words.your_name)
         );
     }
+    if !invitation.known {
+        add!(
+            main,
+            "<p class=\"fine\">{}</p>\n",
+            escape(words.passkey_explained)
+        );
+    }
     main.push_str("<div class=\"actions\">\n");
     if invitation.known {
         button(&mut main, "enter", true, words.with_passkey);
@@ -324,13 +331,6 @@ fn invited(words: &Words, invitation: &Invitation, outside: Option<&str>) -> (St
         button(&mut main, "outside", false, &text);
     }
     main.push_str("</div>\n");
-    if !invitation.known {
-        add!(
-            main,
-            "<p class=\"fine\">{}</p>\n",
-            escape(words.passkey_explained)
-        );
-    }
     if let Some(team) = &invitation.team {
         let people = match team.people {
             1 => words.one_person.into(),

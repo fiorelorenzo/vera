@@ -8,7 +8,7 @@
  *   the compositor does that, and nothing is drawn again. Blinks are handed out one at a time, whatever the number of
  *   faces, and stop when the window is not in front or the battery is low.
  */
-import type { Detail, Drawing, Eyes } from "./drawings";
+import { type Detail, type Drawing, type Eyes, radial } from "./drawings";
 
 export type FaceState = "ready" | "working" | "waiting" | "done" | "stopped" | "asleep" | "listening";
 
@@ -164,12 +164,23 @@ export function eyeMarkup(drawing: Drawing, spec: Spec, lod: Detail, id: string)
 	);
 }
 
-/** Both eyes shut, drawn over the face and shown for the length of a blink. */
-export function lidMarkup(drawing: Drawing, lod: Detail): string {
+/**
+ * Both eyes shut, drawn over the face and shown for the length of a blink. Over a body that is lit, each lid takes the
+ * body's own light where it lies, so that no patch shows on the skin.
+ */
+export function lidMarkup(drawing: Drawing, lod: Detail, id: string): string {
 	const eyes = specs(drawing, lod)
-		.map((spec) => {
+		.map((spec, i) => {
 			const cover = opening({ ...spec, rx: spec.rx * 1.12, ry: spec.ry * 1.16 }, 0, 0, 0, 1).d;
-			return `<g transform="translate(${f(spec.x)} ${f(spec.y)})"><path d="${cover}" class="${drawing.lid ?? "fa"}"/><path d="${closedLine(spec, 1)}" class="lash"/></g>`;
+			let lit = "";
+			let paint = `class="${drawing.lid ?? "fa"}"`;
+			if (drawing.light && lod) {
+				/* The same light as the body's, seen from where this lid is. */
+				const [x, y, r] = drawing.light;
+				lit = radial(`${id}l${i}`, f(x - spec.x), f(y - spec.y), r);
+				paint = `fill="url(#${id}l${i})"`;
+			}
+			return `<g transform="translate(${f(spec.x)} ${f(spec.y)})">${lit}<path d="${cover}" ${paint}/><path d="${closedLine(spec, 1)}" class="lash"/></g>`;
 		})
 		.join("");
 	return `<g>${eyes}</g>`;
@@ -381,7 +392,7 @@ function draw(face: Alive, now: number) {
 		const open = opening(spec, upper, lower, face.slant.x, side);
 		eye.clip.setAttribute("d", open.d);
 		eye.sclera.setAttribute("d", open.d);
-		eye.rim.setAttribute("d", opening(spec, 0, 0, 0, side).d);
+		eye.rim.setAttribute("d", open.d);
 		const ir = Math.min(spec.rx, spec.ry) * IRIS;
 		const ix = gx * (spec.rx - ir) * 0.95;
 		const iy =
@@ -531,16 +542,8 @@ const GESTURES: ((face: Alive, now: number) => void)[] = [
 		face.restAt = now + 1100;
 	},
 	/* A stretch. */
-	(face, now) => {
+	(face) => {
 		face.squash.v -= 2.6;
-		face.upper.to = 0.4;
-		face.restAt = now + 500;
-	},
-	/* Pleased with itself. */
-	(face, now) => {
-		face.lower.to = 0.48;
-		face.upper.to = 0.18;
-		face.restAt = now + 800;
 	},
 	/* A shake. */
 	(face) => {
@@ -743,6 +746,8 @@ export function attach(root: Element, drawing: Drawing, lod: Detail): () => void
 	listen();
 	const face = made(root, drawing, lod);
 	faces.set(root, face);
+	/* Born in a window that is not in front, it waits for it like the others. */
+	root.toggleAttribute("data-paused", document.hidden || !document.hasFocus());
 	watch(root);
 	return () => {
 		observer?.unobserve(root);

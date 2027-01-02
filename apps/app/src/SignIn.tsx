@@ -112,7 +112,7 @@ export function SignIn({ access, arriving, onArrived }: { access: Outside; arriv
 			}}
 		>
 			<Face
-				look={{ colour: "sand", character: "pebble" }}
+				look={{ colour: "yellow", character: "pebble" }}
 				size="hero"
 				lively
 				mood={mood}

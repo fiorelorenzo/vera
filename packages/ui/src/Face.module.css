@@ -59,11 +59,12 @@
 	transform-origin: 50% 88%;
 	animation: breathe var(--move-breath) ease-in-out infinite;
 }
-.face[data-state="asleep"] {
+.face[data-state="asleep"][data-seen] {
 	animation-duration: var(--move-breath-asleep);
 }
+/* Over whatever set the animation going: nothing breathes in a window that is not in front. */
 .face[data-paused] {
-	animation-play-state: paused;
+	animation-play-state: paused !important;
 }
 @keyframes breathe {
 	50% {

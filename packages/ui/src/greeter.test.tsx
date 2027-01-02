@@ -12,10 +12,10 @@ import { lidMarkup } from "./faces/eyes";
 const FILE = join(import.meta.dirname, "../../../crates/server/assets/greeter.svg");
 
 test("the greeter of the server's pages is the pebble of the app", () => {
-	const { container } = render(<Face look={{ colour: "sand", character: "pebble" }} size="hero" />);
+	const { container } = render(<Face look={{ colour: "yellow", character: "pebble" }} size="hero" />);
 	const drawing = container.querySelector("svg > g")?.innerHTML ?? "";
 	/* The eyes, and the shut ones that blink over them, are each in a group that the page moves to look around. */
-	const lids = lidMarkup(DRAWINGS.pebble, 1).replace(/^<g>/, '<g class="look">');
+	const lids = lidMarkup(DRAWINGS.pebble, 1, "greeter").replace(/^<g>/, '<g class="look">');
 	const made = `<svg class="greeter" viewBox="-4 -4 108 112" aria-hidden="true">${drawing.replace(
 		'<g><g class="eye"',
 		'<g class="look"><g class="eye"',

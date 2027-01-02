@@ -57,7 +57,7 @@ function drawn(character: Character, lod: Detail, id: string) {
 		face:
 			(art.defs ? `<defs>${art.defs}</defs>` : "") +
 			`<g class="body">${art.back ?? ""}${art.body ?? ""}${art.front ?? ""}<g>${eyes}</g></g>`,
-		lids: lod < 2 ? lidMarkup(drawing, lod) : "",
+		lids: lod < 2 ? lidMarkup(drawing, lod, id) : "",
 	};
 }
 
