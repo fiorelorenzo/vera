@@ -255,13 +255,13 @@ section > [lang] > p + p {
 .code {
 	max-width: var(--text);
 	margin-block: 1rem;
-	padding: 1.125rem 1.25rem;
+	padding: 1.125rem 1rem;
 	white-space: pre-wrap;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
 	border-radius: var(--radius);
 	background: var(--surface);
 	font:
-		0.9375rem / 1.7 ui-monospace,
+		clamp(0.8rem, 3.4vw, 0.9375rem) / 1.7 ui-monospace,
 		"SFMono-Regular",
 		Menlo,
 		Consolas,
