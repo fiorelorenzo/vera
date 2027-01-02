@@ -589,6 +589,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 										onModels={openModels}
 										first={firstUse}
 										offer={list.conversations.length > 0 && <AccountOffer me={me} moment="days" />}
+										folders={folders}
 									/>
 									<Start {...start} me={me} folders={folders} />
 								</>

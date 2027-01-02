@@ -192,6 +192,7 @@ export const permission = (after: string, request: string, more: object = {}) =>
 			lasts: null,
 			cut: null,
 			why: null,
+			same: null,
 			...more,
 		},
 		closed: null,

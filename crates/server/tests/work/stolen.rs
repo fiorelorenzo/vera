@@ -79,6 +79,7 @@ async fn steal(walls: bool) {
             },
             host: None,
             may_work: std::sync::Arc::new(|_| Some(Default::default())),
+            shared_folders: std::sync::Arc::new(|| None),
             job: Job {
                 folder: computer.folder.0.clone(),
                 settings: None,

@@ -21,8 +21,8 @@ use vera_domain::person;
 use vera_protocol::{
     Account, AccountId, Approve, Approved, AskJoin, Code, Codes, ComputerId, DeviceKind,
     DeviceSession, Exchange, Invite, InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Left,
-    Missing, NewSession, Page, Passkey, PendingInvite, Permissions, Refusal, SessionId, SignedOut,
-    SpaceId, Unshare,
+    Missing, NewSession, Page, Passkey, PendingInvite, Permissions, Refusal, Rule, RuleId,
+    SessionId, SignedOut, SpaceId, Unshare,
 };
 
 /// Whoever holds the token of a session.
@@ -94,6 +94,24 @@ pub async fn set_permissions(
         .set_permission_defaults(me.account, &defaults)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The rules of the person, as their settings list them.
+pub async fn rules(State(app): State<App>, Signed(me): Signed) -> Result<Json<Vec<Rule>>, Fail> {
+    Ok(Json(app.db.rules(me.account).await?))
+}
+
+/// Takes a rule back.
+pub async fn forget_rule(
+    State(app): State<App>,
+    Trusted(me): Trusted,
+    Path(id): Path<RuleId>,
+) -> Result<StatusCode, Fail> {
+    if app.db.forget_rule(me.account, id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(UNKNOWN)
+    }
 }
 
 /// The address the caller is seen at. A computer asks over each family of addresses it has: behind a router it cannot

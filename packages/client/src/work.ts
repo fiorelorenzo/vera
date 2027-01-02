@@ -18,6 +18,7 @@ import type { WorkChange } from "./generated/WorkChange";
 import type { WorkState } from "./generated/WorkState";
 import { type Failed, type Stop, watch } from "./watch";
 
+export type { Act } from "./generated/Act";
 export type { Agent } from "./generated/Agent";
 export type { AgentId } from "./generated/AgentId";
 export type { Ask } from "./generated/Ask";
@@ -52,7 +53,10 @@ export type { Query } from "./generated/Query";
 export type { RefusedAction } from "./generated/RefusedAction";
 export type { Reply } from "./generated/Reply";
 export type { RequestId } from "./generated/RequestId";
+export type { Rule } from "./generated/Rule";
+export type { RuleId } from "./generated/RuleId";
 export type { Running } from "./generated/Running";
+export type { Same } from "./generated/Same";
 export type { SharedFolder } from "./generated/SharedFolder";
 export type { StepResult } from "./generated/StepResult";
 export type { Team } from "./generated/Team";
@@ -145,6 +149,14 @@ export const stop = (conversation: ConversationId) => invoke<void>("stop", { con
 /** Yes or no to the call of one permission, once. Until the server has it, it is in `sending`. */
 export const decide = (conversation: ConversationId, request: RequestId, decision: Decision) =>
 	invoke<void>("decide", { conversation, request, decision });
+
+/** Yes to the folder the agent proposed in a request: the work goes on there. */
+export const workIn = (conversation: ConversationId, request: RequestId, folder: JobFolder) =>
+	invoke<void>("work_in", { conversation, request, folder });
+
+/** Yes or no to the rule proposed after a request. */
+export const answerOffer = (conversation: ConversationId, request: RequestId, given: boolean) =>
+	invoke<void>("answer_offer", { conversation, request, given });
 
 export const answer = (conversation: ConversationId, request: RequestId, answers: Reply[]) =>
 	invoke<void>("answer", { conversation, request, answers });

@@ -31,7 +31,7 @@ const all = words({
 		ways: "Accesso",
 		waysMore: "impronta passkey google password email account entrare codici",
 		permissions: "Permessi",
-		permissionsMore: "auto yolo chiedi autorizzazioni comandi",
+		permissionsMore: "auto yolo chiedi autorizzazioni comandi regole",
 		connect: "Collega un account",
 		speed: "Veloce o migliore",
 		kinds: "Scegli un modello per ogni lavoro",
@@ -43,6 +43,7 @@ const all = words({
 		auto: "Auto: chiede solo quando serve",
 		yolo: "Yolo: lavora senza chiedere",
 		ask: "Chiedi: aspetta il tuo sì",
+		rules: "Le regole: cosa passa senza chiedere",
 	},
 	en: {
 		title: "Settings",
@@ -65,7 +66,7 @@ const all = words({
 		ways: "Signing in",
 		waysMore: "fingerprint passkey google password email account codes",
 		permissions: "Permissions",
-		permissionsMore: "auto yolo ask commands",
+		permissionsMore: "auto yolo ask commands rules",
 		connect: "Connect an account",
 		speed: "Fast or better",
 		kinds: "Choose a model for each kind of work",
@@ -77,6 +78,7 @@ const all = words({
 		auto: "Auto: asks only when it matters",
 		yolo: "Yolo: works without asking",
 		ask: "Ask: waits for your yes",
+		rules: "Rules: what passes without asking",
 	},
 });
 
@@ -103,6 +105,7 @@ const THINGS = {
 	auto: "permissions",
 	yolo: "permissions",
 	ask: "permissions",
+	rules: "permissions",
 } as const satisfies Record<string, Listed>;
 export type Thing = keyof typeof THINGS;
 

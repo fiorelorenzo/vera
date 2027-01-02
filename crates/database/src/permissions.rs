@@ -1,6 +1,6 @@
 //! The modes of conversations and what a person wants for new ones.
 
-use sqlx::types::Uuid;
+use sqlx::{PgConnection, types::Uuid};
 
 use crate::{
     Database, Error, Result,
@@ -109,69 +109,79 @@ impl Database {
         let Some((mut tx, _)) = self.acting(me, conversation, action).await? else {
             return Ok(());
         };
-        let before: Option<(Option<Uuid>, String)> =
-            sqlx::query_as("select computer_id, path from job_folder where conversation_id = $1")
-                .bind(conversation.0)
-                .fetch_optional(&mut *tx)
-                .await?;
-        let after = folder
-            .as_ref()
-            .map(|folder| (Some(folder.computer.0), folder.path.clone()));
-        if before == after {
-            remember(&mut tx, conversation, action, None).await?;
-            tx.commit().await?;
-            return Ok(());
-        }
-        let reset: Option<String> = sqlx::query_scalar(
-            "update conversation set mode = default_mode() where id = $1 and mode <> default_mode()
-             returning mode",
-        )
-        .bind(conversation.0)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if let Some(reset) = reset {
-            let said = What::Mode {
-                mode: mode(&reset)?,
-                by: me,
-            };
-            let n = append(&mut tx, conversation, &said).await?;
-            sqlx::query("update conversation set mode_changed = $2 where id = $1")
-                .bind(conversation.0)
-                .bind(n)
-                .execute(&mut *tx)
-                .await?;
-        }
-        match folder {
-            Some(folder) => {
-                if folder.path.is_empty() || folder.path.chars().count() > 4096 {
-                    return Err(Error::No(Refusal::TooLong));
-                }
-                let kept = sqlx::query(
-                    "insert into job_folder (conversation_id, account_id, computer_id, path)
-                     select c.id, me(), k.id, $3 from conversation c
-                         join computer k on k.id = $2 and k.account_id = me()
-                     where c.id = $1 and coalesce(c.computer_id, k.id) = k.id
-                     on conflict (conversation_id)
-                         do update set computer_id = excluded.computer_id, path = excluded.path",
-                )
-                .bind(conversation.0)
-                .bind(folder.computer.0)
-                .bind(folder.path)
-                .execute(&mut *tx)
-                .await?;
-                if kept.rows_affected() == 0 {
-                    return Err(Error::No(Refusal::Unknown));
-                }
-            }
-            None => {
-                sqlx::query("delete from job_folder where conversation_id = $1")
-                    .bind(conversation.0)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-        }
+        choose_folder(&mut tx, me, conversation, folder).await?;
         remember(&mut tx, conversation, action, None).await?;
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Where the agent of a conversation works from now on, which its caller holds for its author. The same place again
+/// changes nothing; another is another place, and the mode goes back to theirs.
+pub(crate) async fn choose_folder(
+    tx: &mut PgConnection,
+    me: AccountId,
+    conversation: ConversationId,
+    folder: Option<JobFolder>,
+) -> Result<()> {
+    let before: Option<(Option<Uuid>, String)> =
+        sqlx::query_as("select computer_id, path from job_folder where conversation_id = $1")
+            .bind(conversation.0)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let after = folder
+        .as_ref()
+        .map(|folder| (Some(folder.computer.0), folder.path.clone()));
+    if before == after {
+        return Ok(());
+    }
+    let reset: Option<String> = sqlx::query_scalar(
+        "update conversation set mode = default_mode() where id = $1 and mode <> default_mode()
+         returning mode",
+    )
+    .bind(conversation.0)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(reset) = reset {
+        let said = What::Mode {
+            mode: mode(&reset)?,
+            by: me,
+        };
+        let n = append(tx, conversation, &said).await?;
+        sqlx::query("update conversation set mode_changed = $2 where id = $1")
+            .bind(conversation.0)
+            .bind(n)
+            .execute(&mut *tx)
+            .await?;
+    }
+    match folder {
+        Some(folder) => {
+            if folder.path.is_empty() || folder.path.chars().count() > 4096 {
+                return Err(Error::No(Refusal::TooLong));
+            }
+            let kept = sqlx::query(
+                "insert into job_folder (conversation_id, account_id, computer_id, path)
+                 select c.id, me(), k.id, $3 from conversation c
+                     join computer k on k.id = $2 and k.account_id = me()
+                 where c.id = $1 and coalesce(c.computer_id, k.id) = k.id
+                 on conflict (conversation_id)
+                     do update set computer_id = excluded.computer_id, path = excluded.path",
+            )
+            .bind(conversation.0)
+            .bind(folder.computer.0)
+            .bind(folder.path)
+            .execute(&mut *tx)
+            .await?;
+            if kept.rows_affected() == 0 {
+                return Err(Error::No(Refusal::Unknown));
+            }
+        }
+        None => {
+            sqlx::query("delete from job_folder where conversation_id = $1")
+                .bind(conversation.0)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    Ok(())
 }

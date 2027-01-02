@@ -61,6 +61,8 @@ pub enum Note {
     },
     /// Which models do each kind of work changed for this person.
     Models { account: AccountId },
+    /// The rules that hold on a computer changed.
+    Rules { computer: ComputerId },
     /// The folder chosen for a conversation the computer has changed.
     Folder {
         computer: ComputerId,
@@ -133,6 +135,9 @@ impl Note {
             },
             "session" => Self::Session {
                 session: SessionId(id()?),
+            },
+            "rules" => Self::Rules {
+                computer: ComputerId(id()?),
             },
             "mode" => Self::Mode {
                 computer: ComputerId(id()?),

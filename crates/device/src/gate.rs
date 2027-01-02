@@ -21,7 +21,7 @@ use vera_protocol::{
     APP_SCHEME, Account, AccountId, AgentId, Approve, Approved, AskNumbers, Code, Codes,
     ComputerId, DeviceKind, DeviceSession, Enter, Entered, Exchange, Invitation, JoinAsking,
     JoinCode, Joined, Left, Look, Made, NewAgent, NewLook, NewSession, Page, Passkey, Permissions,
-    Proof, SessionId, System, Unshare, WaysIn,
+    Proof, Rule, RuleId, SessionId, System, Unshare, WaysIn,
 };
 #[cfg(unix)]
 use vera_protocol::{EnterAsOwner, Owner as Person};
@@ -1270,6 +1270,18 @@ impl Gate {
             }
             done => done,
         }
+    }
+
+    /// The rules of the person that hold now.
+    pub async fn rules(&self) -> Result<Vec<Rule>, Failure> {
+        self.ask(Method::GET, "/api/permissions/rules", None::<&()>)
+            .await
+    }
+
+    /// Takes a rule back.
+    pub async fn forget_rule(&self, rule: RuleId) -> Result<(), Failure> {
+        let path = format!("/api/permissions/rules/{}", rule.0);
+        self.done(Method::DELETE, &path, None::<&()>).await
     }
 
     /// The computer that shows this code.

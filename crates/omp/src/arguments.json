@@ -16,6 +16,7 @@
 	"learn": {"paths": [], "other": ["context", "memory", "skill"]},
 	"manage_skill": {"paths": [], "other": ["action", "body", "description", "name"]},
 	"new_context": {"paths": [], "other": []},
+	"propose_folder": {"paths": [], "other": ["folder"]},
 	"read": {"paths": ["path"], "other": ["offset", "limit", "start_line", "end_line", "startLine", "endLine", "from", "to", "lines", "line_range", "lineRange", "view_range", "viewRange", "range", "raw"]},
 	"recall": {"paths": [], "other": ["query"]},
 	"reflect": {"paths": [], "other": ["context", "query"]},

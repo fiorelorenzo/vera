@@ -22,7 +22,7 @@ import {
 	useWords,
 	words,
 } from "@vera/ui";
-import { useContext, useState } from "react";
+import { useCallback, useContext, useRef, useState } from "react";
 import look from "./Folder.module.css";
 import { failureOf, failures } from "./failures";
 import { type Choice, named, same } from "./folders";
@@ -32,16 +32,16 @@ const all = words({
 	it: {
 		work: "Lavora in una cartella",
 		drop: "Togli la cartella",
-		copy: "In una copia, torna come commit",
+		copy: "In una copia: i tuoi file non cambiano",
 		direct: "Scrive direttamente qui",
 		new: "Nuova cartella",
 		share: "Condividi cartella",
 		yes: "Condividi",
 		no: "Annulla",
-		repository: "È un progetto git: gli agenti lavorano su una copia, che torna come commit.",
+		repository: "È un progetto git: gli agenti lavorano su una copia, i tuoi file non cambiano.",
 		project: "È dentro il progetto git",
 		whole:
-			"Gli agenti lavorano su una copia di tutto il progetto, con tutta la sua storia, partendo da questa cartella. Torna come commit.",
+			"Gli agenti lavorano su una copia di tutto il progetto, con tutta la sua storia, partendo da questa cartella. I tuoi file non cambiano.",
 		plain: "Gli agenti scrivono direttamente in questa cartella.",
 		keys: "Contiene chiavi o password: gli agenti potranno leggerle.",
 		programs: "Contiene programmi che esegui: gli agenti potrebbero cambiarli.",
@@ -54,16 +54,16 @@ const all = words({
 	en: {
 		work: "Work in a folder",
 		drop: "Stop using the folder",
-		copy: "In a copy, comes back as commits",
+		copy: "In a copy: your files don't change",
 		direct: "Writes directly here",
 		new: "New folder",
 		share: "Share a folder",
 		yes: "Share",
 		no: "Cancel",
-		repository: "It is a git project: agents work on a copy, which comes back as commits.",
+		repository: "It is a git project: agents work on a copy, your files don't change.",
 		project: "It is inside the git project",
 		whole:
-			"Agents work on a copy of the whole project, with all its history, starting in this folder. It comes back as commits.",
+			"Agents work on a copy of the whole project, with all its history, starting in this folder. Your files don't change.",
 		plain: "Agents write directly in this folder.",
 		keys: "It holds keys or passwords: agents will be able to read them.",
 		programs: "It holds programs you run: agents could change them.",
@@ -103,43 +103,10 @@ export function FolderButton({
 	on?: ComputerId | undefined;
 }) {
 	const say = useWords(all);
-	const said = useWords(failures);
-	const language = useContext(LanguageContext);
-	const [asked, setAsked] = useState<FolderLook>();
-	const [busy, setBusy] = useState(false);
-	const [refused, setRefused] = useState<string>();
-	/* From the press until the picker answers, which after the choice is the computer looking at the folder. */
-	const [picking, setPicking] = useState(false);
-	const looking = useWaiting(picking);
+	const fresh = useNewFolder(folders);
 	const local = folders.here.local?.id;
-	const here = on === undefined || on === local ? local : undefined;
+	const here = on === undefined || on === local;
 	const several = new Set(choices.map((choice) => choice.computer)).size > 1;
-
-	const why = (error: unknown) => (typeof error === "string" && error ? error : said[failureOf(error)]);
-	const pick = async () => {
-		setPicking(true);
-		try {
-			const found = await pickFolder(language);
-			if (found) setAsked(found);
-		} catch (error) {
-			setRefused(why(error));
-		}
-		setPicking(false);
-	};
-	const share = async (found: FolderLook) => {
-		if (!here) return;
-		setBusy(true);
-		try {
-			await shareFolder(language);
-			await folders.here.readLocal();
-			choose({ computer: here, path: found.path });
-			announce(say.shared);
-		} catch (error) {
-			setRefused(why(error));
-		}
-		setBusy(false);
-		setAsked(undefined);
-	};
 
 	const items: MenuItem[] = choices.map((choice) => ({
 		id: `${choice.computer} ${choice.path}`,
@@ -149,7 +116,8 @@ export function FolderButton({
 		checked: same(chosen, choice),
 		onSelect: () => choose(choice),
 	}));
-	if (here) items.push({ id: "new", label: say.new, art: <Icon name="plus" />, onSelect: pick });
+	if (here && local)
+		items.push({ id: "new", label: say.new, art: <Icon name="plus" />, onSelect: () => fresh.pick(choose) });
 	if (items.length === 0) return null;
 
 	return (
@@ -165,13 +133,68 @@ export function FolderButton({
 						className={look.button}
 						aria-label={say.work}
 						title={say.work}
-						aria-busy={picking || undefined}
+						aria-busy={fresh.busy || undefined}
 					>
-						{looking ? <Dots /> : <Icon name="folder" />}
+						{fresh.looking ? <Dots /> : <Icon name="folder" />}
 					</button>
 				)}
 			/>
-			<Dialog open={!!asked} onClose={() => !busy && setAsked(undefined)} title={say.share}>
+			{fresh.dialogs}
+		</>
+	);
+}
+
+/**
+ * A new folder from the system's picker, on the computer's own app only, shared by a yes in its dialog and then
+ * taken by whoever asked for it. The dialogs are drawn where the caller puts them.
+ */
+export function useNewFolder(folders: Folders) {
+	const say = useWords(all);
+	const said = useWords(failures);
+	const language = useContext(LanguageContext);
+	const [asked, setAsked] = useState<FolderLook>();
+	const [sharing, setSharing] = useState(false);
+	const [refused, setRefused] = useState<string>();
+	/* From the press until the picker answers, which after the choice is the computer looking at the folder. */
+	const [picking, setPicking] = useState(false);
+	const looking = useWaiting(picking);
+	const take = useRef<(folder: JobFolder) => void>(undefined);
+	const local = folders.here.local?.id;
+
+	const why = (error: unknown) => (typeof error === "string" && error ? error : said[failureOf(error)]);
+	// The same function from one drawing to the next: the cards that offer it are not drawn anew.
+	const pick = useCallback(
+		async (then: (folder: JobFolder) => void) => {
+			take.current = then;
+			setPicking(true);
+			try {
+				const found = await pickFolder(language);
+				if (found) setAsked(found);
+			} catch (error) {
+				setRefused(typeof error === "string" && error ? error : said[failureOf(error)]);
+			}
+			setPicking(false);
+		},
+		[language, said],
+	);
+	const share = async (found: FolderLook) => {
+		if (!local) return;
+		setSharing(true);
+		try {
+			await shareFolder(language);
+			await folders.here.readLocal();
+			take.current?.({ computer: local, path: found.path });
+			announce(say.shared);
+		} catch (error) {
+			setRefused(why(error));
+		}
+		setSharing(false);
+		setAsked(undefined);
+	};
+
+	const dialogs = (
+		<>
+			<Dialog open={!!asked} onClose={() => !sharing && setAsked(undefined)} title={say.share}>
 				{asked && (
 					<>
 						<p className={look.path}>{asked.path}</p>
@@ -190,10 +213,10 @@ export function FolderButton({
 						{asked.programs && <Notice tone="warning">{say.programs}</Notice>}
 						{asked.network && <Notice tone="warning">{say.network}</Notice>}
 						<div className={look.choice}>
-							<Button kind="quiet" data-autofocus disabled={busy} onClick={() => setAsked(undefined)}>
+							<Button kind="quiet" data-autofocus disabled={sharing} onClick={() => setAsked(undefined)}>
 								{say.no}
 							</Button>
-							<Button kind="main" busy={busy} onClick={() => share(asked)}>
+							<Button kind="main" busy={sharing} onClick={() => share(asked)}>
 								{say.yes}
 							</Button>
 						</div>
@@ -210,6 +233,7 @@ export function FolderButton({
 			</Dialog>
 		</>
 	);
+	return { computer: local, pick, busy: picking, looking, dialogs };
 }
 
 /** The folder chosen, over the field, which can be taken away. */

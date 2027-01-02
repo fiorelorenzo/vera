@@ -2,6 +2,7 @@ import { type Permissions as Defaults, permissions, setPermissions } from "@vera
 import { ChoiceCards, Skeleton, useWaiting, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import look from "./Permissions.module.css";
+import { Rules } from "./Rules";
 
 const all = words({
 	it: {
@@ -87,6 +88,7 @@ export function Permissions() {
 			{defaults.mode === "yolo" && <p>{say.shared}</p>}
 			{defaults.mode !== "ask" && <p>{say[`${defaults.mode}Risk`]}</p>}
 			<p role="status">{problem ? say[problem] : ""}</p>
+			<Rules />
 		</section>
 	);
 }

@@ -1115,6 +1115,19 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
             Some(link::Permit { project })
         })
     };
+    // The folders shared now that an agent may propose: never the usual one, where work goes with no choice.
+    let shared_folders: link::SharedFolders = {
+        let (data, may_work) = (data.clone(), may_work.clone());
+        Arc::new(move || {
+            let record = data.record().ok().flatten()?;
+            let more = record.more.iter();
+            Some(
+                more.filter(|folder| may_work(folder).is_some())
+                    .cloned()
+                    .collect(),
+            )
+        })
+    };
     let link = Link {
         server: record.server.clone(),
         token,
@@ -1126,6 +1139,7 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
         },
         job,
         may_work,
+        shared_folders,
         host: Some(Host {
             heard: heard_by,
             machine,

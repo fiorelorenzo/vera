@@ -290,6 +290,29 @@ describe("settings", () => {
 		await page.done();
 	}, 30_000);
 
+	test("a rule is taken back in its row, by the keys, with no window over the page", async () => {
+		const rule = {
+			id: "k1",
+			act: { act: "command", line: "pnpm test" },
+			folder: "/srv/studio-nord",
+			computer: "Portatile",
+			agent: "Elia",
+			until: Date.UTC(2027, 1, 1),
+			used: 0,
+		};
+		const page = await open({ state: world({ rules: [rule] }) }, { width: 390 });
+		await settings(page);
+		await press(page, "Permessi", "[data-settings-pages] button");
+		await has(page, "Senza chiedere");
+		await page.focus("[aria-label='Togli la regola: pnpm test']");
+		await page.keyboard.press("Enter");
+		await announced(page, "Regola tolta.");
+		expect(await calls(page, "forget_rule")).toHaveLength(1);
+		expect(await page.$("dialog[open]")).toBeNull();
+		expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Senza chiedere");
+		await page.done();
+	}, 30_000);
+
 	test("the fingerprint is kept and taken away here, and codes are made with numbers", async () => {
 		const page = await open({ state: world() });
 		await settings(page);
