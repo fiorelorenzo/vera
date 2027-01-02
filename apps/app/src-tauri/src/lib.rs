@@ -94,6 +94,14 @@ pub fn run() {
             // What the system keeps for the app is under the app's own name: a build of another name has its own.
             let keychain = Keychain::new(&app.config().identifier);
             let door = Door::open(folder, keychain);
+            // A model account that a browser has just connected: the app comes back in front of it.
+            let mut connected = door.gate.model_connections();
+            let front = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                while connected.changed().await.is_ok() {
+                    show(&front);
+                }
+            });
             app.manage(door);
             app.manage(files::Saved::default());
             files::forget_handed(app.handle());
