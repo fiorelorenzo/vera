@@ -173,6 +173,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2027-01-02 | Everything lost | Changes the rule of 1 January. With the mail the person is in at once, and passwords and accounts open after 7 days. Without the mail too, a code saved before |
 | 2027-01-02 | An invitation | The same page, with Google or the mail, and the person is in the team. Their chats and passwords stay their own |
 | 2027-01-02 | The whole experience | Fluid and intuitive. Waiting is always shown by motion, in one way everywhere |
+| 2027-01-02 | A new agent | It comes ready, with a name and a look: the first is Vera, and one press makes it |
 | 2027-01-02 | The repository | It presents itself well, and its documents follow every product choice |
 | 2027-01-02 | A program that gets in | Today says at once that a program signed in as the person, with one act to send it away and one to say it is theirs |
 
@@ -222,6 +223,8 @@ No question about the account opens by itself: an invitation and the offer of th
 **On a Mac where Vera runs whole,** the first opening asks the name, filled in as the Mac knows it, with one line on what is missed and one button, and the same press connects the computer. Where that server can also send mail or has Google, the account comes first, with "Try without an account" under it. A small mark says Vera is only on this Mac.
 
 **Decided on 2 January, not built yet:** a code shown by the old phone and framed by the new one, which opens everything at once; and proposing an account later to whoever has none, keeping what is on the Mac.
+
+**A new agent comes ready.** The name and the look are already there, so that one press makes it; writing over the name or touching another look changes it, and "Another one" offers another pair. The first is Vera, the yellow pebble who greeted the person at the door. Each one after has a short name nobody of theirs has, and a colour and a figure far from those in use. Its chat opens with one line in its voice on what it can do on the computer, and two things to try, each one press. The line is the app's own: no model writes it, and it costs nothing.
 
 **The design.** The person picks the first job, and the app asks only for what that job needs. The agent wakes up during the setup, and its name and look are chosen while it does the first job, so the wait is used. Someone who is not technical is not asked about models. On a computer that already has omp, the app offers to import accounts, skills, rules, the reviewer and conversations without changing the original. An invited person sees who pays, what the team can see and what stays private.
 
