@@ -235,6 +235,7 @@ export const Jobs = memo(function Jobs({
 							key={"message" in returned.asked ? returned.asked.message : returned.conversation}
 							of={returned.asked.kind === "message" ? "message" : "conversation"}
 							text={returned.text}
+							files={returned.files}
 							why={returned.why}
 							onRewrite={() => onRewrite(returned)}
 							onRemove={() => dismiss(returned.asked)}

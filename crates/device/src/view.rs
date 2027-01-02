@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use vera_domain::conversation::{Did, Message, Pending, State, Work};
 use vera_protocol::{
-    AccountId, Agent, Ask, Asked, Computer, ComputerId, ConversationId, FromDevice, MessageId, Now,
-    ProgramDevice, Refusal, Review, Running, Space, Summary,
+    AccountId, Agent, Ask, Asked, Computer, ComputerId, ConversationId, FileId, FileRef,
+    FromDevice, MessageId, Now, ProgramDevice, Refusal, Review, Running, Space, Summary,
 };
 
 use crate::Error;
@@ -89,6 +89,8 @@ pub struct Draft {
     /// Nothing for the field that starts a new conversation.
     pub conversation: Option<ConversationId>,
     pub text: String,
+    /// The files attached in the field, in their order.
+    pub files: Vec<FileRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -98,7 +100,13 @@ pub struct Returned {
     pub conversation: ConversationId,
     /// The text of the message, or the title of the conversation that was not started.
     pub text: String,
+    /// The files of the message, which are still on this device.
+    pub files: Vec<FileRef>,
     pub why: Refusal,
+    /// The one the server refused, when it was a file. Not kept: after the app starts again it is not said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub refused_file: Option<FileId>,
 }
 
 /// How the messages of a conversation changed. Applied in order to what the page holds.
@@ -201,6 +209,8 @@ pub enum Problem {
     Keychain,
     /// Another program has the copy open.
     InUse,
+    /// What was asked is on the server, and there is no line to it.
+    Offline,
 }
 
 impl From<&Error> for Problem {
@@ -210,6 +220,7 @@ impl From<&Error> for Problem {
             Error::InUse => Self::InUse,
             Error::Unknown => Self::Unknown,
             Error::TooLong => Self::TooLong,
+            Error::Offline => Self::Offline,
             Error::Address => Self::SignedOut,
             Error::Damaged
             | Error::Storage(_)
@@ -225,6 +236,7 @@ pub(crate) struct Held {
     id: MessageId,
     state: State,
     length: usize,
+    sending: Option<u8>,
 }
 
 impl Held {
@@ -233,6 +245,7 @@ impl Held {
             id: message.id,
             state: message.state,
             length: message.text.len(),
+            sending: message.sending,
         }
     }
 }
@@ -359,7 +372,7 @@ pub(crate) fn changes(
         .enumerate()
     {
         let length = message.text.len();
-        if held.id == message.id && held.state == message.state {
+        if held.id == message.id && held.state == message.state && held.sending == message.sending {
             if held.length == length {
                 continue;
             }

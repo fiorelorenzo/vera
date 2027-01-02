@@ -69,6 +69,78 @@ pub enum Event {
     Settled(Turn),
     /// The process is gone. `None` when it was asked to.
     Closed(Option<String>),
+    /// The agent hands the person a file: answered with [`crate::Session::given`].
+    Give(Give),
+    /// The file of a [`Give`], read by whoever runs the session, on its way to the person.
+    Handing(Handing),
+}
+
+/// A file the agent says it made for the person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Give {
+    pub id: String,
+    /// An absolute path, as the session names it.
+    pub path: String,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Handing {
+    /// The [`Give`] it answers.
+    pub id: String,
+    pub name: String,
+    pub content: std::sync::Arc<Vec<u8>>,
+}
+
+/// Never the content: an event is written in logs as it is.
+impl std::fmt::Debug for Handing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Handing")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("bytes", &self.content.len())
+            .finish()
+    }
+}
+
+/// What became of a file the agent handed over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handed {
+    Given,
+    /// There is no such file, or it is not a file.
+    NotAFile,
+    /// It is not one of the job's own: outside its folder, or reached through a link.
+    Outside,
+    TooLarge,
+    /// It did not reach the server.
+    NotSent,
+}
+
+impl Handed {
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Given => "given",
+            Self::NotAFile => "not_a_file",
+            Self::Outside => "outside",
+            Self::TooLarge => "too_large",
+            Self::NotSent => "not_sent",
+        }
+    }
+}
+
+/// How words reach a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Say,
+    Steer,
+    Queue,
+}
+
+/// A picture that goes with words, by the path the session reads it at.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Picture {
+    pub path: std::path::PathBuf,
+    #[serde(rename = "mimeType")]
+    pub mime: &'static str,
 }
 
 /// What a turn left for the person to look at.

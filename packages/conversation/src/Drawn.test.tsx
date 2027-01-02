@@ -139,6 +139,7 @@ const DID: { [K in Work["did"]]: object } = {
 	notice: { did: "notice", notice: NOTICES.skipped },
 	runs_later: { did: "runs_later", files: [{ path: "package.json", at: 0, aside: null }] },
 	changed: { did: "changed", files: 2, added: 3, removed: 1 },
+	gave: { did: "gave", files: [{ id: "f", name: "file-18.pdf", bytes: 1, media: "pdf" }] },
 	unknown: { did: "unknown" },
 };
 
@@ -171,6 +172,7 @@ const MISSING: { [K in Missing["missing"]]: Extract<Missing, { missing: K }> } =
 /** Where each kind of event of the protocol ends up on the screen. */
 const EVENTS: Record<Event["what"], "messages" | "a mark of a message" | "work" | "behind"> = {
 	said: "messages",
+	gave: "work",
 	began: "messages",
 	ended: "messages",
 	pending: "a mark of a message",

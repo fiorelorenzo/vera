@@ -1,6 +1,7 @@
 import type { Message, MessageId, Work } from "@vera/client";
 import { Dots, Face, IconButton, type Look, useWords, words } from "@vera/ui";
 import { Fragment, memo } from "react";
+import { Attached } from "./Attached";
 import { read as readComments } from "./comments";
 import { inParts, Markdown } from "./Markdown";
 import look from "./Messages.module.css";
@@ -268,7 +269,10 @@ const Row = memo(
 			>
 				{!mine && face && first && <Face look={face} state={writing ? "working" : "ready"} />}
 				<span className="unseen">{mine ? say.you : agent}</span>
-				{mine ? <Mine text={message.text} /> : <Markdown text={message.text} />}
+				{message.files.length > 0 && (
+					<Attached files={message.files} mine={mine} sending={message.sending ?? undefined} />
+				)}
+				{mine ? message.text && <Mine text={message.text} /> : <Markdown text={message.text} />}
 				{mark && mine && <Standing mark={mark} message={message} onSendNow={onSendNow} onTakeBack={onTakeBack} />}
 				{writing && (
 					<span className={look.writing} role="img" aria-label={say.writing}>

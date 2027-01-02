@@ -1,6 +1,7 @@
 {
 	"answer_comment": {"paths": [], "other": ["id", "answer"]},
 	"ask": {"paths": [], "other": ["questions"]},
+	"give_file": {"paths": ["path"], "other": []},
 	"ast_edit": {"paths": ["paths"], "other": ["ops"]},
 	"ast_grep": {"paths": ["path"], "other": ["pat", "lang", "skip"]},
 	"bash": {"paths": ["cwd"], "other": ["command", "notify", "timeout", "env", "pty", "name", "ready"]},

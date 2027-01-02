@@ -591,7 +591,7 @@ function FileView({ file, load, unsaved, version, ...comments }: Omit<FileProps,
 			</div>
 		);
 	}
-	const size = (bytes: number | null) => (bytes === null ? "" : formats.bytes(bytes));
+	const size = (bytes: number | null) => (bytes === null ? "" : formats.size(bytes));
 	const sizes = [size(diff.size_before), size(diff.size)].filter(Boolean).join(" → ");
 	const said = (text: string) => <p className={look.said}>{text}</p>;
 	if (file.content === "picture") {

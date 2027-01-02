@@ -335,7 +335,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 							{notice.to.map((one) => (
 								<li key={`${one.host}:${one.port}`}>
 									<code>{`${one.host}:${one.port}`}</code>
-									{`: ${format.bytes(one.sent)} ${say.sent}, ${format.bytes(one.received)} ${say.received}`}
+									{`: ${format.size(one.sent)} ${say.sent}, ${format.size(one.received)} ${say.received}`}
 								</li>
 							))}
 						</ul>

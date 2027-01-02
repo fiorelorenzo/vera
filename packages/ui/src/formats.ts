@@ -14,8 +14,8 @@ export type Formats = {
 	time(at: number): string;
 	/** A day without its year, and the time. */
 	dateTime(at: number): string;
-	/** A number of bytes, in the unit a person reads it in. */
-	bytes(value: number): string;
+	/** A size in bytes, in the unit that keeps it short. */
+	size(bytes: number): string;
 };
 
 function make(language: Language): Formats {
@@ -32,6 +32,9 @@ function make(language: Language): Formats {
 		minute: "2-digit",
 	});
 	const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+	const unit = (unit: "kilobyte" | "megabyte", digits: number) =>
+		new Intl.NumberFormat(locale, { style: "unit", unit, maximumFractionDigits: digits });
+	const [kilo, mega] = [unit("kilobyte", 0), unit("megabyte", 1)];
 	const written = (format: Intl.DateTimeFormat, at: number) => {
 		// By the calendar and not by 24 hours: a day of the change of the clocks is longer or shorter.
 		const yesterday = new Date();
@@ -69,12 +72,8 @@ function make(language: Language): Formats {
 		weekday: (at) => written(weekday, at),
 		time: (at) => time.format(at),
 		dateTime: (at) => written(dateTime, at),
-		bytes: (value) =>
-			value < 1000
-				? `${value} B`
-				: value < 1_000_000
-					? `${Math.round(value / 1000)} kB`
-					: `${Math.round(value / 1_000_000)} MB`,
+		size: (bytes) =>
+			bytes < 1024 * 1000 ? kilo.format(Math.max(1, Math.round(bytes / 1024))) : mega.format(bytes / 1024 / 1024),
 	};
 }
 

@@ -1,5 +1,6 @@
 import type { Work } from "@vera/client";
 import { memo, type ReactNode } from "react";
+import { Attached } from "./Attached";
 import { type Helper, Helpers } from "./Helpers";
 import { ModeLine } from "./Mode";
 import { ChangedLine, NoticeLine, RunsLater, StopLine, TurnLine, Unknown } from "./Notes";
@@ -45,6 +46,8 @@ function one(
 			return <RunsLater key={work.n} work={work} />;
 		case "changed":
 			return <ChangedLine key={work.n} work={work} />;
+		case "gave":
+			return <Attached key={work.n} files={work.files} />;
 		case "unknown":
 			return <Unknown key={work.n} />;
 		default:

@@ -195,7 +195,7 @@ pub(crate) struct Place {
     /// of, that part.
     pub folder: PathBuf,
     /// The whole of what the job works in: the copy, where `folder` may not be there until the files are.
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     /// The temporary folder of the job, as this computer names it.
     pub temporary: PathBuf,
     /// What the agent is told of where it works.
@@ -318,6 +318,28 @@ pub(crate) fn left_behind(conversation: &Path) -> ((Vec<Later>, u32), Vec<Unchec
 }
 
 impl Place {
+    /// The name and content of a file the agent hands the person: one of the folder of the job or of its temporary
+    /// folder, see [`crate::files::handed`].
+    pub(crate) fn handed(&self, path: &str) -> Result<(String, Vec<u8>), vera_omp::Handed> {
+        // Linux shows the temporary folder of a walled job as /tmp.
+        let seen = if self.walled && cfg!(target_os = "linux") {
+            PathBuf::from("/tmp")
+        } else {
+            self.temporary
+                .canonicalize()
+                .unwrap_or_else(|_| self.temporary.clone())
+        };
+        crate::files::handed(
+            path,
+            &[
+                // Only from the top of what it works in: `folder` is inside it, and opened by its own path it could be
+                // behind a link the job put above it.
+                (&self.root, &self.root),
+                (&seen, &self.temporary),
+            ],
+        )
+    }
+
     /// A command run inside the wall of the job, with what a command of the job has around it.
     fn inside(&self, program: &Path) -> Command {
         let mut command = match self.wall.split_first() {

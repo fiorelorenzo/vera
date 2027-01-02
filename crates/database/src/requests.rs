@@ -153,9 +153,20 @@ impl Database {
         let words = own_words(&mut tx, me, conversation, message).await?;
         if let (None, true, Some(what)) = (&words.fate, words.held, &words.what) {
             let say = match parsed(what)? {
-                Order::Say { message, text } | Order::Queue { message, text } => {
-                    Order::Say { message, text }
+                Order::Say {
+                    message,
+                    text,
+                    files,
                 }
+                | Order::Queue {
+                    message,
+                    text,
+                    files,
+                } => Order::Say {
+                    message,
+                    text,
+                    files,
+                },
                 _ => return Err(Error::No(Refusal::NotAllowed)),
             };
             // A removal asked before this and not carried out: one the computer has already wins, as the computer
@@ -203,7 +214,15 @@ impl Database {
         }
         let queued = match (&words.fate, &words.what) {
             (None, Some(what)) => match parsed(what)? {
-                Order::Queue { message, text } => Some(Order::Say { message, text }),
+                Order::Queue {
+                    message,
+                    text,
+                    files,
+                } => Some(Order::Say {
+                    message,
+                    text,
+                    files,
+                }),
                 _ => None,
             },
             _ => None,

@@ -14,7 +14,7 @@ use std::{
 };
 use vera_protocol::{
     ChangedFile, Content, FileDiff, FileState, Hunk, LARGEST_PICTURE, LONGEST_DIFF, LONGEST_LINE,
-    Line, LineKind, MOST_FILES, Picture,
+    Line, LineKind, MOST_LISTED, Picture,
 };
 
 /// Where the list of a conversation is kept, beside what the job writes.
@@ -310,7 +310,7 @@ pub(crate) fn of_folder(conversation: &Path, folder: &Path) -> (Vec<ChangedFile>
             // Never made, or made and taken away again.
             (None, None) => continue,
         };
-        if files.len() == MOST_FILES {
+        if files.len() == MOST_LISTED {
             more += 1;
             continue;
         }
@@ -385,16 +385,16 @@ fn told(diff: &[u8]) -> Told {
     files
 }
 
-/// The first [`MOST_FILES`] of them that stay in the folder, as `named` makes each, and how many more there are.
+/// The first [`MOST_LISTED`] of them that stay in the folder, as `named` makes each, and how many more there are.
 fn listed(
     files: Told,
     named: impl Fn(String, FileState, Option<String>, Option<u32>, Option<u32>) -> ChangedFile,
 ) -> (Vec<ChangedFile>, u32) {
-    let more = u32::try_from(files.len().saturating_sub(MOST_FILES)).unwrap_or(u32::MAX);
+    let more = u32::try_from(files.len().saturating_sub(MOST_LISTED)).unwrap_or(u32::MAX);
     let files = files
         .into_iter()
         .filter(|(path, _)| inside(path).is_some())
-        .take(MOST_FILES)
+        .take(MOST_LISTED)
         .map(|(path, (state, from, added, removed))| named(path, state, from, added, removed))
         .collect();
     (files, more)

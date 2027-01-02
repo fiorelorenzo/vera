@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// The files listed of one job. What is over is counted and not named.
-pub const MOST_FILES: usize = 2000;
+pub const MOST_LISTED: usize = 2000;
 /// The longest line of a difference, in bytes: what is over is cut and said.
 pub const LONGEST_LINE: usize = 2000;
 /// The lines of one difference that travel, in bytes of text.

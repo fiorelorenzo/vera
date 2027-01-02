@@ -197,6 +197,7 @@ impl Stand {
                 message,
                 author,
                 text: text.into(),
+                files: Vec::new(),
             },
         );
         message
@@ -632,6 +633,7 @@ impl World {
                 conversation,
                 message,
                 text,
+                ..
             } => {
                 if self.drop_on_say {
                     let _ = down.send(Down::Cut);
@@ -668,6 +670,7 @@ impl World {
                             message,
                             author: Author::Person(self.account),
                             text: text.clone(),
+                            files: Vec::new(),
                         };
                         let n = self.happen(conversation, what);
                         self.taken.insert((conversation, message), n);

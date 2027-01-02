@@ -4,7 +4,7 @@
 /* No wait is still. Every known waiting state of the app is brought up and looked at twice, a while apart: what says
    that something is going on must have changed, also with less motion. */
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Page } from "puppeteer-core";
+import type { ElementHandle, Page } from "puppeteer-core";
 import { describe, expect, test } from "vitest";
 import {
 	announced,
@@ -76,6 +76,8 @@ const row = (page: Page, title: string) =>
 	}, title);
 
 const team = { agents: [ELIA], computers: [PORTATILE] };
+const VIDEO = { id: "v1", name: "Sopralluogo.mov", bytes: 18_000_000, media: "other" };
+const PHOTO = { id: "p1", name: "Cantiere.jpg", bytes: 240_000, media: "jpeg" };
 const signIn = (more: object) => ({
 	sign_in: {
 		id: "s1",
@@ -287,6 +289,33 @@ const STATES: Record<string, State> = {
 			await page.keyboard.press("Enter");
 		},
 		mark: 'button[aria-label="Invia"] > [data-wait]',
+	},
+	"a file being taken into a field": {
+		seed: { state: world(), slow: { attach_file: 60_000 } },
+		go: async (page) => {
+			await openTalk(page, "Visita al cantiere");
+			const chooser = await page.waitForSelector("input[type=file]");
+			await (chooser as ElementHandle<HTMLInputElement>).uploadFile(import.meta.filename);
+		},
+		mark: "[data-wait-of] [data-wait]",
+	},
+	"a message sending its file": {
+		seed: {
+			state: world({
+				connection: "offline",
+				messages: { c2: [{ ...mine("m9", "Arrivo", "waiting"), files: [VIDEO], sending: 40 }] },
+			}),
+		},
+		go: (page) => openTalk(page, "Visita al cantiere"),
+		mark: "main [data-wait-of] [data-wait]",
+	},
+	"a picture of a conversation arriving": {
+		seed: {
+			state: world({ messages: { c2: [{ ...mine("m9", "Guarda"), files: [PHOTO] }] } }),
+			silent: ["file_content"],
+		},
+		go: (page) => openTalk(page, "Visita al cantiere"),
+		mark: "main [data-wait-of] [data-wait]",
 	},
 	"a work being stopped": {
 		seed: { state: atWork([], working()) },

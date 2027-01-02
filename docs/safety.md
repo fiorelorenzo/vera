@@ -63,6 +63,21 @@ On the [one-Mac install](install-mac.md) the server is your Mac, and a copy of V
 
 There the app and the computer's runner reach the server at a `localhost` address, over plain HTTP. While Vera is not running, another user signed in to the same Mac could listen on that port and be sent the session token of the app or of the computer. Closing it means both speak to the server only through a socket in a folder that only you open, as the sign-in with no account already does: that is not built.
 
+## Files
+
+A file is attached in a conversation, up to 25 MB, ten to a message, and 2 GB or 10,000 files kept for each person. The app says a file is too large before it sends anything.
+
+| Where | For how long | Protected how |
+|---|---|---|
+| The server, in Postgres | As long as the conversation | Row-level rules like the words: its writer, and who can read the conversation once a message holds it. Not encrypted beyond what the database is |
+| The device that attached it, and one that opened it | Until you sign out | Sealed with the key of the copy |
+| The folder of the job, on the computer that works on it | Until the job leaves that computer | Plain files in `vera-files/`, which git ignores. The agent and whatever it runs can read them |
+| A file you open, save or drag out | Saved files stay; the others go when the app starts again or you sign out | Plain copies, made for the program that reads them |
+
+Nobody else reads a file unless you share its conversation. A file goes to the model's provider when the agent reads it, and a picture as soon as you send it. One sent before any message is deleted after seven days, the next time you send a file.
+
+The name and the kind of a file are never trusted. The server takes the name apart and decides the kind from the bytes, the computer writes it only inside the job's folder and through no link, and the app never opens or runs one by itself: a picture is drawn, a PDF is opened only when you press it, and anything else is only saved. An agent gives you a file only from its job's folder or its temporary one.
+
 ## Reporting a problem
 
 Privately, as [SECURITY](../SECURITY.md) says.

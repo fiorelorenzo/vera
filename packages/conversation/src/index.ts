@@ -2,6 +2,7 @@ export { type Check, checksOf } from "./checks";
 export { type Comment, sent as sentComments, written as writtenComments } from "./comments";
 export { type Actions, type Live, LiveContext, type Status, StatusContext } from "./context";
 export { Decided } from "./Decided";
+export { address, type Files, FilesContext, isPicture } from "./files";
 export { safeAddress } from "./Markdown";
 export { GROUP, type Mark, type Marked, Messages } from "./Messages";
 export { MODE_ICONS, ModeLine, ModeMenu } from "./Mode";

@@ -9,6 +9,12 @@ const language = languageOf(navigator.languages);
 document.documentElement.lang = language;
 followSystemTheme(document.documentElement);
 followVisibility();
+// A file or a link let go on the window would take the place of the app: only a field takes words dragged into it.
+for (const kind of ["dragover", "drop"] as const)
+	addEventListener(kind, (event) => {
+		const field = event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement;
+		if (event.dataTransfer?.types.includes("Files") || !field) event.preventDefault();
+	});
 // A keyboard that lies over the page, as on an iPhone, leaves less of it to be seen: the app takes only that much, so
 // that the field stays above the keys.
 const view = window.visualViewport;

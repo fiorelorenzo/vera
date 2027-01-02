@@ -4,7 +4,8 @@
  * out as data, a helper never holds more than the job that started it, no tool reaches the data of the product, and
  * nothing outlives the session.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { findScopedSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgBashPatterns } from "@oh-my-pi/pi-coding-agent/exec/settings";
 import { cfgToolsApproval, cfgToolsApprovalMode } from "@oh-my-pi/pi-coding-agent/tools/settings";
@@ -29,7 +30,8 @@ type Config = Private & {
 	/** What the agent is told of where it works, or nothing. */
 	told: string;
 };
-type Words = { text: string; deliverAs?: "steer" | "followUp" };
+type Picture = { path: string; mimeType: string };
+type Words = { text: string; deliverAs?: "steer" | "followUp"; pictures?: Picture[] };
 type Note = { id: string; from: string; title: string; text: string; asks: boolean };
 type Question = {
 	id: string;
@@ -41,6 +43,7 @@ type Question = {
 type Answers = { kind: string; results?: { question: string; selectedOptions: string[]; customInput?: string }[] };
 type Job = { id: string; type: string; status: string; label: string; startTime: number };
 type Context = {
+	cwd: string;
 	agent: { kind: "main" | "sub" };
 	isIdle(): boolean;
 	abort(): void;
@@ -50,7 +53,7 @@ type Context = {
 		setStatus(key: string, text: string): void;
 		notify(message: string, type: "warning" | "error"): void;
 		askDialog(questions: Question[], options: { signal?: AbortSignal }): Promise<Answers | undefined>;
-		select(title: string, options: string[]): Promise<string | undefined>;
+		select(title: string, options: string[], how?: { signal?: AbortSignal }): Promise<string | undefined>;
 		input(title: string, placeholder: string, options: { signal?: AbortSignal }): Promise<string | undefined>;
 	};
 };
@@ -84,7 +87,10 @@ type Host = {
 	): void;
 	getActiveTools(): string[];
 	setActiveTools(names: string[]): Promise<void>;
-	sendUserMessage(text: string, options?: { deliverAs: "steer" | "followUp" }): void;
+	sendUserMessage(
+		content: string | ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[],
+		options?: { deliverAs: "steer" | "followUp" },
+	): void;
 	sendMessage(message: object, options: { deliverAs?: "aside"; triggerTurn: boolean }): void;
 };
 
@@ -104,6 +110,17 @@ const joined = (value: unknown): unknown => {
 		return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, joined(v)]));
 	return value;
 };
+/** A picture that goes with words, as the model is given it. The runner put it in the folder of the job. */
+function picture({ path, mimeType }: Picture) {
+	try {
+		if (!lstatSync(path).isFile()) return [];
+		return [{ type: "image" as const, data: readFileSync(path).toString("base64"), mimeType }];
+	} catch {
+		// Gone since: the words still name it.
+		return [];
+	}
+}
+
 /** Inside an element, so that no text closes it. */
 const escaped = (value: string) => value.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
 const attribute = (value: string) => escaped(value).replaceAll('"', "&#34;");
@@ -186,8 +203,20 @@ function signal(pid: number, name: "SIGSTOP" | "SIGKILL") {
 const GATE = "vera:gate";
 /** And the one by which it publishes, once the person said yes. */
 const PUBLISH = "vera:publish";
-/** Calls of the agent that only steer itself: nothing to decide. A helper's calls are decided one by one. */
-const OWN = ["ask", "todo", "wait", "yield", "resolve", "reject", "describe_changes", "answer_comment"];
+/** And the one it reads as a file for the person, with what it can answer. */
+const GIVE = "vera:give";
+const GIVEN: Record<string, string> = {
+	given: "The person has the file: they see it in the conversation.",
+	not_a_file: "There is no such file. Write it first.",
+	outside: "Only a file in the folder you work in, or in $TMPDIR, can be given: put it there and give it again.",
+	too_large: "The file is too large to give: the limit is 25 MB.",
+	not_sent: "The file did not reach the person. Try again later.",
+};
+/**
+ * Calls of the agent that only steer itself, or hand the person what it could as well write to them: nothing to decide.
+ * A helper's calls are decided one by one.
+ */
+const OWN = ["ask", "todo", "wait", "yield", "resolve", "reject", "give_file", "describe_changes", "answer_comment"];
 type Asking = (facts: object) => Promise<boolean>;
 declare global {
 	/** Where the session of the job leaves its way to the runner: helpers have no one to ask. */
@@ -371,7 +400,12 @@ export default function vera(omp: Host) {
 		description: "Delivers words of the person exactly as written",
 		async handler(args) {
 			const words = JSON.parse(args) as Words;
-			omp.sendUserMessage(join(words.text), words.deliverAs ? { deliverAs: words.deliverAs } : undefined);
+			const text = join(words.text);
+			const pictures = (words.pictures ?? []).flatMap(picture);
+			omp.sendUserMessage(
+				pictures.length ? [{ type: "text", text }, ...pictures] : text,
+				words.deliverAs ? { deliverAs: words.deliverAs } : undefined,
+			);
 		},
 	});
 	omp.registerCommand("vera-note", {
@@ -485,6 +519,38 @@ export default function vera(omp: Host) {
 				return said(done ?? "It was not published.");
 			},
 		});
+
+	if (config.tools.includes("give_file")) {
+		omp.registerTool({
+			name: "give_file",
+			label: "Give file",
+			loadMode: "essential",
+			approval: "read",
+			description:
+				"Hands the person a file you made, such as a document or a picture: they see it in the conversation, open it and save it. Write the file first, in the folder you work in. A path written in your answer gives them nothing: only this does.",
+			parameters: z.object({ path: z.string() }),
+			async execute(
+				_id: string,
+				params: { path: string },
+				signal: AbortSignal | undefined,
+				_update: unknown,
+				ctx: Context,
+			) {
+				// As the disk names it: omp may name a folder through a link of the system. The runner reads only what is
+				// under the folders of the job with no link on the way, whatever is said here.
+				let path = resolve(ctx.cwd, params.path);
+				try {
+					path = realpathSync(path);
+				} catch {
+					// Not there: the runner says so.
+				}
+				const asked = JSON.stringify({ path });
+				const answer = await ctx.ui.select(`${GIVE}\n${asked}`, Object.keys(GIVEN), { signal });
+				const text = GIVEN[answer ?? ""] ?? GIVEN.not_sent;
+				return { content: [{ type: "text", text }], isError: answer !== "given" };
+			},
+		});
+	}
 
 	if (!config.tools.includes("ask")) return;
 	// omp's own question tool sends a page of HTML. Ours sends the questions, and the app draws them.

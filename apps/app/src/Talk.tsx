@@ -4,18 +4,23 @@ import {
 	type Connection,
 	type ConversationId,
 	dismiss,
+	dragFile,
+	fileContent,
 	type Limits,
 	type Listed,
 	type Message,
+	openFile,
 	openLink,
 	queue,
 	type Returned,
 	retry,
 	type SpaceId,
+	saveFile,
 	say as send,
 	sendNow,
 	setFolder,
 	setMode,
+	showFile,
 	stopPaying,
 	stop as stopWork,
 	takeBack,
@@ -30,6 +35,8 @@ import {
 	ComputerLines,
 	Decided,
 	FACES,
+	type Files,
+	FilesContext,
 	LiveContext,
 	type Marked,
 	ModeMenu,
@@ -116,6 +123,7 @@ const all = words({
 		not_allowed: "Non hai il permesso.",
 		outdated: "Aggiorna Vera.",
 		too_long: "Il testo è troppo lungo.",
+		no_room: "Lo spazio per i file è finito.",
 		later_why: "Il server è occupato.",
 		unknown: "Non esiste più.",
 		answered: "Aveva già una risposta.",
@@ -169,6 +177,7 @@ const all = words({
 		not_allowed: "You are not allowed to.",
 		outdated: "Update Vera.",
 		too_long: "The text is too long.",
+		no_room: "There is no space left for files.",
 		later_why: "The server is busy.",
 		unknown: "It no longer exists.",
 		answered: "It already had an answer.",
@@ -374,7 +383,8 @@ export function Talk({
 		const asked = { kind: "message", conversation: id, message: message.id } as const;
 		const doing = listed?.agent ? () => takeBack(id, message.id) : undefined;
 		setTookBack((was) => new Set(was).add(message.id));
-		drafts.reclaim(id, message.text, asked, doing).catch(() => {});
+		const came = { conversation: id, files: message.files };
+		drafts.reclaim(id, message.text, asked, doing, came).catch(() => {});
 	};
 	const marks = useMemo(() => marksOf(state), [state]);
 	const lateToTake = !!messages?.some(
@@ -443,7 +453,10 @@ export function Talk({
 	const queued = steering && later === "after";
 	const rewrite = (back: Returned) => {
 		if (gone) onRewriteAsNew(back);
-		else drafts.reclaim(id, back.text, back.asked).catch(() => {});
+		else {
+			const came = { conversation: id, files: back.files };
+			drafts.reclaim(id, back.text, back.asked, undefined, came).catch(() => {});
+		}
 	};
 	// Nothing to show yet, with more to come when there is a line.
 	const opening = useWaiting(
@@ -471,6 +484,8 @@ export function Talk({
 					key={back.asked.kind === "message" ? back.asked.message : back.conversation}
 					of={back.asked.kind === "message" ? "message" : "conversation"}
 					text={back.text}
+					files={back.files}
+					refused={back.refused_file}
 					why={back.why}
 					onRewrite={() => rewrite(back)}
 					onRemove={() => dismiss(back.asked)}
@@ -556,146 +571,159 @@ export function Talk({
 			{!gone && <Behind />}
 		</>
 	);
+	const files = useMemo<Files>(
+		() => ({
+			content: (file) => fileContent(id, file),
+			save: (file) => saveFile(id, file),
+			show: (file) => showFile(file.id),
+			open: (file) => openFile(id, file),
+			// A phone has nowhere to drag to.
+			drag: matchMedia("(pointer: fine)").matches ? (file) => dragFile(id, file) : undefined,
+		}),
+		[id],
+	);
 	return (
-		<LiveContext value={live}>
-			<StatusContext value={status}>
-				<div className={look.sides} data-reviewing={(reviewing && yours && !gone) || undefined}>
-					<div className={look.talk} ref={conversationBox}>
-						{/* The cards in the conversation have headings of their own, under this one. */}
-						<h2 className="unseen">{say.messages}</h2>
-						{unreadable ? (
-							<EmptyState failed title={say.goneTitle}>
-								{say.unreadable}
-							</EmptyState>
-						) : (
-							<Thread
-								messages={shown}
-								agent={agent?.name ?? say.agent}
-								face={agent?.look}
-								work={gone || opening ? undefined : work}
-								marked={marked}
-								sent={sent}
-								onCancel={letGo}
-								onOpenLink={openAddress}
-							>
-								{gone && <EmptyState title={say.goneTitle}>{say.gone}</EmptyState>}
-								{opening && (
-									<Skeleton
-										of="messages"
-										label={say.reading}
-										long={{ action: { label: say.retry, onAct: () => setTries(tries + 1) } }}
+		<FilesContext value={files}>
+			<LiveContext value={live}>
+				<StatusContext value={status}>
+					<div className={look.sides} data-reviewing={(reviewing && yours && !gone) || undefined}>
+						<div className={look.talk} ref={conversationBox}>
+							{/* The cards in the conversation have headings of their own, under this one. */}
+							<h2 className="unseen">{say.messages}</h2>
+							{unreadable ? (
+								<EmptyState failed title={say.goneTitle}>
+									{say.unreadable}
+								</EmptyState>
+							) : (
+								<Thread
+									messages={shown}
+									agent={agent?.name ?? say.agent}
+									face={agent?.look}
+									work={gone || opening ? undefined : work}
+									marked={marked}
+									sent={sent}
+									onCancel={letGo}
+									onOpenLink={openAddress}
+								>
+									{gone && <EmptyState title={say.goneTitle}>{say.gone}</EmptyState>}
+									{opening && (
+										<Skeleton
+											of="messages"
+											label={say.reading}
+											long={{ action: { label: say.retry, onAct: () => setTries(tries + 1) } }}
+										/>
+									)}
+									{!gone && !opening && messages?.length === 0 && !behind && returned.length === 0 && empty}
+									{after}
+								</Thread>
+							)}
+							<div className={look.foot}>
+								{notOpened && (
+									<Notice tone="warning" action={{ label: say.close, icon: "close", onAct: () => setNotOpened(false) }}>
+										{say.notOpened}
+									</Notice>
+								)}
+								{foot}
+								{/* The yes given here is seen here, and taken back here. */}
+								{!gone && yours && listed?.paying && (
+									<p className={look.quiet} data-paying="">
+										{say.paying}{" "}
+										<Button kind="quiet" onClick={() => act(stopPaying(id))}>
+											{say.stopPaying}
+										</Button>
+									</p>
+								)}
+								{!gone && folder && (
+									<FolderChip
+										path={folder.path}
+										copy={choices.find((one) => same(folder, one))?.copy}
+										onRemove={yours ? () => act(setFolder(id, null)) : undefined}
 									/>
 								)}
-								{!gone && !opening && messages?.length === 0 && !behind && returned.length === 0 && empty}
-								{after}
-							</Thread>
-						)}
-						<div className={look.foot}>
-							{notOpened && (
-								<Notice tone="warning" action={{ label: say.close, icon: "close", onAct: () => setNotOpened(false) }}>
-									{say.notOpened}
-								</Notice>
-							)}
-							{foot}
-							{/* The yes given here is seen here, and taken back here. */}
-							{!gone && yours && listed?.paying && (
-								<p className={look.quiet} data-paying="">
-									{say.paying}{" "}
-									<Button kind="quiet" onClick={() => act(stopPaying(id))}>
-										{say.stopPaying}
-									</Button>
-								</p>
-							)}
-							{!gone && folder && (
-								<FolderChip
-									path={folder.path}
-									copy={choices.find((one) => same(folder, one))?.copy}
-									onRemove={yours ? () => act(setFolder(id, null)) : undefined}
-								/>
-							)}
-							{!gone && (
-								<Composer
-									drafts={drafts}
-									field={id}
-									limits={limits}
-									placeholder={
-										waiting ? say.writeWaiting : queued ? say.writeLater : stoppable ? say.writeWorking : say.write
-									}
-									stop={
-										stoppable
-											? {
-													label: waiting ? say.dontRestart : say.stop,
-													shortcut: STOP_KEYS,
-													onStop: stop,
-													busy: going.stop || stopAsked !== undefined,
-												}
-											: undefined
-									}
-									before={
-										<>
-											{yours && listed?.agent && (
-												<FolderButton
-													folders={folders}
-													choices={choices}
-													chosen={folder}
-													choose={(picked) => act(setFolder(id, { computer: picked.computer, path: picked.path }))}
-													on={on}
-												/>
-											)}
-											{listed && (
-												<ModeMenu
-													mode={listed.mode}
-													onMode={yours ? (mode) => act(setMode(id, mode)) : undefined}
-													unwalled={!!state.now?.computer?.missing}
-													onDecided={judged ? () => setDecided(true) : undefined}
-												/>
-											)}
-											{yours && changed && (
-												<IconButton
-													icon="changes"
-													label={say.changes}
-													aria-expanded={reviewing}
-													onClick={reviewing ? onReviewed : onReview}
-												/>
-											)}
-											{/* While the agent works, words can wait until it has finished. */}
-											{steering && (
-												<IconButton
-													icon="clock"
-													label={say.after}
-													aria-pressed={later === "after"}
-													onClick={() => setLater(later === "after" ? "now" : "after")}
-												/>
-											)}
-										</>
-									}
-									focus={focus}
-									onSend={async (text) => {
-										await (queued ? queue : send)(id, text, id);
-										setSent((n) => n + 1);
-									}}
-								/>
-							)}
+								{!gone && (
+									<Composer
+										drafts={drafts}
+										field={id}
+										limits={limits}
+										placeholder={
+											waiting ? say.writeWaiting : queued ? say.writeLater : stoppable ? say.writeWorking : say.write
+										}
+										stop={
+											stoppable
+												? {
+														label: waiting ? say.dontRestart : say.stop,
+														shortcut: STOP_KEYS,
+														onStop: stop,
+														busy: going.stop || stopAsked !== undefined,
+													}
+												: undefined
+										}
+										before={
+											<>
+												{yours && listed?.agent && (
+													<FolderButton
+														folders={folders}
+														choices={choices}
+														chosen={folder}
+														choose={(picked) => act(setFolder(id, { computer: picked.computer, path: picked.path }))}
+														on={on}
+													/>
+												)}
+												{listed && (
+													<ModeMenu
+														mode={listed.mode}
+														onMode={yours ? (mode) => act(setMode(id, mode)) : undefined}
+														unwalled={!!state.now?.computer?.missing}
+														onDecided={judged ? () => setDecided(true) : undefined}
+													/>
+												)}
+												{yours && changed && (
+													<IconButton
+														icon="changes"
+														label={say.changes}
+														aria-expanded={reviewing}
+														onClick={reviewing ? onReviewed : onReview}
+													/>
+												)}
+												{/* While the agent works, words can wait until it has finished. */}
+												{steering && (
+													<IconButton
+														icon="clock"
+														label={say.after}
+														aria-pressed={later === "after"}
+														onClick={() => setLater(later === "after" ? "now" : "after")}
+													/>
+												)}
+											</>
+										}
+										focus={focus}
+										onSend={async (text) => {
+											await (queued ? queue : send)(id, text, id);
+											setSent((n) => n + 1);
+										}}
+									/>
+								)}
+							</div>
+							<Decided open={decided} onClose={() => setDecided(false)} work={work} />
 						</div>
-						<Decided open={decided} onClose={() => setDecided(false)} work={work} />
+						{reviewing && yours && !gone && (
+							<Changes
+								key={id}
+								conversation={id}
+								messages={messages ?? []}
+								work={work}
+								agent={agent?.name ?? say.agent}
+								face={live.look}
+								computer={state.now?.computer}
+								online={connection === "online"}
+								onOpenLink={openAddress}
+								asks={waitsFor !== undefined}
+								onClose={onReviewed}
+							/>
+						)}
 					</div>
-					{reviewing && yours && !gone && (
-						<Changes
-							key={id}
-							conversation={id}
-							messages={messages ?? []}
-							work={work}
-							agent={agent?.name ?? say.agent}
-							face={live.look}
-							computer={state.now?.computer}
-							online={connection === "online"}
-							onOpenLink={openAddress}
-							asks={waitsFor !== undefined}
-							onClose={onReviewed}
-						/>
-					)}
-				</div>
-			</StatusContext>
-		</LiveContext>
+				</StatusContext>
+			</LiveContext>
+		</FilesContext>
 	);
 }

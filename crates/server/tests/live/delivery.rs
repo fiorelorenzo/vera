@@ -53,6 +53,7 @@ async fn fifty_at_once_from_two_processes_are_numbered_without_gaps() {
         conversation: chat,
         message,
         text: "Ciao".into(),
+        files: Vec::new(),
     };
     // All of them before any answer is read, and then all of them again.
     for _ in 0..2 {
@@ -266,6 +267,7 @@ async fn a_ping_is_answered_while_the_server_waits_on_the_database() {
             conversation: chat,
             message,
             text: "Aspetto".into(),
+            files: Vec::new(),
         })
         .await;
     time::sleep(Duration::from_millis(500)).await;

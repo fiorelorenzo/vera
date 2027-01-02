@@ -17,6 +17,7 @@ fn say(conversation: ConversationId, text: &str) -> FromDevice {
         conversation,
         message: MessageId::new(),
         text: text.into(),
+        files: Vec::new(),
     }
 }
 
