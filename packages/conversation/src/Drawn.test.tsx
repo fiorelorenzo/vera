@@ -25,6 +25,8 @@ const live: Live = {
 	actions: {
 		decide: async () => {},
 		answer: async () => {},
+		answerOffer: async () => {},
+		workIn: async () => {},
 		leave: async () => {},
 		openStep: async () => null,
 		stopRunning: async () => {},
@@ -35,6 +37,8 @@ const live: Live = {
 	look: { colour: "coral", character: "owl" },
 	offline: false,
 	computer: "Portatile",
+	folders: undefined,
+	chooser: undefined,
 	sending: new Set(),
 	refused: new Map(),
 	yours: true,
@@ -69,6 +73,7 @@ const permission: Ask = {
 	lasts: null,
 	cut: null,
 	why: null,
+	same: null,
 };
 
 const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
@@ -119,6 +124,14 @@ const DID: { [K in Work["did"]]: object } = {
 	helper: { did: "helper", helper: "h", kind: "task", about: null, state: "working" },
 	request: { did: "request", request: "r", ask: permission, closed: null },
 	stop: { did: "stop", by: "a" },
+	offer: {
+		did: "offer",
+		request: "r",
+		act: { act: "command", line: "pnpm test" },
+		folder: "/folder",
+		until: 0,
+		given: null,
+	},
 	judged: {
 		did: "judged",
 		tool: "bash",
@@ -143,6 +156,7 @@ const ASKS: { [K in Ask["kind"]]: Extract<Ask, { kind: K }> } = {
 		kind: "question",
 		questions: [{ id: "q", text: "which?", header: null, options: [], multi: false, recommended: null }],
 	},
+	folder: { kind: "folder", name: "sito", path: "/folder/sito", copy: true },
 	unknown: { kind: "unknown" },
 };
 
@@ -188,6 +202,8 @@ const EVENTS: Record<Event["what"], "messages" | "a mark of a message" | "work" 
 	mode: "work",
 	notice: "work",
 	runs_later: "work",
+	offered: "work",
+	ruled: "work",
 	unknown: "work",
 };
 

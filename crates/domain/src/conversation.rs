@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
-    AccountId, AgentId, Ask, Author, ConversationId, Ending, Event, Grounds, HelperState, How,
+    AccountId, Act, AgentId, Ask, Author, ConversationId, Ending, Event, Grounds, HelperState, How,
     Later, MessageId, Mode, Notice, Paid, Piece, RequestId, Running, Usage, What, Where,
 };
 
@@ -107,6 +107,17 @@ pub enum Did {
     Stop {
         by: AccountId,
     },
+    /// A rule proposed after the person said yes to the same act again and again.
+    Offer {
+        request: RequestId,
+        act: Act,
+        folder: String,
+        /// When the rule would end, in milliseconds since 1970.
+        #[ts(type = "number")]
+        until: i64,
+        /// Their answer: nothing while it waits.
+        given: Option<bool>,
+    },
     /// In auto or yolo, one call was let through or asked about: shown when the person wants to see it.
     Judged {
         tool: String,
@@ -181,6 +192,7 @@ enum Key {
     Step(String),
     Helper(String),
     Request(RequestId),
+    Offer(RequestId),
 }
 
 /// What became of something that arrived.
@@ -415,6 +427,31 @@ impl Conversation {
                     *closed = Some(Closed { how, by, at });
                 }
             }),
+            What::Offered {
+                request,
+                act,
+                folder,
+                until,
+            } => self.did(
+                Some(Key::Offer(request)),
+                event.n,
+                at,
+                Did::Offer {
+                    request,
+                    act,
+                    folder,
+                    until,
+                    given: None,
+                },
+            ),
+            What::Ruled {
+                request,
+                given: yes,
+            } => self.change(&Key::Offer(request), |did| {
+                if let Did::Offer { given, .. } = did {
+                    *given = Some(yes);
+                }
+            }),
             What::Behind { running } => self.behind = running,
             What::Stop { by } => self.did(None, event.n, at, Did::Stop { by }),
             What::Judged {
@@ -637,6 +674,7 @@ mod tests {
             lasts: None,
             cut: None,
             why: None,
+            same: None,
         };
         happen(&mut talk, What::Asked { request, ask });
         assert_eq!(talk.work()[0].after, Some(message));

@@ -2,8 +2,10 @@ import type { Ask, Closed, RequestId } from "@vera/client";
 import { Icon, useFormats, useWords, words } from "@vera/ui";
 import { useEffect, useRef } from "react";
 import { Call } from "./Call";
+import { FolderCard } from "./FolderCard";
 import { focused } from "./focus";
 import { PermissionCard } from "./Permission";
+import { visible } from "./parts";
 import { QuestionCard } from "./Question";
 import look from "./Request.module.css";
 
@@ -18,6 +20,8 @@ const all = words({
 		from: "da",
 		call: "La chiamata",
 		question: "Domanda",
+		there: (folder: string) => `Lavora in ${folder}`,
+		without: (folder: string) => `Senza la cartella ${folder}`,
 		newer: "L'agente aspetta una risposta che questa versione di Vera non sa mostrare. Aggiorna l'app.",
 	},
 	en: {
@@ -30,6 +34,8 @@ const all = words({
 		from: "from",
 		call: "The call",
 		question: "Question",
+		there: (folder: string) => `Working in ${folder}`,
+		without: (folder: string) => `Without the folder ${folder}`,
 		newer: "The agent is waiting for an answer that this version of Vera cannot show. Update the app.",
 	},
 });
@@ -58,19 +64,22 @@ export function Request({
 	if (!closed) {
 		if (ask.kind === "permission") return <PermissionCard request={request} ask={ask} tool={tool} />;
 		if (ask.kind === "question") return <QuestionCard request={request} questions={ask.questions} />;
+		if (ask.kind === "folder") return <FolderCard request={request} ask={ask} />;
 		return <p className={look.closed}>{say.newer}</p>;
 	}
 	const how = closed.how;
 	const word =
-		how.kind === "decided"
-			? say[how.decision]
-			: how.kind === "answered"
-				? say.answered
-				: how.kind === "dismissed"
-					? say.dismissed
-					: how.kind === "withdrawn"
-						? say.withdrawn
-						: say.unknown;
+		how.kind === "decided" && ask.kind === "folder"
+			? say[how.decision === "deny" ? "without" : "there"](visible(ask.name))
+			: how.kind === "decided"
+				? say[how.decision]
+				: how.kind === "answered"
+					? say.answered
+					: how.kind === "dismissed"
+						? say.dismissed
+						: how.kind === "withdrawn"
+							? say.withdrawn
+							: say.unknown;
 	const yes = how.kind === "answered" || (how.kind === "decided" && how.decision !== "deny");
 	const where = closed.by ? `${say.from} ${closed.by.device}, ${format.time(closed.at)}` : format.time(closed.at);
 	return (

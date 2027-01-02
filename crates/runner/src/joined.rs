@@ -1123,7 +1123,21 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
     // The folders there at the start, and each that a job is given from then on.
     let given = Given::new(Mutex::new(record.more.clone()));
     let home = computer::home().context("there is no home folder")?;
-    let may_work = giving(data.clone(), home, given.clone());
+    let may_work = giving(data.clone(), home.clone(), given.clone());
+    // The folders shared now that an agent may propose: never the usual one, where work goes with no choice. Only
+    // looked at: none of them is given to a job by being listed.
+    let shared_folders: link::SharedFolders = {
+        let data = data.clone();
+        Arc::new(move || {
+            let record = data.record().ok().flatten()?;
+            let more = record.more.iter();
+            Some(
+                more.filter(|folder| computer::may_work(&record, folder, &home, &data).is_some())
+                    .cloned()
+                    .collect(),
+            )
+        })
+    };
     let link = Link {
         server: record.server.clone(),
         token,
@@ -1135,6 +1149,7 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
         },
         job,
         may_work,
+        shared_folders,
         host: Some(Host {
             heard: heard_by,
             machine,

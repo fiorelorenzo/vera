@@ -30,6 +30,8 @@ test.each(shapes)("$name", async (shape) => {
 		actions: {
 			decide,
 			answer,
+			answerOffer: async () => {},
+			workIn: async () => {},
 			leave: async () => {},
 			openStep: async () => ({ input: shape.whole, output: null }),
 			stopRunning: async () => {},
@@ -40,6 +42,8 @@ test.each(shapes)("$name", async (shape) => {
 		look: { colour: "coral", character: "owl" },
 		offline: false,
 		computer: "Portatile",
+		folders: undefined,
+		chooser: undefined,
 		sending: new Set(),
 		refused: new Map(),
 		yours: true,

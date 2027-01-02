@@ -107,6 +107,36 @@ pub async fn decide(
 }
 
 #[tauri::command]
+pub async fn work_in(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    request: RequestId,
+    folder: JobFolder,
+) -> Result<(), Problem> {
+    let done = door
+        .device()
+        .await?
+        .work_in(conversation, request, folder)
+        .await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn answer_offer(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    request: RequestId,
+    given: bool,
+) -> Result<(), Problem> {
+    let done = door
+        .device()
+        .await?
+        .answer_offer(conversation, request, given)
+        .await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
 pub async fn answer(
     door: State<'_, Door>,
     conversation: ConversationId,

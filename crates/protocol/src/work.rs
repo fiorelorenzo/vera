@@ -1,6 +1,6 @@
 //! An agent, the computer it runs on, and what it does while it works: the parts of a conversation that are not words.
 
-use crate::{AccountId, AgentId, ComputerId, SpaceId};
+use crate::{AccountId, AgentId, ComputerId, RuleId, SpaceId};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -531,6 +531,57 @@ pub enum Grounds {
     YourRule,
     /// Yolo: it sends nothing out of the person's hands, so far as can be told.
     Yolo,
+    /// A rule of the person's covers it: the same act they said yes to.
+    Rule { rule: RuleId },
+}
+
+/// One act, exactly, as a rule covers it: a command that only looks the same is another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "act", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Act {
+    /// This command line, written so.
+    Command { line: String },
+    /// Any change to this file, named from the folder of the work.
+    Change { file: String },
+}
+
+/// What a yes to a call could be repeated for, as the computer that asks says it. Only what a rule may cover has one:
+/// nothing that pays, writes to others, publishes or reaches out of the folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Same {
+    pub act: Act,
+    /// The folder of the work, on the computer that asks.
+    pub folder: String,
+    /// Tells this act from every other: two that have the same are the same act.
+    pub key: String,
+    /// What the code of the folder holds, for a command: a rule passes while it is what was last said yes to.
+    pub seen: String,
+}
+
+/// How long a rule lasts from the yes that gave it.
+pub const RULE_DAYS: u32 = 30;
+/// How many yeses to the same act before a rule is proposed.
+pub const YESES: u32 = 3;
+
+/// A rule of the person, as their settings list it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Rule {
+    pub id: RuleId,
+    pub act: Act,
+    pub folder: String,
+    /// The name of the computer it holds on.
+    pub computer: String,
+    /// The name of the agent it lets by.
+    pub agent: String,
+    /// When it ends, in milliseconds since 1970.
+    #[ts(type = "number")]
+    pub until: i64,
+    /// How many times it let a call by.
+    #[ts(type = "number")]
+    pub used: u64,
 }
 
 /// How long a yes to a connection near the computer lasts.
@@ -571,9 +622,22 @@ pub enum Ask {
         /// Why auto asks, when it is auto that asks.
         #[serde(default)]
         why: Option<Grounds>,
+        /// What a yes could be repeated for, when a rule may cover it.
+        #[serde(default)]
+        same: Option<Box<Same>>,
     },
     Question {
         questions: Vec<Query>,
+    },
+    /// The agent proposes the folder the work needs: a yes takes the work there, a no goes on without it. Nothing
+    /// is chosen before the answer.
+    Folder {
+        /// The name the folder goes by.
+        name: String,
+        /// Where it is on the computer. Nothing when the computer does not share it: the person shares it first.
+        path: Option<String>,
+        /// The work would be on a copy of its git project, which comes back as commits. Otherwise it writes there.
+        copy: bool,
     },
     /// Something this app is too old to understand.
     #[serde(other)]

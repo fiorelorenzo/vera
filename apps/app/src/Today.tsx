@@ -15,6 +15,7 @@ import { announce, Button, Face, IconButton, List, Notice, plural, Row, useWords
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Asked } from "./Asked";
 import { ComputerQuestion } from "./ComputerQuestion";
+import type { Folders } from "./Folder";
 import { FACE } from "./Jobs";
 import look from "./Today.module.css";
 
@@ -132,6 +133,7 @@ export function Today({
 	first: setup,
 	offer,
 	programs = [],
+	folders,
 	pending = [],
 }: {
 	list: Listing;
@@ -141,6 +143,8 @@ export function Today({
 	/** Shows what was refused with its conversation, where there is no room for it beside. */
 	onUnsent(): void;
 	onModels(team?: SpaceId): void;
+	/** For a folder an agent proposes, answered here as in its conversation. */
+	folders: Folders;
 	/** What is still missing before a first answer, and how many of it wait for the person's yes. */
 	first?: { requests: number; cards: ReactNode };
 	/** What is proposed without asking for anything, under all the rest. */
@@ -184,6 +188,7 @@ export function Today({
 			connection={connection}
 			over={over}
 			onModels={onModels}
+			folders={folders}
 		/>
 	);
 	const row = (talk: Listed) => {

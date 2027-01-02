@@ -71,6 +71,8 @@ const live: Live = {
 	actions: {
 		decide: async () => {},
 		answer: async () => {},
+		answerOffer: async () => {},
+		workIn: async () => {},
 		leave: async () => {},
 		openStep: async () => null,
 		stopRunning: async () => {},
@@ -81,6 +83,8 @@ const live: Live = {
 	look: ELIA.look,
 	offline: false,
 	computer: "Portatile",
+	folders: undefined,
+	chooser: undefined,
 	sending: new Set(["w1"]),
 	refused: new Map(),
 	yours: true,
@@ -104,6 +108,7 @@ const permission: Ask = {
 	lasts: null,
 	cut: null,
 	why: null,
+	same: null,
 };
 
 /** Every wait of the interface, together: one family, and none of them still. */

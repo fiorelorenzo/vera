@@ -38,9 +38,12 @@ use tokio::{
 use uuid::Uuid;
 use vera_omp::{
     Answer, Approval, Decision, Delivery, Event, Give, Handed, Handing, Note, Notice, Picture,
-    Returned, Running, Saved, Session, Setup, Unchecked, Written,
+    Proposed, Returned, Running, Saved, Session, Setup, Unchecked, Written,
 };
-use vera_protocol::{AccountId, ConversationId, Permissions, runner::Chains};
+use vera_protocol::{
+    AccountId, AgentId, ConversationId, Permissions,
+    runner::{Allowed, Chains},
+};
 
 /// How often the connections of a job are told between the ends of its turns.
 const TALLY: Duration = Duration::from_secs(30);
@@ -169,6 +172,12 @@ struct Inner {
     tokens: Mutex<HashMap<ConversationId, Held>>,
     /// The mode of each conversation, see [`Engine::permit`].
     permissions: Mutex<HashMap<ConversationId, Permissions>>,
+    /// The person's rules that hold on this computer, see [`Engine::allow`].
+    rules: Mutex<Vec<Allowed>>,
+    /// The agent of each conversation, see [`Engine::belongs`]: a rule lets by that agent's calls only.
+    agents: Mutex<HashMap<ConversationId, AgentId>>,
+    /// The names of the folders the agent of each conversation may propose, see [`Engine::offer`].
+    offers: Mutex<HashMap<ConversationId, Vec<String>>>,
     /// Looks at the calls the rules do not know, in auto.
     judge: Judge,
     /// Held while the engine runs.
@@ -258,6 +267,15 @@ struct Live {
     touched: Arc<Notify>,
 }
 
+/// Whether `name` stands in `text` as a word of its own, and is long enough to be one meant.
+fn has_word(text: &str, name: &str) -> bool {
+    let letter = |c: char| c.is_alphanumeric();
+    name.chars().count() >= 3
+        && text.match_indices(name).any(|(at, _)| {
+            !text[..at].ends_with(letter) && !text[at + name.len()..].starts_with(letter)
+        })
+}
+
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -327,6 +345,9 @@ impl Engine {
             conversations: Mutex::new(found),
             tokens: Mutex::default(),
             permissions: Mutex::default(),
+            rules: Mutex::default(),
+            agents: Mutex::default(),
+            offers: Mutex::default(),
             judge: Judge::default(),
             lock: Mutex::new(Some(lock)),
             closed: AtomicBool::new(false),
@@ -406,6 +427,77 @@ impl Engine {
     /// [`Mode::Ask`]: vera_protocol::Mode::Ask
     pub fn permit(&self, conversation: ConversationId, permissions: Permissions) {
         locked(&self.0.permissions).insert(conversation, permissions);
+    }
+
+    /// The agent that works in a conversation. Until told, no rule lets a call of it by.
+    pub fn belongs(&self, conversation: ConversationId, agent: AgentId) {
+        locked(&self.0.agents).insert(conversation, agent);
+    }
+
+    /// The rules of the person that hold on this computer, from the next call: they take the place of those before.
+    pub fn allow(&self, rules: Vec<Allowed>) {
+        *locked(&self.0.rules) = rules;
+    }
+
+    /// The folders the agent of a conversation may propose the work for, by name: from its next process. None where
+    /// nobody is to be asked for a folder, which takes the tool away.
+    pub fn offer(&self, conversation: ConversationId, names: Option<Vec<String>>) {
+        let mut offers = locked(&self.0.offers);
+        match names {
+            Some(names) => offers.insert(conversation, names),
+            None => offers.remove(&conversation),
+        };
+    }
+
+    /// Answers the folder the agent proposed.
+    pub async fn proposed(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        id: &str,
+        answer: Proposed,
+    ) -> Result<(), Error> {
+        if let Some((_, session)) = self.live(person, conversation).await? {
+            session.proposed(id, answer)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the person themselves wrote `name`, as a word of its own: a folder that is not shared is proposed
+    /// only then, so that nothing the agent read can make up one.
+    pub fn mentions(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        name: &str,
+    ) -> Result<bool, Error> {
+        Ok(self.find(person, conversation)?.is_some_and(|found| {
+            let name = name.to_lowercase();
+            locked(&found.journal)
+                .person
+                .iter()
+                .any(|said| has_word(&said.text.to_lowercase(), &name))
+        }))
+    }
+
+    /// Goes on with a conversation in another place, that of `job`, with its past: `told` says to the agent what
+    /// changed, which is the runner's word and not the person's.
+    pub async fn move_to(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        job: &Job,
+        told: &str,
+    ) -> Result<(), Error> {
+        let conversation = self.conversation(person, conversation, job)?;
+        let mut live = conversation.live.lock().await;
+        self.record(&conversation, |j| j.job = job.clone())?;
+        let (session, _) = self.open(&conversation, &mut live, job).await?;
+        session.tell(told).await?;
+        if let Some(live) = &*live {
+            live.touched.notify_one();
+        }
+        Ok(())
     }
 
     /// The token the models of a conversation's job are asked with from now on, also by the process it runs already:
@@ -1272,6 +1364,7 @@ impl Engine {
             wall: place.wall.clone(),
             env: place.env.clone(),
             walled: place.walled,
+            folders: locked(&self.0.offers).get(&conversation.id).cloned(),
         };
         let (session, events) = Session::start(&setup).await?;
         let session = Arc::new(session);
@@ -1382,8 +1475,15 @@ impl Engine {
                     }
                     // Told already, before the person was asked about it.
                     Some(Event::Step(step)) if locked(&conversation.gates).told(&step.id) => {}
-                    Some(event) => {
+                    Some(mut event) => {
                         rest_at = Instant::now() + self.0.config.idle;
+                        // A card of omp's own takes what was weighed of its call.
+                        if let Event::Permission(asked) = &mut event
+                            && let Some(step) = &asked.step
+                            && asked.same.is_none()
+                        {
+                            asked.same = locked(&conversation.gates).same(step);
+                        }
                         if conversation.current.load(Ordering::SeqCst) == number
                             && let Err(error) = self.keep(&conversation, &event)
                         {
@@ -1523,7 +1623,9 @@ impl Engine {
                     j.helpers.push(helper.id.clone());
                 }
             }
-            Event::Permission(_) | Event::Question(_) | Event::Outside(_) => j.waiting = true,
+            Event::Permission(_) | Event::Question(_) | Event::Outside(_) | Event::Propose(_) => {
+                j.waiting = true
+            }
             Event::Stepped { .. } if !closing => j.waiting = false,
             Event::Settled(_) if !closing => {
                 j.turned();
