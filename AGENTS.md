@@ -12,12 +12,14 @@
 
 ## Shape
 
-- The app connects the computer it runs on with the runner beside it (`vera_device::Runner`): it approves only the code that runner printed, and only on the person's yes. A change there never takes a code from anywhere else.
+- The app connects the computer it runs on with the runner beside it (`vera_device::Runner`): it approves only the code that runner printed, and only on the person's yes. A change there never takes a code from anywhere else. In an install of everything on one machine, the press that lets the person in is that yes.
+- The owner's socket (`accounts::owner`, `VERA_OWNER_SOCKET`) lets in with nothing shown: its file is the proof. It is a Unix socket only, never a route of the ports, and only a server that this machine alone reaches opens it.
 - `docs/development.md` lists the folders. `server` and `runner` never depend on Tauri, and only `packages/client` knows that the core is reached through it. `ci` checks the first.
 - **A rule goes in `crates/domain`, once.** Server and app both use it. Who may do what is `access::allows`; the rules of the database are a second wall behind it, never the only one and never left out.
 - **Everything people write is read and written inside `Database::seen_by`.** A new table gets row-level security, a policy for `vera_app`, and a test where the query forgets its condition and still returns nothing of others.
 - A migration that is on `main` is never edited: add another. Its tables belong to `vera_keeper`. It opens with `set local role vera_keeper;` and closes with `reset role;`: without the reset every test that migrates fails with `permission denied for table _sqlx_migrations`. A new function is revoked from `public` and granted to who calls it.
 - The roles belong to the whole Postgres cluster and not to one database: a cluster holds one installation.
+- What one page of the server began is answered by that page alone: a passkey's ceremony by the name the page was given, a proof or a journey outside by a cookie named after its page or state. Never one cookie for the whole browser: two tabs are ordinary.
 - A way of signing in is added or removed only after a fresh sign-in to that account on the same page (`accounts::proven`), and never through a link or a signed-in device alone. Whatever changes how an account is entered tells its mailbox (`accounts::tell`).
 - Mails leave through `lettre`, whose async `timeout` bounds only the connecting: a server that accepts and then says nothing is waited for without end, so `mail::Mail` bounds each send itself. In a test, a command of the server that talks to a stand-in on the test's runtime is waited for off it (`spawn_blocking`), or both wait for ever.
 - Several server processes may run. What a device has to hear of is told by a trigger of the table with `pg_notify`, ids and numbers only, and read again for each device as its person. An agent's answer is written through `begin`, `piece` and `end` of `Database`.

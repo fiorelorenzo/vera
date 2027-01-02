@@ -313,6 +313,9 @@ async fn a_thief_of_the_mail_loses_everything_when_the_person_returns() {
         .await;
     world.browser.press(&thief, "enter").await;
     let problem = world.browser.problem(&thief).await;
-    assert!(problem.contains("not accepted"), "{problem}");
+    assert!(
+        problem.contains("No account of Vera uses this passkey"),
+        "{problem}"
+    );
     world.end().await;
 }

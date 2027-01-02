@@ -39,7 +39,7 @@ use link::Server;
 use store::Store;
 
 pub use account::Failure;
-pub use gate::{Access, Gate, Note as AccessNote, Settings, Using, Vault};
+pub use gate::{Access, Gate, Note as AccessNote, Owner, Settings, Using, Vault};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use here::{Connect, Connecting, Here, Runner};
 #[cfg(feature = "keychain")]

@@ -12,6 +12,7 @@ export {
 	Face,
 	type FaceState,
 	type Look,
+	type Mood,
 	stateWords,
 } from "./Face";
 export { Field, MessageField, type Talk } from "./Field";

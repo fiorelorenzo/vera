@@ -1,6 +1,7 @@
 import { type Account, type Failure, openWays, account as readAccount } from "@vera/client";
 import { Button, Icon, Notice, plural, Skeleton, useWaiting, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
+import { AccountOffer, accountless } from "./account";
 import { failureOf, failures } from "./failures";
 import { useShown } from "./shown";
 import look from "./Ways.module.css";
@@ -40,7 +41,10 @@ const all = words({
 	},
 });
 
-/** How the person signs in, which is changed on the server's page. */
+/**
+ * How the person signs in, which is changed on the server's page. Without an account there is nothing there to
+ * change.
+ */
 export function Ways() {
 	const say = useWords(all);
 	const said = useWords(failures);
@@ -86,25 +90,39 @@ export function Ways() {
 				<dl>
 					<dt>{say.name}</dt>
 					<dd>{account.name}</dd>
-					<dt>{say.email}</dt>
-					<dd>{account.email}</dd>
-					<dt>{say.passkeys}</dt>
-					<dd>{say.count(account.passkeys)}</dd>
-					<dt>{say.codes}</dt>
-					<dd>{account.codes_left === null ? say.none : say.left(account.codes_left)}</dd>
-					{account.outside && (
+					{account.email && (
 						<>
-							<dt>{account.outside.provider}</dt>
-							<dd>{account.outside.joined ? say.joined : say.apart}</dd>
+							<dt>{say.email}</dt>
+							<dd>{account.email}</dd>
+						</>
+					)}
+					{!accountless(account) && (
+						<>
+							<dt>{say.passkeys}</dt>
+							<dd>{say.count(account.passkeys)}</dd>
+							<dt>{say.codes}</dt>
+							<dd>{account.codes_left === null ? say.none : say.left(account.codes_left)}</dd>
+							{account.outside && (
+								<>
+									<dt>{account.outside.provider}</dt>
+									<dd>{account.outside.joined ? say.joined : say.apart}</dd>
+								</>
+							)}
 						</>
 					)}
 				</dl>
 			)}
-			<p className={look.loading}>{say.change}</p>
-			<Button kind="main" aria-label={say.open} tip={say.open} busy={opening} onClick={open}>
-				<Icon name="external" />
-				{say.manage}
-			</Button>
+			{account && accountless(account) ? (
+				<AccountOffer me={account} moment="settings" />
+			) : (
+				<>
+					<p className={look.loading}>{say.change}</p>
+					<Button kind="main" aria-label={say.open} tip={say.open} busy={opening} onClick={open}>
+						<Icon name="external" />
+						{say.manage}
+					</Button>
+				</>
+			)}
 		</div>
 	);
 }

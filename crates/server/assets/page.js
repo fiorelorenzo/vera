@@ -59,25 +59,43 @@ addEventListener("DOMContentLoaded", () => {
 		});
 		// Some of them say nothing back.
 		const said = await answer.json().catch(() => ({}));
-		if (!answer.ok) throw new Refused(said.error ?? "fault");
+		if (!answer.ok) throw Object.assign(new Refused(said.error ?? "fault"), { status: answer.status });
 		return said;
 	};
 	class Refused extends Error {}
-	/** The two halves of a passkey, with the browser's own ceremony between them. */
+	/**
+	 * The two halves of a passkey, with the browser's own ceremony between them. What the server asked is answered under
+	 * the name it gave this page: another tab has its own.
+	 */
 	const passkey = async (path, body, make) => {
 		if (!window.PublicKeyCredential?.parseCreationOptionsFromJSON) throw new Refused("unsupported");
-		const { publicKey } = await post(path, body);
+		const { publicKey, ceremony } = await post(path, body);
 		const credential = make
 			? await navigator.credentials.create({
 					publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(publicKey),
 				})
 			: await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(publicKey) });
-		return post(`${path}/done`, credential.toJSON());
+		try {
+			return await post(`${path}/done`, { ceremony, answer: credential.toJSON() });
+		} catch (error) {
+			// A passkey this page just made and the server refused only gets in the way: where the browser can, it is told
+			// to forget it. Not on a fault, which may have come after it was kept. One that was there before is never
+			// forgotten: every server on `localhost` shares its passkeys' name, and a database restored from an older copy
+			// does not know good ones.
+			if (make && error.status < 500)
+				await PublicKeyCredential.signalUnknownCredential?.({
+					rpId: publicKey.rp.id,
+					credentialId: credential.id,
+				}).catch(() => {});
+			throw error;
+		}
 	};
 	const finish = (given) => {
 		const link = toApp(given);
 		const done = document.getElementById("done");
 		done.querySelector("a").href = link;
+		// The app was waiting: this was its sign-in too.
+		if (new URL(link).searchParams.has("code")) done.querySelector(".sub").textContent = done.dataset.signed;
 		show("done");
 		location.assign(link);
 	};

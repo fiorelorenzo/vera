@@ -166,7 +166,8 @@ impl Runner {
 
 impl Gate {
     /// Starts connecting this computer to the server the app is signed in to. `language` is of the words the runner
-    /// says when it cannot.
+    /// says when it cannot. On the person's own machine (`Gate::own_machine`) it is let in without asking again: they
+    /// said yes by what started this.
     pub fn connect_here(
         self: &Arc<Self>,
         runner: &Runner,
@@ -187,7 +188,13 @@ impl Gate {
         let (shown, mut watched) = watch::channel(Connecting::Starting);
         watched.mark_changed();
         let (give_up, given_up) = oneshot::channel();
-        tokio::spawn(drive(self.clone(), child, shown, given_up));
+        tokio::spawn(drive(
+            self.clone(),
+            child,
+            shown,
+            given_up,
+            self.own_machine(),
+        ));
         Ok(Connect {
             shown: watched,
             _give_up: give_up,
@@ -210,6 +217,7 @@ async fn drive(
     mut child: Child,
     shown: watch::Sender<Connecting>,
     mut given_up: oneshot::Receiver<()>,
+    yes: bool,
 ) {
     let (Some(output), Some(mut errors)) = (child.stdout.take(), child.stderr.take()) else {
         return;
@@ -241,16 +249,27 @@ async fn drive(
         };
         let now = match step {
             Joining::Downloading { done, whole } => Connecting::Downloading { done, whole },
-            Joining::Code { code } => match gate.look_computer(&code).await {
-                Ok(asking) => Connecting::Asking { asking },
-                Err(failure) => {
-                    stop(&mut child).await;
-                    shown.send_replace(Connecting::Failed {
-                        why: failure.to_string(),
-                    });
-                    return;
+            Joining::Code { code } => {
+                let looked = match gate.look_computer(&code).await {
+                    Ok(asking) if yes => {
+                        let approved = gate.approve_computer(asking.request).await;
+                        approved.map(|_| None)
+                    }
+                    looked => looked.map(Some),
+                };
+                match looked {
+                    Ok(Some(asking)) => Connecting::Asking { asking },
+                    // Let in: the runner says so next.
+                    Ok(None) => continue,
+                    Err(failure) => {
+                        stop(&mut child).await;
+                        shown.send_replace(Connecting::Failed {
+                            why: failure.to_string(),
+                        });
+                        return;
+                    }
                 }
-            },
+            }
             Joining::Connected { name: connected } => {
                 name = Some(connected.clone());
                 Connecting::Installing { name: connected }

@@ -55,9 +55,10 @@ export type ThisComputerState = ReturnType<typeof useThisComputer>;
 
 /**
  * Connecting the computer the app runs on. Held by the shell, so that moving around the app does not give it up.
- * `computers` is the person's, and a change of theirs asks again whether this one is among them.
+ * `computers` is the person's, and a change of theirs asks again whether this one is among them. With `connectNow` the
+ * person has said yes already, and it is connected by itself.
  */
-export function useThisComputer(computers: readonly Computer[]) {
+export function useThisComputer(computers: readonly Computer[], connectNow: boolean) {
 	const language = useContext(LanguageContext);
 	const [here, setHere] = useState<Here | null>(null);
 	/** This computer and what it shares, as it says itself. */
@@ -103,6 +104,13 @@ export function useThisComputer(computers: readonly Computer[]) {
 		end();
 		setNow(undefined);
 	}, [end]);
+	// Once: a computer the person takes away afterwards stays away.
+	const connected = useRef(false);
+	useEffect(() => {
+		if (!connectNow || here !== "not_connected" || connected.current) return;
+		connected.current = true;
+		connect();
+	}, [connectNow, here, connect]);
 	return { here, local, readLocal, now, connect, refuse, cancel };
 }
 

@@ -3,9 +3,10 @@
 //! account asked for, or opens a new account together with an invitation.
 
 use super::{
-    AGAIN, Ceremony, Client, Fail, GONE, Happened, NAME_NEEDED, NOT_THIS_ACCOUNT, OUTSIDE_REFUSED,
-    OUTSIDE_UNKNOWN, OUTSIDE_UNVERIFIED, PASSKEY_ONLY, back_to_app, begin, entering, is_challenge,
-    is_token, owner, pages, prove, proven, resume, tell,
+    AGAIN, AWAY, Ceremony, Client, Fail, GONE, Happened, NAME_NEEDED, NOT_THIS_ACCOUNT,
+    OUTSIDE_REFUSED, OUTSIDE_UNKNOWN, OUTSIDE_UNVERIFIED, PASSKEY_ONLY, back_to_app, begin, cookie,
+    entering, is_challenge, is_token, owner, pages, prove, proven, resume, set_cookie, tell,
+    waiting_app,
 };
 use crate::{App, config};
 use anyhow::{Context, bail};
@@ -231,8 +232,9 @@ pub async fn start(
         .add_scope(Scope::new("profile".into()))
         .set_pkce_challenge(challenge)
         .url();
+    let state = state.into_secret();
     let ceremony = Ceremony::Outside {
-        state: state.into_secret(),
+        state: state.clone(),
         nonce: nonce.secret().clone(),
         verifier: verifier.into_secret(),
         invite: body.invite,
@@ -241,10 +243,10 @@ pub async fn start(
         page: body.page,
         prove: body.prove,
     };
-    Ok((
-        begin(&app, &ceremony).await?,
-        Json(Leave { go: url.into() }),
-    ))
+    // Named by the state the provider brings back, so that a second journey begun meanwhile does not replace this one.
+    let token = begin(&app, &ceremony).await?;
+    let cookie = set_cookie(&app.public, AWAY, Some(&state), &token);
+    Ok(([cookie], Json(Leave { go: url.into() })))
 }
 
 #[derive(Deserialize)]
@@ -283,6 +285,12 @@ enum Came {
     Proven((HeaderName, String), String),
 }
 
+/// The name of the ceremony of this journey, as this browser keeps it.
+fn journey<'a>(app: &App, headers: &'a HeaderMap, state: &str) -> Result<&'a str, Fail> {
+    let named = cookie(headers, &app.public, AWAY, Some(state));
+    named.ok_or_else(|| AGAIN.because("no journey of this browser has that state"))
+}
+
 async fn returned(
     app: &App,
     client: &Client,
@@ -299,10 +307,12 @@ async fn returned(
         challenge,
         page,
         prove: proving,
-    } = resume(app, headers).await?
+    } = resume(app, journey(app, headers, &query.state)?).await?
     else {
         return Err(AGAIN);
     };
+    // On an invitation's page the app that waits opened another tab.
+    let challenge = challenge.or_else(|| invite.as_ref().and_then(|_| waiting_app(app, headers)));
     let outside = app.outside.as_ref().ok_or(AGAIN)?;
     // The person said no there, or somebody made up the address that brought them here.
     let code = query

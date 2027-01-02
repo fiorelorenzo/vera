@@ -131,6 +131,7 @@
 	--face-list: 2.75rem;
 	--face-large: 3.25rem;
 	--face-hero: 8.25rem;
+	--face-greeter: 11rem;
 	--avatar-small: 1.75rem;
 	--avatar: 2.5rem;
 	--icon: 1.25rem;
@@ -164,6 +165,14 @@
 	--move-nod: 3.2s;
 	/* The feature of a face at work: a thread, a pearl, drops, needles, a flame. */
 	--move-sway: 1.4s;
+	--move-breath: 3.6s;
+	/* The first screen: the face wakes, then the title, the words and the button rise; and the way into Today. */
+	--come-title: 0.5s;
+	--come-words: 0.62s;
+	--come-button: 0.74s;
+	--come-rise: 0.75rem;
+	--move-arrive: 1.1s;
+	--move-breath-asleep: 5.4s;
 	--move-rise-slow: 1.8s;
 	--move-turn: 7s;
 	--move-flicker: 0.52s;

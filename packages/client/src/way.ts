@@ -6,6 +6,7 @@ import type { Approved } from "./generated/Approved";
 import type { ComputerId } from "./generated/ComputerId";
 import type { DeviceSession } from "./generated/DeviceSession";
 import type { JoinAsking } from "./generated/JoinAsking";
+import type { Owner } from "./generated/Owner";
 import type { PermissionSettings } from "./generated/PermissionSettings";
 import type { Permissions } from "./generated/Permissions";
 import type { SessionId } from "./generated/SessionId";
@@ -22,6 +23,7 @@ export type { DeviceKind } from "./generated/DeviceKind";
 export type { DeviceSession } from "./generated/DeviceSession";
 export type { Failure } from "./generated/Failure";
 export type { JoinAsking } from "./generated/JoinAsking";
+export type { Owner } from "./generated/Owner";
 export type { PermissionSettings } from "./generated/PermissionSettings";
 export type { Permissions } from "./generated/Permissions";
 export type { SessionId } from "./generated/SessionId";
@@ -35,6 +37,12 @@ export type Shown = { language: string; theme: "light" | "dark" };
 /** Whether somebody is signed in on this device, now and after every change. */
 export const watchAccess = (on: (access: Access) => void, failed: Failed): Stop =>
 	watch("watch_access", {}, on, failed);
+
+/** Whether the person is let in on this device with no account, as on the machine their server runs on. */
+export const owner = () => invoke<Owner>("owner");
+/** Lets them in so, with `name` the first time. */
+export const enterAsOwner = (name: string | null, language: string) =>
+	invoke<void>("enter_as_owner", { name, language });
 
 /** Opens the system's browser to sign in; called again while waiting, it opens it again. */
 export const signIn = (shown: Shown) => invoke<void>("sign_in", shown);

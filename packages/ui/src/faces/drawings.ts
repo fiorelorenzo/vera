@@ -24,6 +24,8 @@ export type Drawing = {
 	animal?: boolean;
 	/** How much the body follows the gaze. */
 	lean?: number;
+	/** The light of the body where it is lit from a point: a lid over it is painted with the same. */
+	light?: [x: number, y: number, r: number];
 	/** What a shut eye is covered with, in a face drawn once: the colour around the eye. */
 	lid?: "fa" | "fh" | "fs";
 	draw: (u: string, lod: Detail) => { defs?: string; back?: string; body?: string; front?: string };
@@ -40,7 +42,7 @@ const LINES = (list: string[], cls: string, width: number, extra = "") =>
 	list.map((d) => `<path d="${d}" class="line ${cls}" stroke-width="${width}" ${extra}/>`).join("");
 
 /* The light on a solid thing: from the top left, with the colour deepening to the bottom right. */
-const radial = (id: string, cx: number, cy: number, r: number, stops: Stop[] = LIT) =>
+export const radial = (id: string, cx: number, cy: number, r: number, stops: Stop[] = LIT) =>
 	`<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${r}">${stops
 		.map(
 			([cls, at, alpha]) =>
@@ -63,14 +65,15 @@ const solid = (u: string, lod: Detail, d: string, light: [number, number, number
 
 const PEBBLE = "M5 66C3 48 17 31 39 27C58 23 78 29 89 43C99 56 98 74 85 83C74 91 57 92 42 91C19 90 6 82 5 66Z";
 const pebble: Drawing = {
+	light: [30, 34, 86],
 	eyes: { l: [34.5, 54], r: [64, 51], rx: 12, ry: 12.5, second: 0.9, small: 1.16 },
 	draw(u, lod) {
-		const b = solid(u, lod, PEBBLE, [30, 34, 86]);
+		const b = solid(u, lod, PEBBLE, pebble.light);
 		if (!lod)
 			return {
-				body: `${b.body}<path d="M10 78C30 70 45 86 66 78C78 73 85 70 95 66" class="line sw" stroke-width="7" opacity=".85"/>`,
+				body: `${b.body}<path d="M64 81C74 79 81 73 85 63" class="line sw" stroke-width="7" opacity=".9"/>`,
 			};
-		let texture = `<path d="M4 77C18 70 28 73 39 78C50 83 58 82 68 76C78 70 86 70 98 63L98 69C88 74 80 76 72 82C60 90 49 89 38 84C27 79 16 77 6 84Z" class="fw" opacity=".86"/>`;
+		let texture = `<path d="M63 82C73 80 82 73 86 62" class="line sw" stroke-width="5" opacity=".9"/><path d="M73 84C79 82 84 78 87 73" class="line sw" stroke-width="2.4" opacity=".8"/>`;
 		if (lod > 1) {
 			texture +=
 				DOTS(
@@ -107,7 +110,7 @@ const pebble: Drawing = {
 					"fw",
 					'opacity=".8"',
 				) +
-				LINES(["M8 75C22 69 30 72 40 77"], "sd", 0.9, 'opacity=".4"');
+				LINES(["M64 85C75 83 85 75 89 64"], "sd", 0.9, 'opacity=".4"');
 		}
 		return {
 			defs: b.defs + clip(`${u}c`, PEBBLE),
@@ -179,9 +182,10 @@ const drop: Drawing = {
 
 const BALL = "M50 8C74 8 91 26 91 49C91 73 74 90 50 90C26 90 9 73 9 49C9 26 26 8 50 8Z";
 const yarn: Drawing = {
+	light: [36, 28, 72],
 	eyes: { l: [34.5, 45], r: [65, 45], rx: 13, ry: 13, small: 1.1 },
 	draw(u, lod) {
-		const b = solid(u, lod, BALL, [36, 28, 72]);
+		const b = solid(u, lod, BALL, yarn.light);
 		const thread = `<g transform="translate(78 80)"><g class="feat"><g transform="translate(-78 -80)"><path d="M72 82C84 84 96 82 94 91C92 99 78 94 66 95" class="line sa" stroke-width="${lod ? 4.2 : 7}"/></g></g></g>`;
 		if (!lod) {
 			return {
@@ -397,6 +401,7 @@ const cloud: Drawing = {
 const SHELL =
 	"M37 93L34 84C17 78 5 61 5 45C5 40 9 34 15 34C14 25 22 19 30 21C32 12 43 9 50 15C57 9 68 12 70 21C78 19 86 25 85 34C91 34 95 40 95 45C95 61 83 78 66 84L63 93C55 96 45 96 37 93Z";
 const shell: Drawing = {
+	light: [40, 22, 82],
 	eyes: { l: [35.5, 50], r: [64.5, 50], rx: 12, ry: 12, small: 1.14 },
 	draw(u, lod) {
 		const pearl = `<g transform="translate(50 85)"><g class="feat"><g transform="translate(-50 -85)"><circle cx="50" cy="85" r="${lod ? 7.5 : 10}" class="fs"/>${lod ? `<circle cx="47.6" cy="82.6" r="2.4" class="fw"/><circle cx="50" cy="85" r="7.5" class="line sl" stroke-width=".8"/>` : ""}</g></g></g>`;
@@ -406,7 +411,7 @@ const shell: Drawing = {
 				front: pearl,
 			};
 		}
-		const b = solid(u, lod, SHELL, [40, 22, 82]);
+		const b = solid(u, lod, SHELL, shell.light);
 		const ribs = [
 			"M42 84L11 37",
 			"M45 82L22 24",
@@ -445,6 +450,7 @@ const needles = (count: number, from: number, to: number, turn = 0) =>
 		return `M${at(from)}L${at(to)}`;
 	}).join("");
 const urchin: Drawing = {
+	light: [38, 38, 46],
 	eyes: { l: [36.5, 50], r: [63.5, 50], rx: 11.4, ry: 11.4, small: 1.12 },
 	draw(u, lod) {
 		if (!lod)
@@ -614,12 +620,13 @@ const boat: Drawing = {
 const MAGNET =
 	"M7 92V47C7 22 26 5 50 5C74 5 93 22 93 47V92C93 95 91 96 88 96H70C67 96 66 95 66 92V54C66 45 59 39 50 39C41 39 34 45 34 54V92C34 95 33 96 30 96H12C9 96 7 95 7 92Z";
 const magnet: Drawing = {
+	light: [32, 24, 84],
 	eyes: { l: [33.5, 25], r: [66.5, 25], rx: 11.8, ry: 12.4, small: 1.08 },
 	lean: 0.7,
 	draw(u, lod) {
 		const poles = `M7 72H34V92C34 95 33 96 30 96H12C9 96 7 95 7 92ZM66 72H93V92C93 95 91 96 88 96H70C67 96 66 95 66 92Z`;
 		if (!lod) return { body: `<path d="${MAGNET}" class="fa"/><path d="${poles}" class="fmetal"/>` };
-		const b = solid(u, lod, MAGNET, [32, 24, 84]);
+		const b = solid(u, lod, MAGNET, magnet.light);
 		return {
 			defs:
 				b.defs +
@@ -703,6 +710,7 @@ const owl: Drawing = {
 };
 const PUFF = "M50 14C74 14 90 32 90 54C90 77 73 92 50 92C27 92 10 77 10 54C10 32 26 14 50 14Z";
 const puffer: Drawing = {
+	light: [36, 30, 72],
 	animal: true,
 	eyes: { l: [34, 46], r: [66, 46], rx: 11, ry: 11, small: 1.18 },
 	draw(u, lod) {
@@ -715,7 +723,7 @@ const puffer: Drawing = {
 				back: fins + crest,
 				body: `<path d="${PUFF}" class="fa"/><ellipse cx="50" cy="78" rx="24" ry="13" class="fs"/>`,
 			};
-		const b = solid(u, lod, PUFF, [36, 30, 72]);
+		const b = solid(u, lod, PUFF, puffer.light);
 		return {
 			defs: b.defs + clip(`${u}c`, PUFF),
 			back: fins + crest,
@@ -820,6 +828,7 @@ const moth: Drawing = {
 };
 const AXO = "M50 24C76 24 90 39 90 57C90 73 74 84 50 84C26 84 10 73 10 57C10 39 24 24 50 24Z";
 const axolotl: Drawing = {
+	light: [38, 34, 66],
 	animal: true,
 	eyes: { l: [31, 52], r: [69, 52], rx: 9.6, ry: 9.6, small: 1.22 },
 	draw(u, lod) {
@@ -837,7 +846,7 @@ const axolotl: Drawing = {
 				back: gills,
 				body: `<path d="${AXO}" class="fa"/><path d="M42 68Q50 74 58 68" class="line sink" stroke-width="4"/>`,
 			};
-		const b = solid(u, lod, AXO, [38, 34, 66]);
+		const b = solid(u, lod, AXO, axolotl.light);
 		return {
 			defs: b.defs,
 			back: gills,

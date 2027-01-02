@@ -292,6 +292,12 @@
 			listed();
 		},
 		watch_access: ({ to }) => watch({ what: "access", channel: to.id }, state.access),
+		/* On a machine of one's own, `owner` says who is let in with no account. */
+		owner: () => state.owner ?? { is: "absent" },
+		enter_as_owner: ({ name }) => {
+			if (name) state.owner = { is: "known", name };
+			access({ is: "signed_in" });
+		},
 		sign_in: () => access({ is: "waiting", note: null }),
 		cancel_sign_in: () => access({ is: "signed_out", note: null }),
 		sign_out: () => access({ is: "signed_out", note: null }),

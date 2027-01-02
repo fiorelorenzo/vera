@@ -33,9 +33,9 @@ As of 2 January 2027, on `main`. There are no releases.
 
 | State | Parts |
 | -- | -- |
-| Built | Server with accounts, invitations, passkeys, devices and recovery; the ordered event log with row-level security; the vault, with its master key in a file; sign-in to the providers of omp that a server can hold; the runner joined to a server on macOS and Linux, behind a wall that keeps Vera's own server and services out of reach; omp 19.9.1; permission modes; the desktop app (getting in, Today, chats and jobs, steps, permissions and questions, search, devices, model accounts, new agent); install, update and removal on one Mac, with an optional signature; `vera-line` for development |
+| Built | Getting in on one's own Mac with a name and no account; server with accounts, invitations, passkeys, devices and recovery; the ordered event log with row-level security; the vault, with its master key in a file; sign-in to the providers of omp that a server can hold; the runner joined to a server on macOS and Linux, behind a wall that keeps Vera's own server and services out of reach; omp 19.9.1; permission modes; the desktop app (getting in, Today, chats and jobs, steps, permissions and questions, search, devices, model accounts, new agent); install, update and removal on one Mac, with an optional signature; `vera-line` for development |
 | Being built | A live first screen; animated waiting; a model for each kind of work |
-| Not built | Making an account inside the app with Google or a code by mail, using a Mac without an account, and the new way back in (decided on 2 January); hosting on Azure, cloud computers and the agent's browser (tried in `spikes/` only), the app on a phone as a product, a wall on Windows, the settings pages beyond those named above, mini apps, the assistant's connections to mail and calendar, team screens, projects and cards, signed downloads |
+| Not built | Making an account inside the app with Google or a code by mail, proposing it to whoever has none, and the new way back in (decided on 2 January); hosting on Azure, cloud computers and the agent's browser (tried in `spikes/` only), the app on a phone as a product, a wall on Windows, the settings pages beyond those named above, mini apps, the assistant's connections to mail and calendar, team screens, projects and cards, signed downloads |
 
 ## Principles
 

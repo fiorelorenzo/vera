@@ -28,6 +28,7 @@ import {
 	working,
 	world,
 } from "../test/harness";
+import { models } from "../test/models";
 
 serveApp();
 
@@ -108,7 +109,46 @@ type State = {
 	mark: string;
 };
 
+/** Not in yet: the first screen, on a server or, with an `owner`, on a machine of one's own. */
+const out = (access: object, owner?: object) => world({ access, ...(owner ? { owner } : {}) });
+const SIGNED_OUT = { is: "signed_out", note: null };
+const NEW = { is: "new", suggested: "Luca Ferri" };
+/** The line of a wait on the first screen. */
+const SAID = "main > div > p > [data-wait]";
+const connect = async (page: Page) => {
+	await settings(page);
+	const tile = await page.waitForSelector("section[aria-labelledby=connect] button ::-p-text(Copilot)");
+	await tile?.click();
+};
+
 const STATES: Record<string, State> = {
+	"the first screen asking who is here": {
+		seed: { state: out(SIGNED_OUT), silent: ["owner"] },
+		mark: SAID,
+	},
+	"Vera starting on one's own machine": { seed: { state: out(SIGNED_OUT, { is: "starting" }) }, mark: SAID },
+	"the browser the person signs in with": { seed: { state: out({ is: "waiting", note: null }) }, mark: SAID },
+	"the sign-in being checked": { seed: { state: out({ is: "entering" }) }, mark: SAID },
+	"getting in with a name": {
+		seed: { state: out(SIGNED_OUT, NEW), silent: ["enter_as_owner"] },
+		go: (page) => press(page, "Entra"),
+		mark: "main form button[type=submit] > [data-wait]",
+	},
+	"the model accounts being read": {
+		seed: { state: models(), silent: ["model_accounts"] },
+		go: (page) => settings(page),
+		mark: "main [data-of=rows]",
+	},
+	"what is left of a plan being read": {
+		seed: { state: models(), silent: ["model_usage"] },
+		go: (page) => settings(page),
+		mark: "main article [data-wait]",
+	},
+	"a connection being started": {
+		seed: { state: models({ signIns: [] }), slow: { start_model_sign_in: 60_000 } },
+		go: connect,
+		mark: "section[aria-labelledby=connect] > div > p > [data-wait]",
+	},
 	"the app opening, before it knows who is here": {
 		seed: { state: world(), silent: ["watch_access"] },
 		ready: "#root > div",
@@ -338,6 +378,35 @@ const asked = atWork([permission("m2", "r1", request)], working());
 
 /** What each wait shows once what it waits for has failed: why, and no mark any more. */
 const FAILURES: Record<string, Failing> = {
+	"who is here, on the first screen": {
+		seed: { state: out(SIGNED_OUT), fails: { owner: NO } },
+		mark: "main [data-wait]",
+		says: "Il tuo primo agente ti aspetta",
+	},
+	"getting in with a name": {
+		seed: failing(out(SIGNED_OUT, NEW), "enter_as_owner", "offline"),
+		go: (page) => press(page, "Entra"),
+		mark: "main form [data-wait]",
+		says: "connessione",
+	},
+	"the model accounts": {
+		seed: failing(models(), "model_accounts", "offline"),
+		go: (page) => settings(page),
+		mark: "main [data-of]",
+		says: "connessione",
+	},
+	"what is left of a plan": {
+		seed: failing(models(), "model_usage", "offline"),
+		go: (page) => settings(page),
+		mark: "main article [data-wait]",
+		says: "",
+	},
+	"a connection to a provider": {
+		seed: failing(models({ signIns: [] }), "start_model_sign_in", "offline"),
+		go: connect,
+		mark: "section[aria-labelledby=connect] [data-wait]",
+		says: "connessione",
+	},
 	"who is here": {
 		seed: { state: world(), fails: { watch_access: NO } },
 		mark: "[data-wait]",
@@ -497,6 +566,7 @@ const FAILURES: Record<string, Failing> = {
 		),
 		go: async (page) => {
 			await settings(page);
+			await page.waitForSelector("section[aria-labelledby=connecting] form input");
 			await page.type("section[aria-labelledby=connecting] form input", "abc");
 			await page.keyboard.press("Enter");
 		},

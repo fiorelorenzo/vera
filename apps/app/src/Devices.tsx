@@ -1,4 +1,5 @@
 import {
+	type Account,
 	type Computer,
 	type DeviceSession,
 	eraseKept,
@@ -32,6 +33,7 @@ import {
 	words,
 } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
+import { AccountOffer } from "./account";
 import look from "./Devices.module.css";
 import { failureOf, failures } from "./failures";
 import { named } from "./folders";
@@ -187,11 +189,13 @@ export function Devices({
 	drafts,
 	standing,
 	computer,
+	me,
 }: {
 	list: Listing;
 	drafts: number;
 	standing: Standing;
 	computer: ThisComputerState;
+	me: Account | undefined;
 }) {
 	const say = useWords(all);
 	const said = useWords(failures);
@@ -438,6 +442,7 @@ export function Devices({
 				<ThisComputer computer={computer} level={3} />
 			)}
 			<Join />
+			<AccountOffer me={me} moment="devices" />
 			{stuck && <Notice tone="warning">{say.notErased}</Notice>}
 			{standing.kept > 0 && (
 				<Notice
