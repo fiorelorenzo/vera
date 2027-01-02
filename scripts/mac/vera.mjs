@@ -833,7 +833,17 @@ function keepAddress(cfg, email) {
 	out(serverProgram(cfg), ["invite", "--link", "--email", email], { env: { ...process.env, ...serverEnv(cfg) } });
 }
 
-const nobodyYet = (cfg) => sql(cfg, "vera", "select count(*) from account") === "0";
+/**
+ * Whether nobody has got in yet, and if so keeps their address for them. Asked before anything starts: the app opens
+ * as soon as it can, and whoever presses at once finds the address there.
+ */
+const firstOpening = (cfg, email) =>
+	withDatabase(cfg, () => {
+		migrate(cfg);
+		const nobody = sql(cfg, "vera", "select count(*) from account") === "0";
+		if (nobody && email) keepAddress(cfg, email);
+		return nobody;
+	});
 
 /** The app is forgotten by the system's list of apps, with the copies of it made on the way. */
 function unregister(cfg) {
@@ -845,9 +855,9 @@ async function install(cfg, options) {
 	preflight(cfg);
 	if (cfg.installed && !cfg.unfinished) {
 		// Installed, and nobody got in yet: run again, it takes the address again.
+		const nobody = await firstOpening(cfg, options.email);
 		await startAll(cfg);
-		if (!nobodyYet(cfg)) throw new Stop(say.installed);
-		if (options.email) keepAddress(cfg, options.email);
+		if (!nobody) throw new Stop(say.installed);
 		console.log(say.step(say.first));
 		console.log(say.done(cfg.programs));
 		return;
@@ -876,12 +886,11 @@ async function install(cfg, options) {
 	console.log(say.step(say.postgres));
 	database(cfg);
 	writeServices(cfg);
+	const first = await firstOpening(cfg, options.email);
 	console.log(say.step(say.start));
 	await startAll(cfg);
 	keepConfig(cfg);
 
-	const first = nobodyYet(cfg);
-	if (first && options.email) keepAddress(cfg, options.email);
 	console.log(say.step(first ? say.first : say.back));
 	// A signed app is let read what it wrote, also after an update.
 	if (!cfg.sign) console.log(say.keychain);
