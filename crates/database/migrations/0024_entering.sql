@@ -4,6 +4,15 @@ set local role vera_keeper;
 -- or for a week: the hold that coming back by mail put on the whole account is now on the device that entered.
 alter table session add column held_until timestamptz;
 
+-- Whoever is held today, for having come back by mail, stays held: every device of theirs until the same hour. A way
+-- in made since they came back goes with it: it is the mailbox's, and would get in with nothing held.
+update session s set held_until = a.held_until from account a
+where a.id = s.account_id and a.held_until > now();
+delete from passkey p using account a
+where a.id = p.account_id and a.held_until > now() and p.made_at >= a.held_ways_since;
+delete from identity i using account a
+where a.id = i.account_id and a.held_until > now() and i.made_at >= a.held_ways_since;
+
 -- The six numbers mailed to whoever asks to get in, or to a person who is in and proves their mailbox again. Kept by
 -- the hash of what alone may type them: the secret of the app that asked, or the session.
 create table numbers (

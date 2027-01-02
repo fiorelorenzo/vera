@@ -294,6 +294,70 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        fresh::{Fresh, alone_with_roles},
+        roles,
+    };
+    use sqlx::{AssertSqlSafe, ConnectOptions, Connection};
+
+    /// A database as it was before 0024, with somebody who had come back by mail and was waiting.
+    #[tokio::test]
+    async fn whoever_was_held_before_the_upgrade_is_held_after_it() {
+        let t = Fresh::new().await;
+        let name = format!("vera_test_{}", Uuid::new_v4().simple());
+        let mut admin = t.place.connect().await.unwrap();
+        sqlx::query(AssertSqlSafe(format!("create database {name}")))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let mut db = t.place.clone().database(&name).connect().await.unwrap();
+        let alone = alone_with_roles().await;
+        roles::set_up(&mut db, &t.passwords).await.unwrap();
+        let migrations = sqlx::migrate!();
+        migrations.run_to(23, &mut db).await.unwrap();
+        sqlx::raw_sql(
+            "insert into account (id, name, email, held_since, held_ways_since, held_until) values
+                 ('00000000-0000-0000-0000-000000000001', 'Sara', 'sara@example.com',
+                  now(), now(), now() + interval '3 days'),
+                 ('00000000-0000-0000-0000-000000000002', 'Luca', 'luca@example.com', null, null, null);
+             insert into session (id, token, account_id, name, kind) values
+                 (gen_random_uuid(), sha256('a'), '00000000-0000-0000-0000-000000000001', 'Telefono', 'phone'),
+                 (gen_random_uuid(), sha256('b'), '00000000-0000-0000-0000-000000000002', 'Portatile', 'desktop');
+             insert into passkey (id, account_id, key, made_at) values
+                 ('before', '00000000-0000-0000-0000-000000000001', 'k', now() - interval '1 day'),
+                 ('since', '00000000-0000-0000-0000-000000000001', 'k', now() + interval '1 second'),
+                 ('other', '00000000-0000-0000-0000-000000000002', 'k', now())",
+        )
+        .execute(&mut db)
+        .await
+        .unwrap();
+        migrations.run(&mut db).await.unwrap();
+        alone.close().await.unwrap();
+
+        let held: Vec<(String, bool)> = sqlx::query_as(
+            "select name, coalesce(held_until > now() + interval '2 days', false) from session order by name",
+        )
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+        assert_eq!(
+            held,
+            [("Portatile".into(), false), ("Telefono".into(), true)]
+        );
+        let passkeys: Vec<String> =
+            sqlx::query_scalar("select convert_from(id, 'UTF8') from passkey order by 1")
+                .fetch_all(&mut db)
+                .await
+                .unwrap();
+        assert_eq!(passkeys, ["before", "other"]);
+
+        db.close().await.unwrap();
+        sqlx::query(AssertSqlSafe(format!("drop database {name} with (force)")))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        t.end().await;
+    }
 
     #[test]
     fn six_numbers_are_six_digits() {
