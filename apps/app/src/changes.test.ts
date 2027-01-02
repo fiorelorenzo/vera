@@ -154,9 +154,9 @@ test("a change is described, read line by line and commented, and the comment is
 
 test("the commits of the copy are brought into the project when the person presses", async () => {
 	const page = await looking();
-	await has(page, "Le modifiche sono sul ramo vera/orari-visite, in una copia del progetto.");
-	await press(page, "Porta in main");
-	expect(await calls(page, "merge")).toEqual([{ conversation: "c1" }]);
+	await has(page, "Le modifiche sono in una copia del progetto (ramo vera/orari-visite).");
+	await press(page, "Porta nel progetto");
+	expect(await calls(page, "merge")).toEqual([{ conversation: "c1", commit: "4f2a9c1e", into: "main" }]);
 	await page.done();
 }, 30_000);
 

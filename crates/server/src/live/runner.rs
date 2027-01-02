@@ -348,7 +348,7 @@ impl Link {
                 computer,
                 conversation,
             } if computer == mine => {
-                for (lease, path, whole) in
+                for (lease, path, whole, unsaved) in
                     turn!(self, self.db.diffs_wanted(self.runner, conversation))?
                 {
                     let look = ToRunner::Look {

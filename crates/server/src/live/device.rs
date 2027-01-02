@@ -620,7 +620,11 @@ impl Device {
                     let _turn = turn(&self.account).await;
                     match held {
                         true => Ok(Look::Off),
-                        false => self.db.ask_diff(account, conversation, &path, whole).await,
+                        false => {
+                            self.db
+                                .ask_diff(account, conversation, &path, whole, unsaved)
+                                .await
+                        }
                     }
                 };
                 let file = match found {
@@ -810,7 +814,7 @@ impl Device {
                     let found = {
                         let _turn = turn(&self.account).await;
                         self.db
-                            .diff_shown(account, conversation, &one.1, one.2)
+                            .diff_shown(account, conversation, &one.1, one.2, one.3)
                             .await
                     };
                     let file = match found {

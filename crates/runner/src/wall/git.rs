@@ -418,13 +418,13 @@ pub(crate) async fn merge(
     if output.status.success() {
         return Ok((kept.branch, current));
     }
-    // Conflicts leave a merge under way in the person's files: it is undone.
+    // Conflicts leave a merge under way in the person's files: ours, which there was none before, is undone.
     if ask(
         &repository,
         &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"],
     )
     .await
-    .is_ok()
+    .is_ok_and(|head| head == commit)
     {
         ask(&repository, &["merge", "--abort"])
             .await
@@ -568,9 +568,14 @@ fn on_github(address: &str) -> Option<String> {
         .or_else(|| address.strip_prefix("https://github.com/"))
         .or_else(|| address.strip_prefix("ssh://git@github.com/"))?;
     let path = path.trim_end_matches('/').trim_end_matches(".git");
-    Some(format!(
-        "https://github.com/{path}/compare/{branch}?expand=1"
-    ))
+    let (owner, name) = path.split_once('/')?;
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    (plain(owner) && plain(name)).then(|| format!("{owner}/{name}"))
 }
 
 /// What publishing would do, as the person is asked about it.
@@ -663,7 +668,7 @@ pub(crate) async fn publish(
     if let (Some(gh), Some(to)) = (gh(), &approved.repository) {
         let mut create = theirs(&gh, &repository);
         create.args([
-            "pr", "create", "--head", &branch, "--title", title, "--body", body,
+            "pr", "create", "--repo", to, "--head", &branch, "--title", title, "--body", body,
         ]);
         url = match said(create).await {
             Ok(out) => out
