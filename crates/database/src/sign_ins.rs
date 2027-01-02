@@ -103,11 +103,12 @@ impl Database {
             .fetch_optional(&mut *tx)
             .await?;
         let own = own.ok_or(Error::No(Refusal::Unknown))?;
-        let same: bool = sqlx::query_scalar("select lower($1) = lower($2)")
-            .bind(own)
-            .bind(claimed.email)
-            .fetch_one(&mut *tx)
-            .await?;
+        let same: bool =
+            sqlx::query_scalar(r#"select lower($1 collate "C") = lower($2 collate "C")"#)
+                .bind(own)
+                .bind(claimed.email)
+                .fetch_one(&mut *tx)
+                .await?;
         if !same {
             return Err(Error::No(Refusal::NotAllowed));
         }
@@ -127,7 +128,7 @@ impl Database {
                  least(s.held_until + interval '7 days', invite.made_at + interval '21 days'))
              from session s join account a on a.id = s.account_id
              where s.id = $2 and s.held_until > now() and invite.token = $1 and invite.expires_at > now()
-                 and lower(invite.email) = lower(a.email)",
+                 and lower(invite.email collate \"C\") = lower(a.email collate \"C\")",
         )
         .bind(secret::hash(token).as_slice())
         .bind(session.0)

@@ -143,11 +143,14 @@ impl Database {
 
     /// The account of this address, for whoever administers the server.
     pub async fn account_of(&self, email: &str) -> Result<Option<AccountId>> {
-        let found: Option<Uuid> =
-            sqlx::query_scalar("select id from account where lower(email) = lower($1)")
-                .bind(email)
-                .fetch_optional(&self.gate)
-                .await?;
+        // ASCII letters alone have two cases here, as wherever a proof of a mailbox says who somebody is: other
+        // writings that Unicode folds to the same letters may be another mailbox.
+        let found: Option<Uuid> = sqlx::query_scalar(
+            r#"select id from account where lower(email collate "C") = lower($1 collate "C")"#,
+        )
+        .bind(email)
+        .fetch_optional(&self.gate)
+        .await?;
         Ok(found.map(AccountId))
     }
 

@@ -69,6 +69,23 @@ fn six() -> String {
 }
 
 impl Database {
+    /// The address of this typed one as it is kept, of an account or else of an invitation, however its letters
+    /// are written: where its mail goes, so that whoever types another writing of it reads nothing.
+    pub async fn mailbox_of(&self, typed: &str) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar(
+            r#"select email from (
+                   select email, 0 as rank from account where lower(email) = lower($1)
+                   union all
+                   select email, 1 from invite where lower(email) = lower($1) and expires_at > now()
+               ) found
+               order by rank, lower(email collate "C") = lower($1 collate "C") desc
+               limit 1"#,
+        )
+        .bind(typed)
+        .fetch_optional(&self.gate)
+        .await?)
+    }
+
     /// Six new numbers for `email`, that only `asked_by` may type, in the place of any it asked for before. `proving`
     /// is the person and their device, when somebody who is in asked for them. Nothing once the day's mails are used up.
     pub async fn new_numbers(

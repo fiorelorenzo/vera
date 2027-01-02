@@ -138,7 +138,8 @@ impl Database {
     /// Whether an invitation waits for this address.
     pub async fn invited(&self, email: &str) -> Result<bool> {
         Ok(sqlx::query_scalar(
-            "select exists(select from invite where lower(email) = lower($1) and expires_at > now())",
+            r#"select exists(select from invite
+                   where lower(email collate "C") = lower($1 collate "C") and expires_at > now())"#,
         )
         .bind(email)
         .fetch_one(&self.gate)
@@ -221,8 +222,8 @@ pub(crate) async fn claim(tx: &mut PgConnection, token: &str) -> Result<Claimed>
 /// Takes every invitation waiting for this address that still holds.
 pub(crate) async fn claim_all(tx: &mut PgConnection, email: &str) -> Result<Vec<Claimed>> {
     let found: Vec<Row> = sqlx::query_as(
-        "delete from invite where lower(email) = lower($1) and expires_at > now()
-         returning email, space_id, role, made_by",
+        r#"delete from invite where lower(email collate "C") = lower($1 collate "C") and expires_at > now()
+         returning email, space_id, role, made_by"#,
     )
     .bind(email)
     .fetch_all(&mut *tx)

@@ -48,6 +48,9 @@ pub async fn ask_numbers(
     }
     let mail = app.mail.as_ref().ok_or(NO_MAIL)?;
     let language = Language::from_code(&body.language).unwrap_or(Language::English);
+    // To the address as it is kept: what proves a mailbox is what was mailed to it.
+    let kept = app.db.mailbox_of(email).await?;
+    let email = kept.as_deref().unwrap_or(email);
     let numbers = app
         .db
         .new_numbers(&asked_by(&body.challenge), email, None)

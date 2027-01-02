@@ -382,6 +382,43 @@ async fn six_numbers_do_their_one_thing_once_however_many_requests_use_them_at_o
 }
 
 #[tokio::test]
+async fn an_address_written_with_other_letters_of_unicode_is_mailed_as_it_is_kept() {
+    let mut world = World::new().await;
+    let kevin = world.newcomer("Kevin").await;
+    // The Kelvin sign folds to a k, and may be the mailbox of somebody else.
+    let verifier = secret();
+    let (status, said) = world
+        .ask_numbers("\u{212a}evin@example.com", &verifier)
+        .await;
+    assert_eq!(status, 202, "{said}");
+    let mail = world
+        .mail
+        .with("kevin@example.com", &["code to get into Vera"])
+        .await;
+    let proof = json!({ "numbers": mail.numbers() });
+    let (status, said) = world
+        .enter(proof, &verifier, "Telefono", "phone", json!({}))
+        .await;
+    assert_eq!(signed_in(status, &said).account, kevin.account);
+    // And what only an outside provider vouches for, written so, names nobody and claims nothing.
+    let other = "\u{212a}evin@example.com";
+    assert_eq!(world.t.db.account_of(other).await.unwrap(), None);
+    assert!(
+        world
+            .t
+            .db
+            .account_of("KEVIN@Example.com")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    world.invitation("kim@example.com").await;
+    assert!(!world.t.db.invited("\u{212a}im@example.com").await.unwrap());
+    assert!(world.t.db.invited("Kim@example.com").await.unwrap());
+    world.end().await;
+}
+
+#[tokio::test]
 async fn a_stranger_who_uses_up_a_mailbox_keeps_nobody_who_is_in_from_their_codes() {
     let behind = [("VERA_BEHIND_PROXY", "true")];
     let mut world = World::with(&behind).await;
