@@ -86,7 +86,7 @@ impl Computer {
             token,
             data,
             folder: Folder::new("project"),
-            tools: "read,glob,grep,write,bash,ask,task,wait",
+            tools: "read,glob,grep,write,bash,ask,give_file,task,wait",
             models,
             omp: omp.into(),
             runner: None,

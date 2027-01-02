@@ -318,6 +318,25 @@ pub(crate) fn left_behind(conversation: &Path) -> ((Vec<Later>, u32), Vec<Unchec
 }
 
 impl Place {
+    /// The name and content of a file the agent hands the person: one of the folder of the job or of its temporary
+    /// folder, see [`crate::files::handed`].
+    pub(crate) fn handed(&self, path: &str) -> Result<(String, Vec<u8>), vera_omp::Handed> {
+        // Linux shows the temporary folder of a walled job as /tmp.
+        let seen = if self.walled && cfg!(target_os = "linux") {
+            Path::new("/tmp")
+        } else {
+            &self.temporary
+        };
+        crate::files::handed(
+            path,
+            &[
+                (&self.folder, &self.folder),
+                (&self.root, &self.root),
+                (seen, &self.temporary),
+            ],
+        )
+    }
+
     /// A command run inside the wall of the job, with what a command of the job has around it.
     fn inside(&self, program: &Path) -> Command {
         let mut command = match self.wall.split_first() {
