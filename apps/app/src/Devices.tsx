@@ -426,7 +426,7 @@ export function Devices({
 										ask(confirm)
 									) : asked?.id === device.id ? (
 										<Inline label={`${say.admitOne} ${device.name}`} onLeave={() => setAsked(undefined)}>
-											<DeviceAsk device={asked} onClose={() => setAsked(undefined)} onTried={load} />
+											<DeviceAsk titled device={asked} onClose={() => setAsked(undefined)} onTried={load} />
 											<Button kind="quiet" onClick={() => setAsked(undefined)}>
 												{say.cancel}
 											</Button>

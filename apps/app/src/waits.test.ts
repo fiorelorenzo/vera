@@ -119,7 +119,7 @@ const NEW = { is: "new", suggested: "Luca Ferri" };
 const SAID = "main > div > p > [data-wait]";
 const connect = async (page: Page) => {
 	await settings(page);
-	const tile = await page.waitForSelector("section[aria-labelledby=connect] button ::-p-text(Copilot)");
+	const tile = await page.waitForSelector("[data-setting=connect] button ::-p-text(Copilot)");
 	await tile?.click();
 };
 
@@ -149,7 +149,7 @@ const STATES: Record<string, State> = {
 	"a connection being started": {
 		seed: { state: models({ signIns: [] }), slow: { start_model_sign_in: 60_000 } },
 		go: connect,
-		mark: "section[aria-labelledby=connect] > div > p > [data-wait]",
+		mark: "[data-setting=connect] > div > p > [data-wait]",
 	},
 	"the app opening, before it knows who is here": {
 		seed: { state: world(), silent: ["watch_access"] },
@@ -322,7 +322,7 @@ const STATES: Record<string, State> = {
 	"an account being connected": {
 		seed: { state: world({ accounts: [], providers: [], signIns: [signIn({})] }) },
 		go: (page) => settings(page),
-		mark: "section[aria-labelledby=connecting] [data-wait]",
+		mark: "section[data-status] [data-wait]",
 	},
 	"a fingerprint being kept": {
 		seed: { state: world(), silent: ["save_finger"] },
@@ -407,7 +407,7 @@ const FAILURES: Record<string, Failing> = {
 	"a connection to a provider": {
 		seed: failing(models({ signIns: [] }), "start_model_sign_in", "offline"),
 		go: connect,
-		mark: "section[aria-labelledby=connect] [data-wait]",
+		mark: "[data-setting=connect] [data-wait]",
 		says: "connessione",
 	},
 	"who is here": {
@@ -547,7 +547,7 @@ const FAILURES: Record<string, Failing> = {
 			}),
 		},
 		go: (page) => settings(page),
-		mark: "section[aria-labelledby=connecting] [data-wait]",
+		mark: "section[data-status] [data-wait]",
 		says: "Claude",
 	},
 	"what was pasted": {
@@ -570,11 +570,11 @@ const FAILURES: Record<string, Failing> = {
 		),
 		go: async (page) => {
 			await settings(page);
-			await page.waitForSelector("section[aria-labelledby=connecting] form input");
-			await page.type("section[aria-labelledby=connecting] form input", "abc");
+			await page.waitForSelector("section[data-status] form input");
+			await page.type("section[data-status] form input", "abc");
 			await page.keyboard.press("Enter");
 		},
-		mark: "section[aria-labelledby=connecting] form [data-wait]",
+		mark: "section[data-status] form [data-wait]",
 		says: "connessione",
 	},
 	"the rest of a step": {

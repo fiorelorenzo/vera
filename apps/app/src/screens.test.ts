@@ -496,7 +496,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		async go(page, lang) {
 			await device(page, lang);
 			await press(page, lang === "it" ? "Esci da questo dispositivo" : "Sign out of this device");
-			await page.waitForSelector("dialog[open]");
+			await page.waitForSelector("[data-inline]");
 		},
 	},
 	"computer-asks": {

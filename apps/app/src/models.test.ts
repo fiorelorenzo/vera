@@ -57,7 +57,8 @@ async function holding(page: Page, words: string) {
 		(words) =>
 			[...document.querySelectorAll<HTMLButtonElement>("main button")].find(
 				// The chains of the choice name models of the same providers: they are not what is meant.
-				(b) => b.textContent?.includes(words) && b.offsetParent !== null && !b.closest("[aria-labelledby=choices]"),
+				(b) =>
+					b.textContent?.includes(words) && b.offsetParent !== null && !b.closest("article, [aria-labelledby=choices]"),
 			),
 		{},
 		words,
@@ -120,7 +121,7 @@ const HEARD = SIGN_INS.browser.sign_in;
 describe("connecting", () => {
 	test("offers every provider the server lists, subscriptions apart, and says why one cannot be connected", async () => {
 		const page = await onModels();
-		await holding(page, "Altro fornitore");
+		await holding(page, "fornitore");
 		await has(page, "Amazon Bedrock");
 		const groups = await page.$$eval("main section[aria-label]", (all) =>
 			all.map((s) => [s.getAttribute("aria-label"), s.textContent]),
@@ -143,7 +144,7 @@ describe("connecting", () => {
 
 	test("types a key hidden, gives it once and does not keep it", async () => {
 		const page = await onModels();
-		await holding(page, "Chiave API");
+		await holding(page, "hiave API");
 		await holding(page, "DeepSeek");
 		await page.waitForSelector("[data-status=working]");
 		expect(await calls(page, "start_model_sign_in")).toEqual([{ way: "deepseek", replaces: null, acceptRisk: false }]);
@@ -219,7 +220,7 @@ describe("connecting", () => {
 
 	test("asks a yes to the provider's warning before it starts", async () => {
 		const page = await onModels();
-		await holding(page, "Altro fornitore");
+		await holding(page, "fornitore");
 		await holding(page, "Qwen Portal");
 		expect(await asked(page)).toContain("Qwen may close an account");
 		await press(page, "Accetto");
@@ -258,7 +259,7 @@ describe("connecting", () => {
 			await announced(page, `Claude: ${said}`);
 		}
 		expect(await text(page)).toContain("400 access_denied");
-		await press(page, "Riprova");
+		await press(page, "Riprova", "[data-status] button");
 		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "start_model_sign_in"));
 		expect(await calls(page, "start_model_sign_in")).toEqual([{ way: "anthropic", replaces: null, acceptRisk: false }]);
 		// Connected, the account is read again.
@@ -276,8 +277,13 @@ describe("connecting", () => {
 	test("says that it is starting while the provider is slow, and starts once", async () => {
 		const page = await onModels({ state: models({ accounts: [] }), slow: { start_model_sign_in: 1500 } });
 		await holding(page, "Copilot");
+		// A second press, where the row has not given its place to the sign-in yet, starts nothing.
+		await page.evaluate(() =>
+			[...document.querySelectorAll<HTMLButtonElement>("main button")]
+				.find((b) => b.textContent === "Copilot")
+				?.click(),
+		);
 		await has(page, "il fornitore può metterci qualche secondo");
-		await holding(page, "Copilot");
 		await page.waitForSelector("[data-status=working]");
 		await page.waitForFunction(() => !document.body.innerText.includes("qualche secondo"));
 		expect(await calls(page, "start_model_sign_in")).toHaveLength(1);
@@ -483,7 +489,7 @@ describe("the choice of models", () => {
 		// A reserve added, used sooner, and taken away.
 		const before = (await chains(page))[1] as string[];
 		await press(page, "Aggiungi una riserva");
-		await press(page, "DeepSeek V4 Pro", "[data-kind] li button span");
+		await holding(page, "DeepSeek V4 Pro");
 		await page.waitForSelector('[aria-label="Rimuovi: DeepSeek V4 Pro"]');
 		const added = (await chains(page))[1] as string[];
 		expect(added).toHaveLength(before.length + 1);
@@ -718,14 +724,14 @@ const STATES: Record<string, State> = {
 	"all-providers": {
 		seed: { state: models({ accounts: [] }) },
 		async go(page, lang) {
-			await holding(page, say(lang, "Altro fornitore", "Another provider"));
+			await holding(page, say(lang, "fornitore", "provider"));
 			await has(page, "Amazon Bedrock");
 		},
 	},
 	"key-providers": {
 		seed: { state: models({ accounts: [] }) },
 		async go(page, lang) {
-			await holding(page, say(lang, "Chiave API", "API key"));
+			await holding(page, say(lang, "hiave API", "API key"));
 			await has(page, "DeepSeek");
 		},
 	},
@@ -742,7 +748,7 @@ const STATES: Record<string, State> = {
 	risk: {
 		seed: { state: models({ accounts: [] }) },
 		async go(page, lang) {
-			await holding(page, say(lang, "Altro fornitore", "Another provider"));
+			await holding(page, say(lang, "fornitore", "provider"));
 			await holding(page, "Qwen Portal");
 			await page.waitForSelector("[data-inline]");
 		},

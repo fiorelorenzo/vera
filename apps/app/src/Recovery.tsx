@@ -226,7 +226,17 @@ function DeviceQuestion({ device, ...answered }: Answered & { device: DeviceSess
  * Whether a new device is the person's, asked the same way wherever it is asked: with what it is and from where. No
  * button of it has the focus: no key typed for something else says yes.
  */
-export function DeviceAsk({ device, onClose, onAnswered, onTried }: Answered & { device: DeviceSession }) {
+export function DeviceAsk({
+	device,
+	titled = false,
+	onClose,
+	onAnswered,
+	onTried,
+}: Answered & {
+	device: DeviceSession;
+	/** Where nothing else has said the question. */
+	titled?: boolean;
+}) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const format = useFormats();
@@ -260,6 +270,7 @@ export function DeviceAsk({ device, onClose, onAnswered, onTried }: Answered & {
 
 	return (
 		<>
+			{titled && <p className={look.question}>{say.newTitle[device.kind]}</p>}
 			<p tabIndex={-1} data-autofocus>
 				{say.newMore.replace("{name}", device.name).replace("{date}", format.dateTime(device.made_at))}
 			</p>

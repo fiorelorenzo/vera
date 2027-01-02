@@ -271,7 +271,7 @@ describe("settings", () => {
 		const page = await open({ state: world() });
 		await settings(page);
 		// The first page of the list is the one on show.
-		await has(page, "Nessun account collegato");
+		await has(page, "Collega il tuo primo account");
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, "Usa l'impronta");
 		await press(page, "Dispositivi", "[data-settings-pages] button");

@@ -22,3 +22,6 @@
 .choice .away {
 	color: var(--danger);
 }
+.question {
+	font-weight: var(--weight-strong);
+}

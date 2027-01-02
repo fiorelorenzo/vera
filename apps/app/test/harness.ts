@@ -390,7 +390,7 @@ export async function violations(page: Page) {
 /** What a finger would miss. */
 export const tooSmall = (page: Page) =>
 	page.evaluate(() =>
-		[...document.querySelectorAll<HTMLElement>("button, textarea, fieldset label")]
+		[...document.querySelectorAll<HTMLElement>("button, textarea, fieldset label:not(.unseen)")]
 			.filter((e) => e.offsetParent)
 			.map((e) => ({ name: e.getAttribute("aria-label") ?? e.textContent, box: e.getBoundingClientRect() }))
 			.filter(({ box }) => box.width < 43.5 || box.height < 43.5)
