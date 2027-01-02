@@ -399,6 +399,151 @@ fn git(words: &[String], folder: &Path) -> bool {
     quiet_repository(folder)
 }
 
+/// Programs whose work is somewhere else: a rule never lets one of them by.
+const ELSEWHERE: &[&str] = &[
+    "sudo",
+    "su",
+    "doas",
+    "curl",
+    "wget",
+    "http",
+    "https",
+    "xh",
+    "ssh",
+    "scp",
+    "sftp",
+    "rsync",
+    "ftp",
+    "lftp",
+    "telnet",
+    "nc",
+    "ncat",
+    "netcat",
+    "socat",
+    "gh",
+    "glab",
+    "hub",
+    "mail",
+    "mailx",
+    "mutt",
+    "sendmail",
+    "msmtp",
+    "swaks",
+    "s-nail",
+    "stripe",
+    "aws",
+    "az",
+    "gcloud",
+    "gsutil",
+    "kubectl",
+    "helm",
+    "doctl",
+    "fly",
+    "flyctl",
+    "heroku",
+    "vercel",
+    "netlify",
+    "supabase",
+    "firebase",
+    "wrangler",
+    "rclone",
+    "s3cmd",
+    "psql",
+    "mysql",
+    "mongosh",
+    "redis-cli",
+    "open",
+    "xdg-open",
+    "osascript",
+    "launchctl",
+    "systemctl",
+    "crontab",
+    // Pointed at a file that may be anywhere, or run where the rules cannot see.
+    "ln",
+    "eval",
+];
+
+/// What git does with another place.
+const REMOTE: &[&str] = &[
+    "push",
+    "fetch",
+    "pull",
+    "clone",
+    "remote",
+    "ls-remote",
+    "send-email",
+    "submodule",
+];
+
+/// Whether a line may reach out of the folder of the job, or send something somewhere: started in `at`. It is read
+/// roughly and says yes in doubt, since all it costs is that the person is asked again.
+pub(super) fn reaches(line: &str, at: &Path, folder: &Path) -> bool {
+    reaching(line, at, folder, 0)
+}
+
+fn reaching(line: &str, at: &Path, folder: &Path, depth: u8) -> bool {
+    // An expansion is not the same act each time: what it becomes is not in the line.
+    let unsaid = ["$", "`", "<(", ">(", "://", "~", "\n"];
+    if depth > 3 || unsaid.iter().any(|mark| line.contains(mark)) {
+        return true;
+    }
+    let Some(parts) = parse(line) else {
+        return true;
+    };
+    let mut at = at.to_owned();
+    // The temporary folder is outside too, though a job may write there.
+    let stays = |path: &str, at: &Path| {
+        path == "/dev/null"
+            || within(&at.join(path).to_string_lossy(), folder)
+                .is_some_and(|whole| whole.starts_with(folder))
+    };
+    for part in parts {
+        // A variable of its own may choose which program runs, or where it goes.
+        if !part.assigned.is_empty() || part.targets.iter().any(|target| !stays(target, &at)) {
+            return true;
+        }
+        let git = part
+            .words
+            .iter()
+            .any(|word| word.rsplit('/').next() == Some("git"));
+        let mut code = false;
+        for (place, word) in part.words.iter().enumerate() {
+            let name = word.rsplit('/').next().unwrap_or(word);
+            // An alias of git runs any program under a name that says nothing.
+            if ELSEWHERE.contains(&name)
+                || (git && (REMOTE.contains(&name) || word.contains("alias.")))
+            {
+                return true;
+            }
+            // Code written in the line can do anything, and the rules cannot read it.
+            code |= matches!(
+                name,
+                "python" | "python3" | "node" | "ruby" | "perl" | "php" | "deno" | "bun"
+            );
+            if code && matches!(word.as_str(), "-c" | "-e" | "-p" | "-r" | "--eval" | "eval") {
+                return true;
+            }
+            // The value of an option is a path as much as a word of its own is.
+            let value = word.rsplit('=').next().unwrap_or(word);
+            let away = value.starts_with('/') || value.split('/').any(|step| step == "..");
+            // A program named by its path is one of the system's or of the folder: both are behind the wall.
+            if place > 0 && away && !stays(value, &at) {
+                return true;
+            }
+            if word.contains(char::is_whitespace) && reaching(word, &at, folder, depth + 1) {
+                return true;
+            }
+        }
+        if part.words.first().is_some_and(|word| word == "cd") {
+            match part.words.get(1) {
+                Some(to) if stays(to, &at) => at = at.join(to),
+                _ => return true,
+            }
+        }
+    }
+    false
+}
+
 /// A file that holds keys or passwords by its name: reading it is a model's to weigh, not a rule's.
 pub(super) fn secret(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();

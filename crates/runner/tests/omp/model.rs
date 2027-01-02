@@ -57,6 +57,22 @@ impl Model {
         .to_string()
     }
 
+    /// The listing with one provider more, which only Vera's look at a call asks, as it asks the gateway of the
+    /// person's accounts. It answers that nothing leaves, unless the call says that money moves.
+    #[allow(dead_code)]
+    pub fn judged(&self) -> String {
+        let mut listing: Value = serde_json::from_str(&self.listing()).unwrap();
+        listing["providers"]["looks"] = json!({
+            "baseUrl": format!("http://127.0.0.1:{}", self.port),
+            "apiKey": self.key,
+            "transport": "pi-native",
+            "api": "openai-completions",
+            "models": [{ "id": "claude-haiku-9", "name": "Looks", "reasoning": false,
+                "cost": { "input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0 } }],
+        });
+        listing.to_string()
+    }
+
     /// The same, as a model that sees pictures.
     #[allow(dead_code)]
     pub fn seeing(&self) -> String {
@@ -106,7 +122,26 @@ impl Model {
         if stream.read_exact(&mut body).await.is_err() {
             return;
         }
-        let (kind, answer) = if head.starts_with("POST") && head.contains("/chat/completions") {
+        let (kind, answer) = if head.contains("/v1/pi/stream") {
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let call = body["context"]["messages"][0]["content"].as_str().unwrap();
+            let call = &call[call.rfind("<call ").unwrap_or_default()..];
+            let kind = if call.contains("sends-money") {
+                "payment"
+            } else {
+                "none"
+            };
+            let said = json!({ "kind": kind, "why": "resta qui" }).to_string();
+            let message = json!({ "message": {
+                "content": [{ "type": "text", "text": said }],
+                "stopReason": "stop",
+                "usage": { "cost": { "total": 0.00001 } },
+            } });
+            ("application/json", message.to_string())
+        } else if head.contains("/v1/pi/models") {
+            let list = json!({ "models": [{ "id": "claude-haiku-9", "provider": "looks" }] });
+            ("application/json", list.to_string())
+        } else if head.starts_with("POST") && head.contains("/chat/completions") {
             let body: Value = serde_json::from_slice(&body).unwrap();
             let proof = head.lines().find_map(|l| {
                 let (name, value) = l.split_once(':')?;
@@ -184,7 +219,10 @@ fn reply(messages: &[Value], again: bool) -> Reply {
     let done = messages[at + 1..]
         .iter()
         .filter(|m| match again {
-            true => m["role"] == "tool",
+            // The notice that the work moved to a folder is a step too: the script goes on past what it was at.
+            true => {
+                m["role"] == "tool" || text(&m["content"]).contains("you now work in the folder")
+            }
             false => m["tool_calls"].as_array().is_some_and(|c| !c.is_empty()),
         })
         .count();

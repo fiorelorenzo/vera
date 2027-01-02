@@ -10,12 +10,14 @@ mod files;
 mod judge;
 mod keep;
 mod rules;
+mod same;
 mod scripts;
 mod shell;
 
 pub use files::{Added, Roots, Written, current, ends, remember, remember_added};
 pub use judge::{Judge, LOOK_WITHIN, Look};
 pub use keep::keep;
+pub use same::{Alike, same};
 pub use scripts::scripts;
 pub use shell::defines;
 pub use vera_omp::Facts;
@@ -129,7 +131,10 @@ pub struct Verdict {
 
 impl Verdict {
     pub(crate) fn by_rule(grounds: Grounds) -> Self {
-        let asked = !matches!(grounds, Grounds::Folder | Grounds::Harmless | Grounds::Yolo);
+        let asked = !matches!(
+            grounds,
+            Grounds::Folder | Grounds::Harmless | Grounds::Yolo | Grounds::Rule { .. }
+        );
         Self {
             asked,
             grounds,

@@ -18,6 +18,7 @@ const grounds = words({
 		said_no: "Era già stata rifiutata",
 		your_rule: "Una tua regola vuole che chieda",
 		yolo: "Yolo: va da sé",
+		rule: "Passata per una tua regola",
 	},
 	en: {
 		folder: "Stays in the folder of the work",
@@ -33,6 +34,7 @@ const grounds = words({
 		said_no: "It was refused before",
 		your_rule: "A rule of yours asks for it",
 		yolo: "Yolo: goes on",
+		rule: "Let through by a rule of yours",
 	},
 });
 

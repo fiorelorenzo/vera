@@ -71,6 +71,7 @@ const account = (id: string, of: string, more: object = {}) => {
 		who: "luca@example.com",
 		state: "ok",
 		why: null,
+		same: null,
 		ends_at: null,
 		limited_until: null,
 		connected_at: NOW - 86_400_000 * 40,

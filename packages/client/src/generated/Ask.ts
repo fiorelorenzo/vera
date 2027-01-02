@@ -2,6 +2,7 @@
 import type { Grounds } from "./Grounds";
 import type { Lasts } from "./Lasts";
 import type { Query } from "./Query";
+import type { Same } from "./Same";
 
 /**
  * What the agent waits for the person about.
@@ -37,4 +38,20 @@ cut: string | null,
 /**
  * Why auto asks, when it is auto that asks.
  */
-why: Grounds | null, } | { "kind": "question", questions: Array<Query>, } | { "kind": "unknown" };
+why: Grounds | null, 
+/**
+ * What a yes could be repeated for, when a rule may cover it.
+ */
+same: Same | null, } | { "kind": "question", questions: Array<Query>, } | { "kind": "folder", 
+/**
+ * The name the folder goes by.
+ */
+name: string, 
+/**
+ * Where it is on the computer. Nothing when the computer does not share it: the person shares it first.
+ */
+path: string | null, 
+/**
+ * The work would be on a copy of its git project, which comes back as commits. Otherwise it writes there.
+ */
+copy: boolean, } | { "kind": "unknown" };

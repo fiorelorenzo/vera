@@ -1,4 +1,15 @@
-import type { Decision, Detail, HelperNow, Notice, Reply, RequestId, Running, SpaceId } from "@vera/client";
+import type {
+	ComputerId,
+	Decision,
+	Detail,
+	HelperNow,
+	JobFolder,
+	Notice,
+	Reply,
+	RequestId,
+	Running,
+	SpaceId,
+} from "@vera/client";
 import type { Look } from "@vera/ui";
 import { createContext, useContext } from "react";
 
@@ -6,6 +17,10 @@ import { createContext, useContext } from "react";
 export type Actions = {
 	decide(request: RequestId, decision: Decision): Promise<void>;
 	answer(request: RequestId, replies: Reply[]): Promise<void>;
+	/** Yes to the folder the agent proposed: the work goes on there. */
+	workIn(request: RequestId, folder: JobFolder): Promise<void>;
+	/** Yes or no to the rule proposed after a request. */
+	answerOffer(request: RequestId, given: boolean): Promise<void>;
 	leave(request: RequestId): Promise<void>;
 	/** `null` without a line to the server. */
 	openStep(step: string): Promise<Detail | null>;
@@ -25,6 +40,10 @@ export type Live = {
 	offline: boolean;
 	/** The computer the conversation runs on, when one has it. */
 	computer: string | undefined;
+	/** The folders that computer shares to work in, for a folder that was shared after the agent proposed it. */
+	folders: { computer: ComputerId; shared: readonly { path: string; copy: boolean }[] } | undefined;
+	/** The system's folder chooser, where this app runs on that computer; `busy` from the press until it answers. */
+	chooser: { pick(take: (folder: JobFolder) => void): void; busy: boolean } | undefined;
 	/** Requests answered here, on their way to the server. */
 	sending: ReadonlySet<RequestId>;
 	/** Requests whose answer the server refused, with the refusal's own id: a second one is news again. */

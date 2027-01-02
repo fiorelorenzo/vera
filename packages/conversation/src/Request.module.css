@@ -138,3 +138,26 @@
 .said li > p {
 	white-space: pre-wrap;
 }
+
+.folder {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+	overflow-wrap: anywhere;
+}
+.folder code {
+	font: var(--text-code);
+}
+/* The terminal's line, for a computer with no app: behind one press. */
+.headless {
+	font: var(--text-small);
+	color: var(--muted);
+}
+.headless summary {
+	line-height: var(--touch);
+	cursor: pointer;
+}
+.path {
+	font: var(--text-code);
+	color: var(--muted);
+}

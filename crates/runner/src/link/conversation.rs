@@ -2,7 +2,7 @@
 //! says into reports. Everything goes through its [`Book`] first.
 
 use super::{
-    MayWork, Out,
+    MayWork, Out, SharedFolders,
     book::{Asking, Book, Verdict, Whole, Word, hashed, step_name},
     consent,
     remote::Remote,
@@ -23,7 +23,7 @@ use tokio::{
     time::{self, Instant},
 };
 use uuid::Uuid;
-use vera_omp::{Handed, Handing, Saved, Written};
+use vera_omp::{Handed, Handing, Proposed, Saved, Written};
 use vera_protocol::{
     AccountId, ActionId, Ask, Author, Choice, ConversationId, Decision, Doing, Ending, FileRef,
     HelperNow, HelperState, LONGEST_MESSAGE, Later, MessageId, Notice, Paid, Piece, Progress,
@@ -50,6 +50,8 @@ const DELIVERIES: u32 = 3;
 const DELIVER_AGAIN: Duration = Duration::from_millis(300);
 /// The files one event lists as to be looked at, and the longest path of one, in bytes.
 const FILES_A_NOTICE: usize = 100;
+/// The longest name of a folder the agent may propose, in characters.
+const LONGEST_NAME: usize = 200;
 const LONGEST_PATH: usize = 1024;
 
 /// The accounts of the conversation's person, as the server gave them.
@@ -117,6 +119,8 @@ pub(super) struct Conversation {
     /// How jobs run on this computer.
     job: Job,
     may_work: MayWork,
+    /// The folders the person shared to work in, beside the usual one: what the agent may propose.
+    pub(super) shared_folders: SharedFolders,
     /// The folder chosen for this one, in place of the computer's usual one.
     folder: Option<PathBuf>,
     /// The accounts of its person, when the server has any.
@@ -210,6 +214,7 @@ impl Conversation {
             id,
             job,
             may_work,
+            shared_folders: std::sync::Arc::new(|| None),
             folder: None,
             accounts: None,
             waiting: Vec::new(),
@@ -330,16 +335,168 @@ impl Conversation {
     }
 
     /// The folder of the conversation from now on. What was asked for in the one it leaves does not hold in another:
-    /// the work that waits for an answer ends there, and its cards are withdrawn.
+    /// the work that waits for an answer ends there, and its cards are withdrawn. A card that proposes a folder asks
+    /// which one: a change of folder ends nothing of it, and one chosen from it may go by another name.
     async fn take_folder(&mut self, folder: Option<String>) {
         let folder = folder.map(PathBuf::from);
         if folder == self.folder {
             return;
         }
-        if !self.book.requests.is_empty() {
+        if self
+            .book
+            .requests
+            .iter()
+            .any(|asking| asking.proposal.is_none())
+        {
             self.stop().await;
         }
         self.folder = folder;
+    }
+
+    /// The folders that can be proposed, each by the name it goes by: its own, or with the one before it when two
+    /// have the same.
+    fn offerable(&self) -> Option<Vec<(String, PathBuf)>> {
+        let folders = (self.shared_folders)()?;
+        let named = folders.iter().map(|folder| {
+            let name = last(folder, 1);
+            let twice = folders
+                .iter()
+                .filter(|other| last(other, 1) == name)
+                .count()
+                > 1;
+            (if twice { last(folder, 2) } else { name }, folder.clone())
+        });
+        Some(named.collect())
+    }
+
+    /// The card for a folder the agent proposes by name, or why there is none.
+    fn card(&self, name: &str) -> Result<Ask, Proposed> {
+        let key = name.to_lowercase();
+        let Some(offerable) = self.offerable().filter(|_| !self.shared) else {
+            return Err(Proposed::Unknown);
+        };
+        if key.is_empty() || key.chars().count() > LONGEST_NAME {
+            return Err(Proposed::Unknown);
+        }
+        if self.book.quiet || self.book.declined.contains(&key) {
+            return Err(Proposed::No);
+        }
+        let found = offerable
+            .into_iter()
+            .find(|(label, _)| label.to_lowercase() == key);
+        match found {
+            Some((_, folder)) if Some(&folder) == self.folder.as_ref() => Err(Proposed::Here),
+            Some((name, folder)) => {
+                let project = (self.may_work)(&folder).and_then(|permit| permit.project);
+                Ok(Ask::Folder {
+                    name,
+                    copy: self.engine.missing().is_none()
+                        && (project.is_some() || crate::wall::is_repository(&folder)),
+                    // The folder and the one it is in, no more: a guest the conversation is shown to later reads
+                    // no path of the computer.
+                    path: Some(last(&folder, 2)),
+                })
+            }
+            None => match self.engine.mentions(self.person, self.id, name) {
+                Ok(true) => Ok(Ask::Folder {
+                    name: name.to_owned(),
+                    path: None,
+                    copy: false,
+                }),
+                _ => Err(Proposed::Unknown),
+            },
+        }
+    }
+
+    /// The agent proposes a folder: the person is asked, or it is answered at once.
+    async fn propose(&mut self, live: String, name: &str) {
+        let name = visible(name.trim());
+        // Proposed again after a restart: the same request, with the answer given meanwhile when there is one. The
+        // folder may be the conversation's by now.
+        let left = self.book.requests.iter().position(|r| {
+            r.live.is_none()
+                && r.proposal
+                    .as_deref()
+                    .is_some_and(|of| of.to_lowercase() == name.to_lowercase())
+        });
+        if let Some(at) = left {
+            self.changed = true;
+            match self.book.requests[at].verdict.take() {
+                Some(verdict) => {
+                    self.book.requests.remove(at);
+                    self.save();
+                    self.chosen(&live, &name, &verdict).await;
+                }
+                None => self.book.requests[at].live = Some(live),
+            }
+            return;
+        }
+        match self.card(&name) {
+            Ok(ask) => {
+                let print = format!("folder\n{name}");
+                let tool = Some("propose_folder".to_owned());
+                self.asked(live, tool, print, ask, Some(name)).await;
+            }
+            Err(answer) => self.answer_proposal(&live, answer).await,
+        }
+    }
+
+    async fn answer_proposal(&mut self, live: &str, answer: Proposed) {
+        let given = self
+            .engine
+            .proposed(self.person, self.id, live, answer)
+            .await;
+        if let Err(error) = given {
+            self.failed(&error);
+        }
+    }
+
+    /// The person's answer to the folder proposed. A yes is taken only for a folder they share now, which the
+    /// conversation has by then.
+    async fn chosen(&mut self, live: &str, name: &str, verdict: &Verdict) {
+        let answer = if !matches!(verdict, Verdict::Decide(Decision::Allow)) {
+            self.book.declined.insert(name.to_lowercase());
+            self.book.quiet = true;
+            Proposed::No
+        } else if let Some(folder) = self.unshared() {
+            self.notice(Notice::NotShared { folder });
+            Proposed::No
+        } else {
+            self.book.moving = self.folder.is_some();
+            Proposed::Yes
+        };
+        self.changed = true;
+        self.answer_proposal(live, answer).await;
+    }
+
+    /// Takes the work to the folder the person said yes to, once the turn that proposed it is over.
+    async fn move_on(&mut self) {
+        let Some(folder) = self.folder.clone() else {
+            self.book.moving = false;
+            return;
+        };
+        if let Some(folder) = self.unshared() {
+            self.book.moving = false;
+            self.notice(Notice::NotShared { folder });
+            return;
+        }
+        let job = self.job();
+        let copy = match self.engine.missing().is_none()
+            && (job.project.is_some() || crate::wall::is_repository(&folder))
+        {
+            true => ", on a copy of its git project: commit what you change there",
+            false => "",
+        };
+        let told = format!(
+            "The person said yes: you now work in the folder {}{copy}. Go on with what they asked.",
+            named(&folder)
+        );
+        let moved = self.engine.move_to(self.person, self.id, &job, &told).await;
+        if let Err(error) = moved {
+            self.book.moving = false;
+            self.failed(&error);
+        }
+        self.changed = true;
     }
 
     async fn held(&mut self, hold: Hold) {
@@ -417,10 +574,15 @@ impl Conversation {
             }
         }
         if stop {
+            self.book.moving = false;
             self.stop().await;
         }
         if !self.waits_for_account() {
             self.take_up_left().await;
+            // A yes to a folder whose move the runner was stopped before making.
+            if self.book.moving && !self.left {
+                self.move_on().await;
+            }
         }
         self.look = Some(Instant::now() + LOOK_EVERY);
     }
@@ -461,7 +623,8 @@ impl Conversation {
 
     /// Whether there is something to do, which a model may be asked for: see `FromRunner::Busy`.
     fn busy(&self) -> bool {
-        !self.waiting.is_empty()
+        self.book.moving
+            || !self.waiting.is_empty()
             || !self.book.words.is_empty()
             || !self.book.requests.is_empty()
             || self.progress.working
@@ -519,6 +682,9 @@ impl Conversation {
         self.book.open = None;
         self.book.words.clear();
         self.book.requests.clear();
+        self.book.declined.clear();
+        self.book.quiet = false;
+        self.book.moving = false;
         self.book.wholes.clear();
         self.book.behind.clear();
         self.book.helpers.clear();
@@ -534,7 +700,11 @@ impl Conversation {
         self.clear_text();
     }
 
+    /// How the next process of the conversation runs, and the folders it may propose.
     fn job(&self) -> Job {
+        let names = self.offerable().filter(|_| !self.shared);
+        let names = names.map(|all| all.into_iter().map(|(name, _)| name).collect());
+        self.engine.offer(self.id, names);
         let mut job = self.job.clone();
         if let Some(folder) = &self.folder {
             job.folder.clone_from(folder);
@@ -802,6 +972,8 @@ impl Conversation {
             self.add(What::Removed { message });
             return;
         }
+        // New words of theirs: another folder may be what these are about.
+        self.book.quiet = false;
         // Sent again: what was set aside of the delivery before is not waited for any more.
         self.set_aside.retain(|(aside, _)| *aside != message);
         if let Some(word) = self.book.words.get_mut(&message) {
@@ -1164,12 +1336,15 @@ impl Conversation {
             return;
         };
         // Forgotten before it is given: after a crash the agent asks again, rather than acting twice.
-        self.book.requests.remove(at);
+        let asking = self.book.requests.remove(at);
         self.save();
-        self.give(&live, verdict).await;
+        self.give(&live, verdict, asking.proposal.as_deref()).await;
     }
 
-    async fn give(&mut self, live: &str, verdict: Verdict) {
+    async fn give(&mut self, live: &str, verdict: Verdict, proposal: Option<&str>) {
+        if let Some(name) = proposal {
+            return self.chosen(live, name, &verdict).await;
+        }
         let (engine, person, id) = (&self.engine, self.person, self.id);
         let given = match verdict {
             Verdict::Decide(decision) => {
@@ -1194,7 +1369,14 @@ impl Conversation {
     }
 
     /// Something is asked: the same as a request left from before, or a new one.
-    async fn asked(&mut self, live: String, tool: Option<String>, print: String, ask: Ask) {
+    async fn asked(
+        &mut self,
+        live: String,
+        tool: Option<String>,
+        print: String,
+        ask: Ask,
+        proposal: Option<String>,
+    ) {
         // The same call in another folder is another request: a yes given for one never covers it.
         let folder = self.folder.as_deref().unwrap_or(Path::new(""));
         let print = format!("{}\n{print}", folder.display());
@@ -1210,7 +1392,7 @@ impl Conversation {
                 Some(verdict) => {
                     self.book.requests.remove(at);
                     self.save();
-                    self.give(&live, verdict).await;
+                    self.give(&live, verdict, proposal.as_deref()).await;
                 }
                 None => self.book.requests[at].live = Some(live),
             }
@@ -1236,6 +1418,7 @@ impl Conversation {
             tool,
             live: Some(live),
             verdict: None,
+            proposal,
         });
         self.report(Report::Asked { request, ask });
     }
@@ -1400,6 +1583,8 @@ impl Conversation {
             // The engine answers these itself: none reaches here.
             Event::Give(_) => {}
             Event::Working => {
+                // The work goes on where it was taken.
+                self.book.moving = false;
                 self.progress.working = true;
                 self.book.underway = true;
                 self.changed = true;
@@ -1464,8 +1649,9 @@ impl Conversation {
                     &permission.call,
                     call.as_ref().map(|(.., input)| input.as_str()),
                     permission.why,
+                    permission.same,
                 );
-                self.asked(permission.id, tool, print, ask).await;
+                self.asked(permission.id, tool, print, ask, None).await;
             }
             Event::Judged(judged) => self.add(What::Judged {
                 tool: judged.tool,
@@ -1482,7 +1668,7 @@ impl Conversation {
                 let print = format!("{}\n{}", outside.tool, outside.reaches.join("\n"));
                 let tool = Some(format!("outside {}", outside.tool));
                 let ask = consent::outside(&outside.tool, &outside.reaches, self.shared);
-                self.asked(outside.id, tool, print, ask).await;
+                self.asked(outside.id, tool, print, ask, None).await;
             }
             Event::Returned(returned) => self.returned(returned),
             Event::Unchecked(places) => self.notice(Notice::Unchecked { places }),
@@ -1497,8 +1683,9 @@ impl Conversation {
                 let questions: Vec<Query> = question.questions.into_iter().map(query).collect();
                 let print = serde_json::to_string(&questions).unwrap_or_default();
                 let ask = Ask::Question { questions };
-                self.asked(question.id, None, print, ask).await;
+                self.asked(question.id, None, print, ask, None).await;
             }
+            Event::Propose(proposal) => self.propose(proposal.id, &proposal.name).await,
             Event::Withdrawn(live) => {
                 let gone = self
                     .book
@@ -1554,6 +1741,13 @@ impl Conversation {
                 self.left = false;
                 self.unlooked = true;
                 self.look = Some(Instant::now());
+                // A turn the person stopped, or that failed, goes nowhere.
+                if self.book.moving {
+                    match turn.ending {
+                        Ending::Done => self.move_on().await,
+                        _ => self.book.moving = false,
+                    }
+                }
             }
             Event::Closed(why) => {
                 self.left = false;
@@ -1858,7 +2052,17 @@ pub(super) fn sha256(text: &str) -> String {
         .collect()
 }
 
-/// A folder as a conversation others read names it: its last part, and never the path of a person's disk.
+/// The last `steps` folders of a path.
+fn last(folder: &Path, steps: usize) -> String {
+    let all: Vec<_> = folder.components().collect();
+    let from = all.len().saturating_sub(steps);
+    all[from..]
+        .iter()
+        .collect::<PathBuf>()
+        .display()
+        .to_string()
+}
+
 fn named(folder: &Path) -> String {
     folder
         .file_name()
@@ -3175,6 +3379,7 @@ mod tests {
                     tool: None,
                     live: None,
                     verdict: None,
+                    proposal: None,
                 });
             }),
         ];
