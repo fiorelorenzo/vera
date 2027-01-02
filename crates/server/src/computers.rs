@@ -10,7 +10,7 @@ use axum::{
 use vera_database::Runner;
 use vera_protocol::Machine;
 
-async fn computer(app: &App, headers: &HeaderMap) -> Result<Runner, StatusCode> {
+pub async fn computer(app: &App, headers: &HeaderMap) -> Result<Runner, StatusCode> {
     let token = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "))
