@@ -594,6 +594,7 @@ const STATES: Record<string, State> = {
 		async go(page, lang) {
 			await press(page, say(lang, "Continua a consumo", "Go on, paid by use"));
 			await has(page, say(lang, "Fai così ogni volta", "Do this every time"));
+			await has(page, say(lang, "Sto ripartendo", "Starting again"));
 		},
 	},
 	// Where the list of the jobs is a screen of its own, it is opened.
@@ -692,7 +693,12 @@ const STATES: Record<string, State> = {
 		},
 	},
 	loading: { seed: { state: models(), silent: ["model_accounts"] } },
-	"choices-loading": { seed: { state: models(), silent: ["model_choices"] } },
+	"choices-loading": {
+		seed: { state: models(), silent: ["model_choices"] },
+		async go(page) {
+			await page.waitForSelector('[data-of="rows"]');
+		},
+	},
 	"no-accounts-service": { seed: { state: models(), fails: { model_providers: "no_accounts" } } },
 	...Object.fromEntries(
 		Object.entries(SIGN_INS).map(([name, signIn]) => [
@@ -743,7 +749,7 @@ test.runIf(process.env.VERA_PICTURES)(
 		for (const lang of ["it", "en"] as const)
 			for (const theme of ["light", "dark"] as const)
 				for (const width of [390, 1280])
-					for (const name of Object.keys(STATES).filter((n) => /money-yes|choices-loading/.test(n))) {
+					for (const name of Object.keys(STATES)) {
 						const page = await show(name, { lang, theme, width, height: 800 });
 						// The settings scroll on their own: the window is made as tall as the page, to see all of it.
 						const tall = await page.evaluate(() => {
