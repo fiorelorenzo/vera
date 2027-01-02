@@ -152,24 +152,28 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2026-12-30 | Deleting the account | Everything stops at once, the data is erased after 14 days |
 | 2026-12-31 | What the browser learns from other people | One setting, reciprocal: using what others' browsers learned also shares one's own. Off until the person turns it on, and turning it off stops both |
 | 2026-12-31 | Name | Vera for now. It is decided before the first test groups, because the app's identifier cannot change after the stores |
-| 2027-01-01 | Lost every way in | Codes to keep, and a mail with a wait of 24 hours, during which every device can say it was not them. By mail alone, every device is signed out and the vault and the earlier model accounts stay closed for 7 days. A key from before wins over the mail |
+| 2027-01-01 | Lost every way in | Codes to keep, and a mail with a wait of 24 hours, during which every device can say it was not them. By mail alone, every device is signed out and the vault and the earlier model accounts stay closed for 7 days. A key from before wins over the mail. This is what is built; changed on 2 January (below) |
 | 2027-01-01 | Faces of the agents | Two eyes. Sixteen characters, small things of the world and invented animals, each in one of the colours; or a letter, or a picture of one's own. An agent nobody chose for takes one from its id. Replaces the shape with one eye |
 | 2027-01-01 | Motion of the faces | A face at rest blinks now and then, also in a list, never all together. It reads while it works and hops when it waits. No blink when the window is not in front, on a low battery where the system says so, or with reduced motion |
 | 2026-12-31 | A sign-in that needs something switched on elsewhere | It says so before it starts, and never fails without the reason |
 | 2027-01-01 | The approved prototype | Screens stay faithful to it |
 | 2027-01-01 | Buttons | A simple icon over a large button with words, with at most a small popover that explains it. A new conversation is a plus |
 | 2027-01-01 | Permissions | Three modes: Auto, the default; Yolo, for one conversation; Ask. The default is chosen in settings, and may be Yolo. Paying, writing to others and publishing are asked in all three. Yolo stays inside the folder of the work. The modes lower the risk and guarantee nothing |
-| 2027-01-01 | The network of a job | Anywhere on the internet. The computer it runs on and its local network are asked |
+| 2027-01-01 | The network of a job | Anywhere on the internet. The computer it runs on and its local network are asked, except in Yolo, where the opening is recorded |
 | 2027-01-01 | A folder of the person's | Worked in directly. As built, a folder inside a git project is worked on in a copy, and the work comes back as commits |
 | 2027-01-01 | Choosing a folder | Never a step. Nothing about folders shows by default, only a small icon by the field. Later the agent proposes one |
 | 2027-01-01 | A colleague's words | They make an agent act on a computer only when its owner allows it for that conversation |
 | 2027-01-01 | Windows of the system | Everything the system shows because of Vera says Vera and why. One item runs in the background |
 | 2027-01-02 | The first screen | It is alive: the first agent moves, it does not sleep still |
 | 2027-01-02 | Getting in | Simple for people who are not technical. An account is fine if it is easy to make. Pages served by the server are as good as the app |
-| 2027-01-02 | Without an account | If Vera can be used without one, it says what is lost and asks the person to make one |
+| 2027-01-02 | Making the account | Inside the app, with Google or six numbers sent by mail. The name is asked only if it is not already known. The fingerprint is offered once, after the first job |
+| 2027-01-02 | Without an account | On a Mac only. "Try without an account" shows from the start, under the button, with one line on what is missed: the phone, a team, a copy if the Mac breaks. It asks only a name. A phone needs the account |
+| 2027-01-02 | Proposing the account again | For Vera on the phone, a second computer or an invitation, and once after some days. It is made without leaving the work, and everything on the Mac comes along |
+| 2027-01-02 | A new device | With the mail or Google it is in at once, with no wait. Passwords and connected accounts stay closed until a device from before says yes, and may throw it out, or for 7 days. A code shown by the old phone and framed by the new one opens everything at once |
+| 2027-01-02 | Everything lost | Changes the rule of 1 January. With the mail the person is in at once, and passwords and accounts open after 7 days. Without the mail too, a code saved before |
+| 2027-01-02 | An invitation | The same page, with Google or the mail, and the person is in the team. Their chats and passwords stay their own |
 | 2027-01-02 | The whole experience | Fluid and intuitive. Waiting is always shown by motion, in one way everywhere |
 | 2027-01-02 | The repository | It presents itself well, and its documents follow every product choice |
-| 2027-01-02 | A model account paid by use | Never a reserve by itself: only by hand, or by a switch that is off by default |
 
 ## Mini apps
 
@@ -208,7 +212,7 @@ Changes are grouped by subject with one sentence of explanation, and by file wit
 
 ## First run
 
-**Today** an invitation opens in the browser, the person makes a passkey there, and the app signs in through the browser. **Being built:** on a person's own computer, a name and they are in, with no browser, passkey or codes. How one gets in on a server in the cloud or on a phone is not decided yet.
+**Today** an invitation opens in the browser, the person makes a passkey there, and the app signs in through the browser. **Decided on 2 January, not built yet:** making an account inside the app with Google or six numbers by mail, or trying without one on a Mac (see the table above).
 
 **The design.** The person picks the first job, and the app asks only for what that job needs. The agent wakes up during the setup, and its name and look are chosen while it does the first job, so the wait is used. Someone who is not technical is not asked about models. On a computer that already has omp, the app offers to import accounts, skills, rules, the reviewer and conversations without changing the original. An invited person sees who pays, what the team can see and what stays private.
 

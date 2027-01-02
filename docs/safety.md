@@ -8,15 +8,15 @@ On macOS (Seatbelt) and Linux (bubblewrap) every process of a job runs behind a 
 
 | | |
 |---|---|
-| Reads | The system's programs and libraries, the folder of the job, folders you chose to share. Not the rest of your home |
+| Reads | The system's programs and libraries, the programs on your `PATH` and in the usual toolchain folders of your home, the folder of the job, folders you chose to share. Not the rest of your files; on macOS it can still ask for their names, sizes and dates |
 | Writes | The folder of the job, and its own session, cache and temporary folders |
 | Internet | Open by default. The ports of mail are asked |
 | This computer and its local network | Asked first in Auto and Ask. Opened and recorded in Yolo |
-| A git project | The job works on a copy made from the last commit, and its commits come back on a branch |
+| A git project | The job works on a copy made from the last commit, and its commits come back on a branch. It can read the whole history of the repository, stashes and other branches too |
 
 By default an agent works in `~/Vera`. A folder of yours is opened to it only by your choice on that computer; in a folder that is not a git project, it works on the files themselves.
 
-Windows has no wall yet. There every command and every write is asked, and so is each path outside the folder and each web address. The same happens on a Linux system that cannot make the wall, and the app says why.
+Windows is not supported yet as a computer for agents: it has no wall. On a Linux system that cannot make the wall, every command and every write is asked, and so is each path outside the folder and each web address, and the app says why.
 
 ## What is asked
 
@@ -25,12 +25,12 @@ A conversation has one of three modes. Your default is chosen in settings.
 | Mode | What it does |
 |---|---|
 | **Auto** (the default) | Reading and editing in the job's folder passes. A small model of your accounts looks at the rest and asks you in doubt. Messages, payments and publications are asked |
-| **Ask** | Every command is asked, and writes where the job asks for it |
+| **Ask** | Every command is asked. In a conversation where others write, every change to a file too |
 | **Yolo** | Only messages, payments and publications are asked |
 
 Auto and Yolo lower the risk and guarantee nothing: a send hidden deep in a project's own scripts can pass. Use Yolo on your own projects, not on code from strangers. The rules and what was measured are in [the permissions notes](../crates/runner/src/permission/README.md).
 
-An agent that reads a page with hidden orders could send out whatever the job can read, because the internet is open. It cannot read your model keys or your other folders.
+An agent that reads a page with hidden orders could send out whatever the job can read, because the internet is open. The wall itself does not let it read your model keys or your other folders. A service on this computer or your network could: Auto and Ask ask before reaching one, Yolo does not. Vera's own server is not yet closed to jobs.
 
 ## Keys and accounts
 

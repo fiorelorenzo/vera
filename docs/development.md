@@ -44,8 +44,8 @@ To try it with your own accounts, stop the server above (`kill %1`) and, in the 
 ```sh
 export VERA_ACCOUNTS_SECRET="$(openssl rand -base64 32)"
 pnpm --filter @vera/accounts start &          # port 8741, or VERA_ACCOUNTS_PORT
-openssl rand -base64 32 > master.keys          # keep it outside the repository
-export VERA_ACCOUNTS_URL=http://127.0.0.1:8741 VERA_MASTER_KEYS=$PWD/master.keys
+openssl rand -base64 32 > ../vera-master.keys  # outside the repository, never in it
+export VERA_ACCOUNTS_URL=http://127.0.0.1:8741 VERA_MASTER_KEYS=$PWD/../vera-master.keys
 cargo run -p vera-server -- serve &
 export VERA_SERVER=http://127.0.0.1:8740
 export VERA_TOKEN="$(cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example.com)"

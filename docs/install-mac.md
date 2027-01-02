@@ -23,7 +23,7 @@ It builds everything, installs it and opens the app. Add `--sign auto` to sign i
 
 The installer opens the invitation of your own account in the browser. Make your passkey there, then press Sign in in the app. The app connects this computer with one yes, no code. Then connect your Claude or ChatGPT plan in Models and accounts, and make your first agent.
 
-A simpler way in, with no browser on your own Mac, is being built.
+A simpler way in, inside the app and also without an account, is decided and not built yet.
 
 ## Commands
 

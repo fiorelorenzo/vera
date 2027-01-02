@@ -21,7 +21,7 @@ pnpm test    # the web, account service and Rust tests; needs Docker and Chrome
 - One change, with a title like `fix(runner): what is true now` and a body that says why.
 - `ci` is green. It is the one required check.
 - A test for what a person or another part would notice.
-- What a person sees, what the product does or how it is made changes [the experience](docs/experience.md) or [the architecture](docs/architecture.md) in the same pull request, and the README where a reader meets it. A change to a decided behaviour is agreed in an issue first.
+- What a person sees, what the product does or how it is made changes [the experience](docs/experience.md) or [the architecture](docs/architecture.md) in the same pull request, and the README where a reader meets it. A change to a decided behaviour is agreed with the owner, in an issue, before you build it.
 - Text is in English. The app's own words are in English and Italian, and a pull request that adds one adds both. If you cannot write the Italian, say so and we will.
 - This repository is public: invented names and `example.com` in code, tests and pictures, never a real person's data or a key.
 

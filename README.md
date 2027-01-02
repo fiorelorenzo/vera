@@ -6,7 +6,7 @@ It is young: there are no releases yet, and today you build it yourself. The app
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/job-dark.png">
-  <img alt="A job in Vera: the agent reports where the work stands and asks before it runs a command that publishes. The other jobs are listed beside it." src="docs/images/job-light.png">
+  <img alt="A job in Vera: the agent shows the draft of a quote as a table and says what is still missing while it goes on working. The other jobs are listed beside it." src="docs/images/job-light.png">
 </picture>
 
 ## Who it is for
@@ -19,7 +19,7 @@ People who want agents to do real work on their own machines and accounts, witho
 - **One place for what waits for you.** Today shows the questions and permission requests of every agent.
 - **Follow and steer.** See each step, write while it works, stop it.
 - **You decide how far it goes.** [Three permission modes](docs/safety.md#what-is-asked), and a wall around what a job can read, write and reach (macOS and Linux).
-- **Your own models.** Connect a Claude or ChatGPT plan, or another provider that [omp](https://github.com/can1357/oh-my-pi) supports, its engine. Your account is yours alone.
+- **Your own models.** Connect a Claude or ChatGPT plan, or one of many other providers that [omp](https://github.com/can1357/oh-my-pi), its engine, knows. Your account is yours alone.
 - **Your machines.** This computer, or [a server](docs/computers.md) joined with one command.
 - **Accounts for people.** Invitations, passkeys, your devices and a way back in.
 
@@ -60,7 +60,7 @@ The app is Tauri and React; the server and the runner are Rust. The server keeps
 
 An agent that runs commands can do harm, so:
 
-- On macOS and Linux each job runs inside a wall made by the system. It sees its own folder, not the rest of your home, and reaches other programs of that computer or your local network only with a yes (in Yolo mode the opening is recorded, not asked). Windows has no wall yet, and asks before each command instead.
+- On macOS and Linux each job runs inside a wall made by the system. It reads its own folder and the programs it needs, not your other files, and reaches other programs of that computer or your local network only with a yes (in Yolo mode the opening is recorded, not asked). Windows is not supported yet as a computer for agents.
 - The internet is open to a job, so what it can read it can also send. Permission modes lower that risk and do not remove it.
 - The keys of your model accounts are sealed on the server and never enter a job.
 - Conversations are stored on the server that you or your team run. They are not end-to-end encrypted.

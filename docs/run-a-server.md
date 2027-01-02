@@ -4,10 +4,21 @@ There are no releases yet, so a server is built from the sources. For a server o
 
 ## What a server takes
 
-A server that people reach takes, beside those:
+Build it, give it a Postgres and its variables in the environment, prepare the database and start it:
+
+```sh
+cargo build --release -p vera-server
+target/release/vera-server migrate
+target/release/vera-server serve
+```
+
+It listens on `127.0.0.1:8740`, or on `VERA_LISTEN`, for a proxy in front of it that ends TLS.
 
 |Variable|What it is|
 |---|---|
+|`VERA_DATABASE`|The address of the Postgres database, without a user: `postgres://host:5432/vera`|
+|`VERA_ADMIN_DATABASE`|For `migrate` only: the same database with a user that may create roles|
+|`VERA_GATE_PASSWORD`, `VERA_APP_PASSWORD`, `VERA_KEYS_PASSWORD`|Passwords of the three database roles `migrate` makes. Long random values|
 |`VERA_URL`|`https://` and the host people type, with no path. Passkeys belong to that host: changing it loses them|
 |`VERA_BEHIND_PROXY`|`true` behind a proxy that writes the client's address in `X-Forwarded-For`, `false` without one. The server does not start without it: behind a proxy, `false` would count every person as one for the limits|
 |`VERA_SMTP`, `VERA_MAIL_FROM`|The mail server, as `smtps://user:password@host` or `smtp://user:password@host:587?tls=required`, and the sender. The server does not start without them: invitations and the notices of a changed account are mails|

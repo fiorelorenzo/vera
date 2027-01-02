@@ -16,7 +16,6 @@ import {
 	open,
 	openTalk,
 	PORTATILE,
-	permission,
 	type Seeded,
 	serveApp,
 	settle,
@@ -35,11 +34,6 @@ const job = (id: string, title: string, agent: string, stands: string, at: numbe
 	...talk(id, title, at),
 	agent,
 	stands,
-});
-
-const PUBLISH = permission("m2", "r1", {
-	input: '{"command":"pnpm publish --filter catalogue"}',
-	why: { by: "leaves", kind: "publication" },
 });
 
 const QUESTION = did("m2", {
@@ -100,19 +94,18 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page): Promise<void> }> 
 				conversations: conversations("working"),
 				messages: {
 					c1: [
-						mine("m1", "Prepare the spring catalogue for Sara Riva"),
+						mine("m1", "Prepare the quote for the spring catalogue, Sara Riva wants it today"),
 						theirs(
 							"m2",
-							"I read last year's pages and the new price list. Here is where it stands:\n\n1. **12 pages** laid out with the new prices\n2. Two photos of the showroom are still missing\n3. The proof is ready for Paolo Greco to read\n\nI am checking the links before I publish.",
+							"Here is the draft, with the prices of the new list:\n\n| Item | Copies | Total |\n|---|---:|---:|\n| Catalogue, 12 pages | 500 | € 1,150 |\n| Flyers | 1,000 | € 180 |\n| Delivery to the showroom | 1 | € 60 |\n| **In all** | | **€ 1,390** |\n\nTwo photos of the showroom are still missing. I am looking for them in the folder of the site visit before I write the letter for Paolo Greco.",
 						),
 					],
 				},
 				work: {
 					c1: [
-						step("m1", "read", "Reads last year's catalogue", true),
+						step("m1", "read", "Reads last year's quote", true),
 						step("m1", "prices", "Takes the new prices", true),
-						step("m2", "check", "Checks the pages", true),
-						PUBLISH,
+						step("m2", "photos", "Looks for the two photos", null),
 					],
 				},
 				standing: { c1: working({ now: { ...onLaptop, working: true } }) },
@@ -127,8 +120,8 @@ test.runIf(process.env.VERA_README_PICTURES)(
 	async () => {
 		for (const [name, screen] of Object.entries(SCREENS))
 			for (const theme of ["light", "dark"] as const) {
-				const page = await open(screen.seed, { lang: "en", theme, width: 1200, height: 750 });
-				await page.setViewport({ width: 1200, height: 750, deviceScaleFactor: 1.5 });
+				const page = await open(screen.seed, { lang: "en", theme, width: 1200, height: 800 });
+				await page.setViewport({ width: 1200, height: 800, deviceScaleFactor: 1.5 });
 				await screen.go?.(page);
 				await frames(page);
 				await settle(page);
