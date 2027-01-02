@@ -51,17 +51,23 @@ const away = () => !!(step()?.talk || step()?.agent || step()?.fresh || step()?.
 // A page loaded again with a question on show keeps that step in the history, and nothing shows it: leave it.
 if (step()?.asking) history.back();
 
-/** The step of the history that nothing leads away from, while there is one. */
-let held: Step | undefined;
+/** The step of the history that nothing leads away from, while there is one, and who is told of a press that tried. */
+let held: { step: Step; refused(): void } | undefined;
 
 /** Keeps the person where they are, whatever is pressed, the system's back included, until what is returned is called. */
-export function holdRoute(): () => void {
-	const here = step();
-	held = here;
+export function holdRoute(refused: () => void): () => void {
+	const hold = { step: step(), refused };
+	held = hold;
 	return () => {
-		if (held === here) held = undefined;
+		if (held === hold) held = undefined;
 	};
 }
+
+/** Whether somebody holds the person where they are: then the press is said to have led nowhere. */
+const refusing = () => {
+	held?.refused();
+	return !!held;
+};
 
 /**
  * Where the person is, kept in the history of the page, so that the back button and gesture of a phone go back. Of
@@ -73,21 +79,22 @@ export function useRoute() {
 	useEffect(() => {
 		const moved = () => {
 			// The browser has gone already: the step is put back on top.
-			if (held !== undefined) history.pushState(held, "");
+			if (held) history.pushState(held.step, "");
+			held?.refused();
 			setRoute(read());
 		};
 		addEventListener("popstate", moved);
 		return () => removeEventListener("popstate", moved);
 	}, []);
 	const go = useCallback((next: Step, push: boolean) => {
-		if (held !== undefined) return;
+		if (refusing()) return;
 		if (push) history.pushState(next, "");
 		else history.replaceState(next, "");
 		setRoute(read());
 	}, []);
 	const open = useCallback((to: Where) => go(to, !away()), [go]);
 	const close = useCallback(() => {
-		if (!away()) return;
+		if (!away() || refusing()) return;
 		// A question about an address still on its way out of the history: asked twice at once the browser would step
 		// back once, so this step waits for that one.
 		if (step()?.asking) addEventListener("popstate", () => history.back(), { once: true });
@@ -119,7 +126,7 @@ export function useRoute() {
 	const openModels = useCallback((team?: SpaceId) => openSettings("models", team), [openSettings]);
 	const closeSettings = useCallback(() => {
 		const settings = step()?.settings;
-		if (settings) history.go(settings.deep ? -2 : -1);
+		if (settings && !refusing()) history.go(settings.deep ? -2 : -1);
 	}, []);
 	return { ...route, open, close, openJobs, openSettings, openPage, openModels, closeSettings };
 }

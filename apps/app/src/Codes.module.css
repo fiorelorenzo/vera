@@ -24,6 +24,10 @@
 	font: var(--text-body);
 	font-weight: var(--weight-strong);
 }
+.stuck {
+	color: var(--warning);
+	font-weight: var(--weight-strong);
+}
 .choice {
 	display: flex;
 	justify-content: flex-end;

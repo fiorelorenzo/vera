@@ -789,7 +789,11 @@ describe("no dead end, and nothing lost", () => {
 		await page.waitForSelector(`[data-inline] ${six}`);
 		await page.type(`[data-inline] ${six}`, "123456");
 		await has(page, "AB2C-DE3F-GH4J");
+		// Nothing is said of it until a press tries to lead away.
+		const why = "Premi Li ho salvati per continuare.";
+		expect(await text(page)).not.toContain(why);
 		await press(page, "Torna a Vera");
+		await has(page, why);
 		await press(page, "Dispositivi", "[data-settings-pages] button");
 		await page.goBack();
 		await page.goBack();

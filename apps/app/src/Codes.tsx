@@ -4,7 +4,7 @@
  */
 import { askCodes, type Failure, makeCodes } from "@vera/client";
 import { announce, Button, CodeField, Dialog, IconButton, Inline, Notice, useWords, Waiting, words } from "@vera/ui";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import look from "./Codes.module.css";
 import { failureOf, failures } from "./failures";
 import { holdRoute } from "./route";
@@ -19,6 +19,8 @@ const all = words({
 		copy: "Copia",
 		copied: "Copiati",
 		done: "Li ho salvati",
+		press: "Premi Li ho salvati per continuare.",
+		wait: "Aspetta i codici per continuare.",
 		resend: "Rimanda",
 		retry: "Riprova",
 		close: "Annulla",
@@ -32,6 +34,8 @@ const all = words({
 		copy: "Copy",
 		copied: "Copied",
 		done: "I have saved them",
+		press: "Press I have saved them to continue.",
+		wait: "Wait for the codes to continue.",
 		resend: "Send again",
 		retry: "Retry",
 		close: "Cancel",
@@ -84,13 +88,16 @@ export function CodesHere({
 }) {
 	const say = useWords(all);
 	const [kept, setKept] = useState(false);
+	/** How many presses tried to lead away: none is said anything before the first. */
+	const [tried, setTried] = useState(0);
+	const refused = useCallback(() => setTried((n) => n + 1), []);
 	// Codes being made replace the old ones, and codes made are shown only once: until the person says they have them
 	// nothing leads away, the system's back included.
-	useEffect(() => (kept ? holdRoute() : undefined), [kept]);
+	useEffect(() => (kept ? holdRoute(refused) : undefined), [kept, refused]);
 	return (
-		<Inline label={say.title} onLeave={() => !kept && onClose()} className={look.here ?? ""}>
+		<Inline label={say.title} onLeave={kept ? refused : onClose} className={look.here ?? ""}>
 			<h3>{say.title}</h3>
-			<Making account={account} email={email} onClose={onClose} onMade={onMade} onKept={setKept} />
+			<Making account={account} email={email} onClose={onClose} onMade={onMade} onKept={setKept} tried={tried} />
 			{!kept && (
 				<Button kind="quiet" onClick={onClose}>
 					{say.close}
@@ -107,12 +114,15 @@ function Making({
 	onClose,
 	onMade,
 	onKept,
+	tried = 0,
 }: {
 	account: string;
 	email: string;
 	onClose(): void;
 	onMade(): void;
 	onKept(kept: boolean): void;
+	/** Presses elsewhere that led nowhere. */
+	tried?: number;
 }) {
 	const say = useWords(all);
 	const said = useWords(failures);
@@ -132,6 +142,20 @@ function Making({
 	};
 	// biome-ignore lint/correctness/useExhaustiveDependencies: sent once, when the dialog opens
 	useEffect(send, []);
+
+	// Brought to the eye at each press that led nowhere, and said.
+	const why_not = useRef<HTMLParagraphElement>(null);
+	const stuck = codes ? say.press : say.wait;
+	useEffect(() => {
+		if (!tried) return;
+		why_not.current?.scrollIntoView({ block: "nearest" });
+		announce(stuck);
+	}, [tried, stuck]);
+	const line = tried > 0 && (
+		<p ref={why_not} className={look.stuck}>
+			{stuck}
+		</p>
+	);
 
 	const type = (value: string) => {
 		setTyped(value);
@@ -192,6 +216,7 @@ function Making({
 						{say.done}
 					</Button>
 				</div>
+				{line}
 			</div>
 		);
 	}
@@ -206,6 +231,7 @@ function Making({
 				!failed && <Waiting>{say.sending}</Waiting>
 			)}
 			{failed && !numbers && <Notice tone="warning">{said[failed]}</Notice>}
+			{busy && line}
 			{(failed || sent) && (
 				<div className={look.choice}>
 					<Button kind="quiet" onClick={send}>
