@@ -1,0 +1,50 @@
+# Safety and privacy
+
+What an agent can reach, what it asks, and where your data and keys are, as the code on `main` does it. The exact table of what each system holds, with its gaps, is in the documentation at the top of [`crates/runner/src/lib.rs`](../crates/runner/src/lib.rs). None of this has had an outside security review yet.
+
+## What an agent can reach
+
+On macOS (Seatbelt) and Linux (bubblewrap) every process of a job runs behind a wall, with everything it starts.
+
+| | |
+|---|---|
+| Reads | The system's programs and libraries, the folder of the job, folders you chose to share. Not the rest of your home |
+| Writes | The folder of the job, and its own session, cache and temporary folders |
+| Internet | Open by default. The ports of mail are asked |
+| This computer and its local network | Asked first in Auto and Ask. Opened and recorded in Yolo |
+| A git project | The job works on a copy made from the last commit, and its commits come back on a branch |
+
+By default an agent works in `~/Vera`. A folder of yours is opened to it only by your choice on that computer; in a folder that is not a git project, it works on the files themselves.
+
+Windows has no wall yet. There every command and every write is asked, and so is each path outside the folder and each web address. The same happens on a Linux system that cannot make the wall, and the app says why.
+
+## What is asked
+
+A conversation has one of three modes. Your default is chosen in settings.
+
+| Mode | What it does |
+|---|---|
+| **Auto** (the default) | Reading and editing in the job's folder passes. A small model of your accounts looks at the rest and asks you in doubt. Messages, payments and publications are asked |
+| **Ask** | Every command is asked, and writes where the job asks for it |
+| **Yolo** | Only messages, payments and publications are asked |
+
+Auto and Yolo lower the risk and guarantee nothing: a send hidden deep in a project's own scripts can pass. Use Yolo on your own projects, not on code from strangers. The rules and what was measured are in [the permissions notes](../crates/runner/src/permission/README.md).
+
+An agent that reads a page with hidden orders could send out whatever the job can read, because the internet is open. It cannot read your model keys or your other folders.
+
+## Keys and accounts
+
+- A model account belongs to one person and is never shared or pooled.
+- The server seals every credential with a key for each person or space, wrapped by a master key kept outside the database. Whoever runs the server, with the master key, can open them.
+- A job gets a token that ends with its process and can only ask a model. The real key is added outside the wall.
+- Passwords of websites are not stored yet.
+
+## Where your data is
+
+Conversations, agents and accounts are on the server, in Postgres, with the database's own row-level rules as a second wall. Whoever runs the server can read conversations: they are not end-to-end encrypted. The app keeps an encrypted copy on the device. Model providers receive what an agent sends them, under their own terms.
+
+On the [one-Mac install](install-mac.md) the server is your Mac, and a copy of Vera's data folder holds the keys together with what they lock.
+
+## Reporting a problem
+
+Privately, as [SECURITY](../SECURITY.md) says.
