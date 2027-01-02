@@ -250,6 +250,14 @@ pub(crate) fn profile(allowed: &Allowed, network: &Network) -> String {
             "(allow network-bind network-inbound (local ip \"{port}\"))\n"
         ));
     }
+    // After what is allowed, since the last rule that matches is the one that holds: Vera's own ports stay closed also
+    // where every port of this computer is open. Not listened on either: a job that took the server's place for a moment
+    // would be handed the computer's token.
+    for port in &network.closed {
+        profile.push_str(&format!(
+            "(deny network-outbound (remote ip \"localhost:{port}\"))\n(deny network-bind network-inbound (local ip \"localhost:{port}\"))\n"
+        ));
+    }
     // Sockets of its own, in the folders it writes in.
     rule(
         &mut profile,
