@@ -123,6 +123,7 @@ async fn the_servers_own_words_end_the_session_and_erase() {
     let mut access = gate.access();
     let ended = Access::SignedOut {
         note: Some(AccessNote::Ended),
+        invited: false,
     };
     tokio::time::timeout(
         Duration::from_secs(10),
@@ -200,7 +201,13 @@ async fn what_could_not_be_erased_goes_at_the_next_start() {
 
     std::fs::remove_dir(&stuck).unwrap();
     let gate = open(&server, &folder.0, kept.clone(), false).await;
-    assert_eq!(*gate.access().borrow(), Access::SignedOut { note: None });
+    assert_eq!(
+        *gate.access().borrow(),
+        Access::SignedOut {
+            note: None,
+            invited: false,
+        }
+    );
     assert!(kept.read(&name).unwrap().is_none());
     assert!(kept.read("session").unwrap().is_none());
     assert_eq!(folder.copies(), 0);
@@ -218,7 +225,13 @@ async fn a_session_the_keychain_did_not_erase_is_not_used_again() {
     drop(gate);
 
     let gate = open(&server, &folder.0, kept.clone(), false).await;
-    assert_eq!(*gate.access().borrow(), Access::SignedOut { note: None });
+    assert_eq!(
+        *gate.access().borrow(),
+        Access::SignedOut {
+            note: None,
+            invited: false,
+        }
+    );
     *kept.1.lock().unwrap() = None;
     drop(gate);
     open(&server, &folder.0, kept.clone(), false).await;

@@ -3,22 +3,10 @@
 
 use crate::{
     browser::Tab,
-    provider::Persona,
     world::{World, challenge, of_link},
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::ConnectOptions;
-
-/// The browser's own ceremony, `create` or `get`, waits in this page until it is let go, as while its person looks for
-/// their finger.
-async fn hold(world: &mut World, tab: &Tab, ceremony: &str) {
-    let script = format!(
-        "const real = navigator.credentials.{ceremony}.bind(navigator.credentials); \
-         const held = new Promise((resolve) => {{ window.letGo = resolve; }}); \
-         navigator.credentials.{ceremony} = async (options) => {{ window.begun = true; await held; return real(options); }};"
-    );
-    world.browser.run(tab, &script).await;
-}
 
 async fn let_go(world: &mut World, tab: &Tab) {
     world.browser.run(tab, "window.letGo();").await;
@@ -50,119 +38,57 @@ async fn wrote(world: &World, text: &str) {
     panic!("the log never said {text:?}");
 }
 
-#[tokio::test]
-async fn an_account_is_made_in_one_tab_while_another_signs_in_and_the_waiting_app_gets_in() {
-    let mut world = World::new().await;
-    let link = world.invitation("luca@example.com").await;
-    let invited = world.browser.person().await;
-    world.browser.visit(&invited, &link).await;
-    world.browser.write(&invited, "Luca").await;
-    hold(&mut world, &invited, "create").await;
-    world.browser.press(&invited, "create").await;
-    world.browser.until(&invited, "window.begun").await;
+/// The page that keeps a fingerprint, as the app asks for it.
+async fn page(world: &World, token: &str) -> String {
+    let (status, page) = world.api("POST", "/api/finger", Some(token), None).await;
+    assert_eq!(status, 200);
+    page["url"].as_str().unwrap().into()
+}
 
-    // Meanwhile the app opens its sign-in page beside it, and it is tried there.
-    let verifier = "the secret of the app that waits";
-    let signing = world.browser.another(&invited).await;
-    world
-        .visit(
-            &signing,
-            &format!("/signin?challenge={}", challenge(verifier)),
-        )
+/// Saves what the page of `tab` made, as the app of `token` does.
+async fn saved(world: &mut World, tab: &Tab, token: &str) {
+    let link = world.browser.done(tab).await;
+    let body = json!({ "code": of_link(&link, "code") });
+    let (status, said) = world
+        .api("POST", "/api/finger/save", Some(token), Some(body))
         .await;
-    hold(&mut world, &signing, "get").await;
-    world.browser.press(&signing, "enter").await;
-    world.browser.until(&signing, "window.begun").await;
-
-    // The first goes through, and signs the waiting app in by the same act.
-    world.browser.front(&invited).await;
-    let_go(&mut world, &invited).await;
-    let back = world.browser.done(&invited).await;
-    assert!(
-        world
-            .browser
-            .text(&invited)
-            .await
-            .contains("Return to Vera to go on")
-    );
-    let code = of_link(&back, "code");
-    let app = world.exchange(code, verifier, "Portatile", "desktop").await;
-    assert!(app.is_ok(), "{:?}", app.err());
-
-    // The other one too, whenever its person gets to it.
-    world.browser.sync(&invited, &signing).await;
-    world.browser.front(&signing).await;
-    let_go(&mut world, &signing).await;
-    of_link(&world.browser.done(&signing).await, "code");
-    world.end().await;
+    assert_eq!(status, 204, "{said}");
 }
 
 #[tokio::test]
-async fn two_pages_of_an_account_each_keep_their_proof() {
+async fn two_pages_of_an_account_each_keep_their_ceremony() {
     let mut world = World::new().await;
-    let mut first = world.newcomer("Sara").await;
-    let device = world.sign_in(&first, "Studio", "desktop").await;
-    let one = world.page(&device.token).await;
-    let two = world.page(&device.token).await;
-    world.confirmed(&first, &one).await;
-    let second = world.browser.another(&first).await;
-    world.browser.sync(&first, &second).await;
-    world.confirmed(&second, &two).await;
-
-    // A passkey on another key, added on the first page after the second proved itself.
-    world.browser.front(&first).await;
-    world.browser.replace_authenticator(&mut first).await;
-    world.browser.press(&first, "create").await;
-    assert_eq!(
-        world.browser.done(&first).await,
-        "com.letsrebase.vera://account"
-    );
-    world.end().await;
-}
-
-#[tokio::test]
-async fn two_journeys_to_the_provider_each_come_back() {
-    let mut world = World::new().await;
-    world
-        .provider
-        .is(Persona::new("p1", "paolo@example.com", "Paolo"));
-    let link = world.invitation("paolo@example.com").await;
-    let token = link.rsplit('/').next().unwrap();
+    let me = world.newcomer("Sara").await;
     let first = world.browser.person().await;
-    world.browser.visit(&first, &link).await;
     let second = world.browser.another(&first).await;
-    world.browser.visit(&second, &link).await;
-    let start = format!(
-        "const answer = await fetch('/outside/start', {{ method: 'POST', headers: {{ 'content-type': \
-         'application/json' }}, body: JSON.stringify({}) }}); return (await answer.json()).go;",
-        json!({ "invite": token })
-    );
-    let Value::String(go) = world.browser.run(&first, &start).await else {
-        panic!("the journey did not begin");
-    };
-    world.browser.run(&second, &start).await;
-    world.browser.visit(&first, &go).await;
-    assert_eq!(
-        world.browser.done(&first).await,
-        "com.letsrebase.vera://signin"
-    );
+    let one = page(&world, &me.token).await;
+    let two = page(&world, &me.token).await;
+    world.browser.hold(&first, "create").await;
+    world.browser.visit(&first, &one).await;
+    world.browser.until(&first, "window.begun").await;
+    world.browser.front(&second).await;
+    world.browser.visit(&second, &two).await;
+    saved(&mut world, &second, &me.token).await;
+    world.browser.front(&first).await;
+    let_go(&mut world, &first).await;
+    saved(&mut world, &first, &me.token).await;
     world.end().await;
 }
 
 #[tokio::test]
 async fn a_passkey_nobody_knows_is_said_written_down_and_kept() {
     let mut world = World::new().await;
-    let luca = world.newcomer("Luca").await;
+    let me = world.newcomer("Luca").await;
+    let luca = world.browser.person().await;
+    world.finger(&me.token, &luca).await;
     assert_eq!(world.browser.passkeys(&luca).await, 1);
     database(&world, "delete from passkey").await;
-    let verifier = "x";
     world
-        .visit(&luca, &format!("/signin?challenge={}", challenge(verifier)))
+        .visit(&luca, &format!("/signin?challenge={}", challenge("x")))
         .await;
-    world.browser.press(&luca, "enter").await;
     let said = world.browser.problem(&luca).await;
     assert!(
-        said.contains("No account of Vera uses this passkey"),
+        said.contains("No account of Vera uses this fingerprint"),
         "{said}"
     );
     wrote(
@@ -176,22 +102,20 @@ async fn a_passkey_nobody_knows_is_said_written_down_and_kept() {
 }
 
 #[tokio::test]
-async fn a_passkey_made_for_an_account_that_was_not_made_is_forgotten() {
+async fn a_passkey_made_for_a_device_signed_out_meanwhile_is_forgotten() {
     let mut world = World::new().await;
-    let link = world.invitation("giulia@example.com").await;
+    let me = world.newcomer("Giulia").await;
     let giulia = world.browser.person().await;
-    world.browser.visit(&giulia, &link).await;
-    world.browser.write(&giulia, "Giulia").await;
-    hold(&mut world, &giulia, "create").await;
-    world.browser.press(&giulia, "create").await;
+    let page = page(&world, &me.token).await;
+    world.browser.hold(&giulia, "create").await;
+    world.browser.visit(&giulia, &page).await;
     world.browser.until(&giulia, "window.begun").await;
-    let done = world
-        .administrator(&["uninvite", "--email", "giulia@example.com"])
+    let (status, _) = world
+        .api("DELETE", "/api/session", Some(&me.token), None)
         .await;
-    assert!(done.status.success(), "{done:?}");
+    assert_eq!(status, 200);
     let_go(&mut world, &giulia).await;
-    let said = world.browser.problem(&giulia).await;
-    assert!(said.contains("no longer valid"), "{said}");
+    world.browser.problem(&giulia).await;
     wrote(&world, "/passkey/create/done was refused, gone").await;
     assert_eq!(world.browser.passkeys(&giulia).await, 0);
     world.end().await;

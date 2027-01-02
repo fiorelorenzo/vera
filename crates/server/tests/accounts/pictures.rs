@@ -4,7 +4,6 @@
 
 use crate::{
     browser::Tab,
-    provider::Persona,
     world::{World, challenge},
 };
 use serde_json::{Value, json};
@@ -68,45 +67,27 @@ async fn every_page_in_both_languages_themes_and_widths() {
     };
 
     let mut world = World::new().await;
-    let luca = world.newcomer("Luca").await;
-    let me = world.sign_in(&luca, "Portatile", "desktop").await;
+    let me = world.newcomer("Luca").await;
     let north = world.team(me.account, "Studio Nord").await;
-    let sara = world.newcomer("Sara").await;
     let invite_team = format!("/api/spaces/{}/invites", north.0);
-    let mut links = Vec::new();
-    for (email, role) in [
-        ("giulia@example.com", "member"),
-        ("sara@example.com", "guest"),
-    ] {
-        let body = json!({ "email": email, "role": role, "language": "it" });
-        let (status, _) = world
-            .api("POST", &invite_team, Some(&me.token), Some(body))
-            .await;
-        assert_eq!(status, 204);
-        links.push(world.mail.invitation(email).await.link());
-    }
+    let body = json!({ "email": "giulia@example.com", "role": "member", "language": "it" });
+    let (status, _) = world
+        .api("POST", &invite_team, Some(&me.token), Some(body))
+        .await;
+    assert_eq!(status, 204);
+    let team = world.mail.invitation("giulia@example.com").await.link();
     let own = world.invitation("paolo@example.com").await;
-    let used = world.invitation("marta@example.com").await;
-    let marta = world.browser.person().await;
-    world.browser.visit(&marta, &used).await;
-    world.browser.write(&marta, "Marta Rinaldi").await;
-    world.browser.press(&marta, "create").await;
-    world.browser.done(&marta).await;
-    let account = world.page(&me.token).await;
     let signin = format!("/signin?challenge={}", challenge("kept by the app"));
     let visitor = world.browser.person().await;
-    world
-        .provider
-        .is(Persona::new("x", "nobody@example.com", "Nobody"));
     // Somebody whose passkey no account has any more.
     let anna = world.newcomer("Anna").await;
+    let hers = world.browser.person().await;
+    world.finger(&anna.token, &hers).await;
     let mut db = world.t.place.connect().await.unwrap();
-    sqlx::query(
-        "delete from passkey where account_id = (select id from account where name = 'Anna')",
-    )
-    .execute(&mut db)
-    .await
-    .unwrap();
+    sqlx::query("delete from passkey")
+        .execute(&mut db)
+        .await
+        .unwrap();
 
     for language in ["it", "en"] {
         for dark in [false, true] {
@@ -114,63 +95,49 @@ async fn every_page_in_both_languages_themes_and_widths() {
                 let theme = if dark { "dark" } else { "light" };
                 camera.now = format!("{language}-{theme}-{width}");
                 camera.width = width;
-                for tab in [&visitor, &sara] {
+                for tab in [&visitor, &hers] {
                     world.browser.look(tab, language, dark, width).await;
                 }
+                world.browser.front(&visitor).await;
                 for (page, path) in [
-                    ("invite-team", links[0].as_str()),
+                    ("invite-team", team.as_str()),
                     ("invite-own", own.as_str()),
-                    ("invite-gone", used.as_str()),
-                    ("confirm-it-is-you", account.as_str()),
-                    ("sign-in", signin.as_str()),
+                    ("invite-gone", "/invite/over"),
                     ("start-from-app", "/signin"),
                     ("way-back", "/way-back"),
-                    ("way-back-over", "/way-back/new?t=over"),
                     ("terms", "/terms"),
                     ("privacy", "/privacy"),
                 ] {
                     world.visit(&visitor, path).await;
                     camera.take(&mut world, &visitor, page).await;
                 }
-                // Whoever has no passkey presses the button: the page says what to do.
+                // With no passkey the window closes with nothing: pressing says what to do.
                 world.visit(&visitor, &signin).await;
+                camera.take(&mut world, &visitor, "sign-in").await;
                 world.browser.press(&visitor, "enter").await;
                 world.browser.problem(&visitor).await;
                 camera.take(&mut world, &visitor, "sign-in-not-done").await;
-                world.browser.front(&anna).await;
-                world.browser.look(&anna, language, dark, width).await;
-                world.visit(&anna, &signin).await;
-                world.browser.press(&anna, "enter").await;
-                world.browser.problem(&anna).await;
-                camera.take(&mut world, &anna, "passkey-unknown").await;
-                world.browser.front(&visitor).await;
-                world.visit(&visitor, &signin).await;
-                world.browser.press(&visitor, "outside").await;
-                world
-                    .browser
-                    .until(&visitor, "location.pathname === '/outside/back' && document.readyState === 'complete'")
-                    .await;
-                camera.take(&mut world, &visitor, "outside-refused").await;
+                world.browser.front(&hers).await;
+                world.visit(&hers, &signin).await;
+                world.browser.problem(&hers).await;
+                camera.take(&mut world, &hers, "passkey-unknown").await;
 
-                // A passkey is asked for in the tab in front.
-                world.browser.front(&luca).await;
-                let ways = world.page(&me.token).await;
-                world.browser.look(&luca, language, dark, width).await;
-                world.confirmed(&luca, &ways).await;
-                camera.take(&mut world, &luca, "ways").await;
-                world.browser.press(&luca, "codes").await;
+                // The fingerprint page keeps one and says it is done; each round on a new authenticator.
+                let (_, page) = world
+                    .api("POST", "/api/finger", Some(&me.token), None)
+                    .await;
+                let visitor_finger = world.browser.person().await;
                 world
                     .browser
-                    .until(&luca, "!document.getElementById('codes').hidden")
+                    .look(&visitor_finger, language, dark, width)
                     .await;
-                camera.take(&mut world, &luca, "codes").await;
-                world.browser.front(&sara).await;
-                world.visit(&sara, &links[1]).await;
-                camera.take(&mut world, &sara, "invite-known").await;
-                world.visit(&sara, &signin).await;
-                world.browser.press(&sara, "enter").await;
-                world.browser.done(&sara).await;
-                camera.take(&mut world, &sara, "done").await;
+                world
+                    .visit(&visitor_finger, page["url"].as_str().unwrap())
+                    .await;
+                world.browser.done(&visitor_finger).await;
+                camera
+                    .take(&mut world, &visitor_finger, "finger-done")
+                    .await;
             }
         }
     }

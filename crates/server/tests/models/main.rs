@@ -416,7 +416,7 @@ async fn a_token_opens_its_own_persons_account_only_while_it_holds() {
     let (status, _) = world
         .api(&sara.session, "DELETE", "/api/session", None)
         .await;
-    assert_eq!(status, 204);
+    assert_eq!(status, 200);
     cut(answer, signed_out, Duration::from_millis(1500)).await;
     assert_eq!(world.answered(&last, &claude).await.0, 401);
     drop(other);
@@ -572,6 +572,47 @@ async fn a_plan_says_what_it_has_left_and_when_its_limit_is_reached() {
     let listed = &world.accounts(&sara).await[0];
     assert_eq!(listed["state"], "limited", "{listed}");
     assert!(listed["limited_until"].is_i64(), "{listed}");
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_waits_uses_no_connected_account() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    // A new phone of hers, let in with the mail and not yet let further.
+    let phone = world
+        .t
+        .db
+        .enter(
+            sara.account,
+            "Telefono",
+            vera_protocol::DeviceKind::Phone,
+            None,
+            true,
+        )
+        .await
+        .unwrap()
+        .token;
+    for (method, path) in [
+        ("GET", "/api/models/accounts"),
+        ("GET", "/api/models/plans"),
+        ("POST", "/api/models/sign-ins"),
+        ("GET", "/api/models/sign-ins"),
+        ("POST", "/api/models/token"),
+        ("DELETE", "/api/models/tokens"),
+    ] {
+        let body = (method == "POST").then(|| json!({}));
+        let (status, said) = world.api(&phone, method, path, body).await;
+        assert_eq!(
+            (status, said),
+            (403, json!({ "error": "held" })),
+            "{method} {path}"
+        );
+    }
+    let (status, _) = world
+        .api(&sara.session, "GET", "/api/models/accounts", None)
+        .await;
+    assert_eq!(status, 200);
     world.end().await;
 }
 

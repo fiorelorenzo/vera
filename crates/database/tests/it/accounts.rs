@@ -1,9 +1,9 @@
-//! Invitations, ways of signing in, the devices of a person and the code of a computer with no browser.
+//! Invitations, the devices of a person and the code of a computer with no browser.
 
 use crate::Fresh;
 use sqlx::ConnectOptions;
 use std::time::Duration;
-use vera_database::{Database, Error, Join, Thing, Way, Which};
+use vera_database::{Database, Error, Join, Outside, Thing};
 use vera_protocol::{
     AccountId, DeviceKind, Machine, Missing, Refusal, Role, SharedFolder, SpaceId, SpaceKind,
 };
@@ -20,8 +20,9 @@ async fn account(db: &Database, name: &str) -> AccountId {
     db.open_account(name, &email).await.unwrap().0
 }
 
-fn key(id: &[u8]) -> Way<'_> {
-    Way::Passkey { id, key: "{}" }
+/// The account of an address that was just proved, with what waits for it.
+async fn enter_new(db: &Database, id: AccountId, email: &str) -> Result<Vec<String>, Error> {
+    db.accept_new(id, "Sara", email, "en", None).await
 }
 
 /// Every invitation is over, as eight days later.
@@ -75,9 +76,8 @@ async fn an_invitation_works_once_and_for_seven_days() {
         )
     );
     let sara = AccountId::new();
-    t.db.accept_new(&token, sara, "Sara", "en", None, key(b"sara"))
-        .await
-        .unwrap();
+    let teams = enter_new(&t.db, sara, "sara@EXAMPLE.com").await.unwrap();
+    assert_eq!(teams, ["Studio Nord"]);
     assert_eq!(
         places(&t.db, sara).await,
         [
@@ -86,9 +86,7 @@ async fn an_invitation_works_once_and_for_seven_days() {
         ]
     );
     assert_eq!(t.db.invitation(&token).await.unwrap(), None);
-    let again =
-        t.db.accept_new(&token, AccountId::new(), "Paolo", "en", None, key(b"paolo"))
-            .await;
+    let again = enter_new(&t.db, AccountId::new(), "paolo@example.com").await;
     assert_eq!(why(again), Some(Refusal::Unknown));
     assert_eq!(why(t.db.accept(&token, sara).await), Some(Refusal::Unknown));
 
@@ -98,9 +96,7 @@ async fn an_invitation_works_once_and_for_seven_days() {
             .unwrap();
     a_week_later(&t).await;
     assert_eq!(t.db.invitation(&late).await.unwrap(), None);
-    let taken =
-        t.db.accept_new(&late, AccountId::new(), "Paolo", "en", None, key(b"paolo"))
-            .await;
+    let taken = enter_new(&t.db, AccountId::new(), "paolo@example.com").await;
     assert_eq!(why(taken), Some(Refusal::Unknown));
     assert_eq!(t.db.invites(luca, north).await.unwrap(), []);
     t.end().await;
@@ -110,29 +106,53 @@ async fn an_invitation_works_once_and_for_seven_days() {
 async fn two_that_take_one_invitation_at_once_leave_one_account() {
     let t = Fresh::new().await;
     let (luca, north) = team(&t.db).await;
-    let (_, token) =
-        t.db.invite(luca, north, "sara@example.com", Role::Member)
-            .await
-            .unwrap();
-    let ids: Vec<_> = (0..8u8).map(|n| (AccountId::new(), [n])).collect();
+    t.db.invite(luca, north, "sara@example.com", Role::Member)
+        .await
+        .unwrap();
     let mut taking = tokio::task::JoinSet::new();
-    for (id, credential) in ids {
-        let (db, token) = (t.db.clone(), token.clone());
-        taking.spawn(async move {
-            db.accept_new(&token, id, "Sara", "en", None, key(&credential))
-                .await
-        });
+    for _ in 0..8 {
+        let (db, id) = (t.db.clone(), AccountId::new());
+        taking.spawn(async move { enter_new(&db, id, "sara@example.com").await });
     }
     let results = taking.join_all().await;
     let won = results.iter().filter(|result| result.is_ok()).count();
     assert_eq!(won, 1, "{results:?}");
     let mut db = t.place.connect().await.unwrap();
-    let (accounts, passkeys): (i64, i64) =
-        sqlx::query_as("select (select count(*) from account), (select count(*) from passkey)")
-            .fetch_one(&mut db)
+    let accounts: i64 = sqlx::query_scalar("select count(*) from account")
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(accounts, 2);
+    t.end().await;
+}
+
+#[tokio::test]
+async fn a_new_account_takes_every_invitation_of_its_address_and_keeps_who_vouched() {
+    let t = Fresh::new().await;
+    let (luca, north) = team(&t.db).await;
+    let riva = t.db.make_team(luca, "Officina Riva").await.unwrap();
+    for (space, role) in [(north, Role::Member), (riva, Role::Guest)] {
+        t.db.invite(luca, space, "sara@example.com", role)
             .await
             .unwrap();
-    assert_eq!((accounts, passkeys), (2, 1));
+    }
+    t.db.invite_account("sara@example.com").await.unwrap();
+    let sara = AccountId::new();
+    let google = Outside {
+        issuer: "https://id.example.com",
+        subject: "1",
+    };
+    let mut teams =
+        t.db.accept_new(sara, "Sara", "sara@example.com", "it", Some(google))
+            .await
+            .unwrap();
+    teams.sort();
+    assert_eq!(teams, ["Officina Riva", "Studio Nord"]);
+    assert_eq!(places(&t.db, sara).await.len(), 3);
+    assert!(!t.db.invited("sara@example.com").await.unwrap());
+    let found = t.db.outside_account(google.issuer, "1").await.unwrap();
+    assert_eq!(found, Some(sara));
+    assert_eq!(t.db.account(sara).await.unwrap().unwrap().language, "it");
     t.end().await;
 }
 
@@ -166,10 +186,10 @@ async fn an_invitation_taken_back_replaced_or_of_somebody_removed_opens_nothing(
     t.db.remove(north, anna).await.unwrap();
     for token in [&taken_back, &old, &new, &hers] {
         assert_eq!(t.db.invitation(token).await.unwrap(), None);
-        let taken =
-            t.db.accept_new(token, AccountId::new(), "X", "en", None, key(b"x"))
-                .await;
-        assert_eq!(why(taken), Some(Refusal::Unknown));
+    }
+    for email in ["a@example.com", "b@example.com", "c@example.com"] {
+        let taken = enter_new(&t.db, AccountId::new(), email).await;
+        assert_eq!(why(taken), Some(Refusal::Unknown), "{email}");
     }
 
     // Whoever stops running the team stops inviting to it, however that happens.
@@ -188,9 +208,7 @@ async fn an_invitation_taken_back_replaced_or_of_somebody_removed_opens_nothing(
     .await
     .unwrap();
     assert_eq!(t.db.invitation(&his).await.unwrap(), None);
-    let taken =
-        t.db.accept_new(&his, AccountId::new(), "D", "en", None, key(b"d"))
-            .await;
+    let taken = enter_new(&t.db, AccountId::new(), "d@example.com").await;
     assert_eq!(why(taken), Some(Refusal::Unknown));
 
     // Somebody removed is not brought back by an invitation that was waiting for their address.
@@ -239,18 +257,9 @@ async fn an_invitation_is_only_for_its_address_and_never_into_a_personal_space()
         why(t.db.accept(&token, sara).await),
         Some(Refusal::NotAllowed)
     );
-    // A provider that vouches for another address does not take it either.
-    let other =
-        t.db.accept_new(
-            &token,
-            AccountId::new(),
-            "G",
-            "en",
-            Some("evil@example.net"),
-            key(b"g"),
-        )
-        .await;
-    assert_eq!(why(other), Some(Refusal::NotAllowed));
+    // Proving another address takes nothing of it.
+    let other = enter_new(&t.db, AccountId::new(), "evil@example.net").await;
+    assert_eq!(why(other), Some(Refusal::Unknown));
     // Neither try used it, and capitals do not make another address.
     let giulia = account(&t.db, "Giulia").await;
     t.db.accept(&token, giulia).await.unwrap();
@@ -262,9 +271,7 @@ async fn an_invitation_is_only_for_its_address_and_never_into_a_personal_space()
             .await
             .unwrap();
     assert!(t.db.invitation(&again).await.unwrap().unwrap().known);
-    let second =
-        t.db.accept_new(&again, AccountId::new(), "G", "en", None, key(b"2"))
-            .await;
+    let second = enter_new(&t.db, AccountId::new(), "GIULIA@example.com").await;
     assert!(
         matches!(&second, Err(Error::Conflict(c)) if c == "account_email"),
         "{second:?}"
@@ -294,171 +301,13 @@ async fn an_account_of_ones_own_is_invited_by_the_administrator_alone() {
     );
     assert_eq!(t.db.invitation(&token).await.unwrap(), None);
 
-    let (_, token) = t.db.invite_account("luca@example.com").await.unwrap();
+    t.db.invite_account("luca@example.com").await.unwrap();
     let luca = AccountId::new();
-    t.db.accept_new(&token, luca, "Luca", "en", None, key(b"l"))
-        .await
-        .unwrap();
+    enter_new(&t.db, luca, "luca@example.com").await.unwrap();
     assert_eq!(
         places(&t.db, luca).await,
         [(SpaceKind::Personal, Role::Owner)]
     );
-    t.end().await;
-}
-
-const ISSUER: &str = "https://id.example.com";
-
-fn google(subject: &str) -> Way<'_> {
-    Way::Outside {
-        issuer: ISSUER,
-        subject,
-    }
-}
-
-#[tokio::test]
-async fn a_way_of_signing_in_changes_only_with_a_proof_that_is_spent_on_it() {
-    let t = Fresh::new().await;
-    let luca = account(&t.db, "Luca").await;
-    let sara = account(&t.db, "Sara").await;
-    let (session, _) =
-        t.db.open_session(luca, "Portatile", DeviceKind::Desktop)
-            .await
-            .unwrap();
-    // A page is not a proof, and there is none without a page.
-    let page = t.db.keep("page", "{}", Some(session)).await.unwrap();
-    assert_eq!(
-        why(t.db.add_way(luca, google("1"), &page).await),
-        Some(Refusal::Unknown)
-    );
-    assert_eq!(t.db.prove("made up", "{}").await.unwrap(), None);
-    let proof = t.db.prove(&page, "{}").await.unwrap().unwrap();
-    t.db.add_way(luca, google("1"), &proof).await.unwrap();
-    assert_eq!(
-        why(t.db.add_way(luca, key(b"k"), &proof).await),
-        Some(Refusal::Unknown)
-    );
-    assert_eq!(t.db.outside_account(ISSUER, "1").await.unwrap(), Some(luca));
-
-    // It opens one account and no more, and an account has one of each provider.
-    let (other, _) =
-        t.db.open_session(sara, "Portatile", DeviceKind::Desktop)
-            .await
-            .unwrap();
-    let hers = t.db.keep("page", "{}", Some(other)).await.unwrap();
-    let proof = t.db.prove(&hers, "{}").await.unwrap().unwrap();
-    let taken = t.db.add_way(sara, google("1"), &proof).await;
-    assert!(
-        matches!(&taken, Err(Error::Conflict(c)) if c == "identity_pkey"),
-        "{taken:?}"
-    );
-    let proof = t.db.prove(&page, "{}").await.unwrap().unwrap();
-    let two = t.db.add_way(luca, google("2"), &proof).await;
-    assert!(
-        matches!(&two, Err(Error::Conflict(c)) if c == "identity_account_id_issuer_key"),
-        "{two:?}"
-    );
-    // What could not be done spent nothing.
-    t.db.add_way(luca, key(b"k"), &proof).await.unwrap();
-    let info = t.db.account(luca).await.unwrap().unwrap();
-    assert_eq!((info.passkeys, info.issuers), (1, vec![ISSUER.to_string()]));
-
-    // A page and a proof on it go with the device that asked for the page.
-    let proof = t.db.prove(&page, "{}").await.unwrap().unwrap();
-    t.db.sign_out(luca, session).await.unwrap();
-    assert_eq!(t.db.look("page", &page).await.unwrap(), None);
-    assert_eq!(
-        why(t.db.add_way(luca, key(b"l"), &proof).await),
-        Some(Refusal::Unknown)
-    );
-    t.end().await;
-}
-
-#[tokio::test]
-async fn a_way_is_taken_away_but_never_the_last_one() {
-    let t = Fresh::new().await;
-    let (_, token) = t.db.invite_account("luca@example.com").await.unwrap();
-    let luca = AccountId::new();
-    t.db.accept_new(&token, luca, "Luca", "it", None, key(b"first"))
-        .await
-        .unwrap();
-    let (session, _) =
-        t.db.open_session(luca, "Portatile", DeviceKind::Desktop)
-            .await
-            .unwrap();
-    let page = t.db.keep("page", "{}", Some(session)).await.unwrap();
-    let proof = async || t.db.prove(&page, "{}").await.unwrap().unwrap();
-    let only =
-        t.db.remove_way(
-            luca,
-            Which::Passkey(b"first"),
-            Some(ISSUER),
-            &proof().await,
-            Which::Passkey(b"first"),
-        )
-        .await;
-    assert_eq!(why(only), Some(Refusal::NotAllowed));
-    t.db.add_way(luca, google("1"), &proof().await)
-        .await
-        .unwrap();
-    // Not somebody else's, whatever the proof.
-    let none =
-        t.db.remove_way(
-            luca,
-            Which::Passkey(b"second"),
-            Some(ISSUER),
-            &proof().await,
-            Which::Passkey(b"first"),
-        )
-        .await;
-    assert_eq!(why(none), Some(Refusal::Unknown));
-    let made_up =
-        t.db.remove_way(
-            luca,
-            Which::Passkey(b"first"),
-            Some(ISSUER),
-            "made up",
-            Which::Passkey(b"first"),
-        )
-        .await;
-    assert_eq!(why(made_up), Some(Refusal::Unknown));
-
-    // An account of a provider this server no longer has signs nobody in: it is not a way that is left.
-    for now in [Some("https://other.example.com"), None] {
-        let proof = proof().await;
-        let last =
-            t.db.remove_way(
-                luca,
-                Which::Passkey(b"first"),
-                now,
-                &proof,
-                Which::Passkey(b"first"),
-            )
-            .await;
-        assert_eq!(why(last), Some(Refusal::NotAllowed), "{now:?}");
-    }
-
-    // Both at once: one goes, and the account is still entered with the other.
-    let (one, two) = (proof().await, proof().await);
-    let (passkey, outside) = tokio::join!(
-        t.db.remove_way(
-            luca,
-            Which::Passkey(b"first"),
-            Some(ISSUER),
-            &one,
-            Which::Passkey(b"first")
-        ),
-        t.db.remove_way(
-            luca,
-            Which::Outside(ISSUER),
-            Some(ISSUER),
-            &two,
-            Which::Passkey(b"first")
-        ),
-    );
-    assert_ne!(passkey.is_ok(), outside.is_ok(), "{passkey:?} {outside:?}");
-    let ways = t.db.ways(luca).await.unwrap();
-    assert_eq!(ways.passkeys.len() + ways.outside.len(), 1);
-    assert_eq!(t.db.account(luca).await.unwrap().unwrap().language, "it");
     t.end().await;
 }
 

@@ -11,7 +11,9 @@ use tokio::process::Command;
 #[tokio::test]
 async fn one_touch_signs_in_a_device_on_the_command_line() {
     let mut w = World::with(&[("VERA_DEVELOPMENT_SIGN_IN", "true")]).await;
-    let tab: Tab = w.newcomer("Luca").await;
+    let me = w.newcomer("Luca").await;
+    let tab: Tab = w.browser.person().await;
+    w.finger(&me.token, &tab).await;
     let home = std::env::temp_dir().join(format!("vera-work-line-{}", uuid::Uuid::new_v4()));
     let program = Path::new(env!("CARGO_BIN_EXE_vera-server")).with_file_name("vera-line");
     assert!(program.exists(), "build it first: cargo build -p vera-line");

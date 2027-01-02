@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { AccountOffer, AccountWay } from "./account";
 
-const nobody = { id: "luca", name: "Luca Ferri", email: "", passkeys: 0, outside: null } as unknown as Account;
+const nobody = { id: "luca", name: "Luca Ferri", email: "", local: true } as unknown as Account;
 const without = { settings: "No account. Everything stays on this Mac", devices: "you need an account" };
 
 /** Drawn as a screen that is opened anew: what it says, and a press of one of its buttons. */
@@ -83,7 +83,7 @@ test("after the first days of use it is proposed, and not before", async () => {
 });
 
 test("somebody with an account is proposed none", async () => {
-	const screen = await opened("settings", () => {}, { ...nobody, passkeys: 1 });
+	const screen = await opened("settings", () => {}, { ...nobody, local: false });
 	expect(screen.said).toBe("");
 	screen.close();
 });

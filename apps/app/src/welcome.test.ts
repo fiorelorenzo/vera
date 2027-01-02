@@ -13,7 +13,13 @@ serveApp();
 
 const NEW = { is: "new", suggested: "Luca Ferri" };
 const out = (owner: object, more: object = {}): Seeded => ({
-	state: world({ access: { is: "signed_out", note: null }, here: "not_connected", owner, ...more }),
+	state: world({
+		access: { is: "signed_out", note: null, invited: false },
+		here: "not_connected",
+		owner,
+		entrance: NOTHING,
+		...more,
+	}),
 });
 const title = (page: Page, name: string) =>
 	page.waitForFunction((name) => document.querySelector("h1")?.textContent === name, {}, name);
@@ -23,13 +29,17 @@ const NOBODY = {
 	name: "Luca Ferri",
 	email: "",
 	passkeys: 0,
-	outside: null,
+	local: true,
 	codes_left: null,
-	asked_back: null,
-	held_until: null,
 	code_used_at: null,
+	held_until: null,
+	another: false,
+	waiting: [],
 };
+/* What a server of one's own machine offers when it sends no mail and has no Google. */
+const NOTHING = { mail: false, outside: null, finger: null, numbers_sent_to: null };
 const without = "Niente account. Resta tutto su questo Mac";
+const NO_ACCOUNT = "Prova senza account";
 
 describe("on one's own machine", () => {
 	test("the first time it asks the name, filled in, and one press gets in and connects the computer", async () => {
@@ -79,6 +89,19 @@ describe("on one's own machine", () => {
 		await press(page, "Entra come Luca Ferri");
 		await page.waitForSelector("nav");
 		expect(await calls(page, "enter_as_owner")).toEqual([{ name: null, language: "it" }]);
+		await page.done();
+	}, 30_000);
+
+	test("where its server offers an account, that comes first, with a way to go without", async () => {
+		const offered = { mail: true, outside: "Google", finger: null, numbers_sent_to: null };
+		const page = await open(out(NEW, { entrance: offered }));
+		await title(page, "Crea il tuo account");
+		await press(page, NO_ACCOUNT);
+		await title(page, "Come ti chiami?");
+		await has(page, without);
+		await press(page, "Torna all'account");
+		await title(page, "Crea il tuo account");
+		expect(await calls(page, "enter_as_owner")).toEqual([]);
 		await page.done();
 	}, 30_000);
 

@@ -1,7 +1,12 @@
-//! The devices of a person: a second one, signing them out, and the code of a computer with no browser.
+//! The devices of a person: a new one and the yes of one from before, signing them out, and the code of a computer
+//! with no browser.
 
-use crate::{kit, world::World};
-use serde_json::json;
+use crate::{
+    kit,
+    world::{World, secret, signed_in},
+};
+use serde_json::{Value, json};
+use sqlx::ConnectOptions;
 use std::time::Duration;
 use tokio::time;
 
@@ -10,42 +15,129 @@ async fn refused_live(world: &World, token: &str) -> Option<u16> {
     kit::open(&world.server, Some(token)).await.err()
 }
 
+async fn account(world: &World, token: &str) -> Value {
+    let (status, account) = world.api("GET", "/api/account", Some(token), None).await;
+    assert_eq!(status, 200);
+    account
+}
+
+async fn devices(world: &World, token: &str) -> Vec<Value> {
+    let (status, devices) = world.api("GET", "/api/devices", Some(token), None).await;
+    assert_eq!(status, 200);
+    devices.as_array().unwrap().clone()
+}
+
+/// The id, in the list of `token`, of the device called `name`.
+async fn id_of(world: &World, token: &str, name: &str) -> String {
+    let devices = devices(world, token).await;
+    let found = devices.iter().find(|d| d["name"] == name).unwrap();
+    found["id"].as_str().unwrap().into()
+}
+
+/// Everything that uses passwords or connected accounts, lets a computer in or changes who gets in.
+fn delicate(other: &str) -> Vec<(&'static str, String)> {
+    let any = "00000000-0000-0000-0000-000000000001";
+    let invite = "a".repeat(64);
+    [
+        ("DELETE", format!("/api/devices/{other}")),
+        ("DELETE", "/api/devices".into()),
+        ("POST", format!("/api/devices/{other}/admit")),
+        ("POST", "/api/finger".into()),
+        ("POST", "/api/finger/save".into()),
+        ("DELETE", "/api/passkeys/AAAA".into()),
+        ("POST", "/api/codes/numbers".into()),
+        ("POST", "/api/codes".into()),
+        ("PUT", "/api/permissions".into()),
+        ("POST", "/api/join/look".into()),
+        ("POST", "/api/join/approve".into()),
+        ("POST", "/api/join/refuse".into()),
+        ("DELETE", format!("/api/computers/{any}")),
+        ("POST", format!("/api/computers/{any}/unshare")),
+        ("POST", format!("/api/spaces/{any}/invites")),
+        ("DELETE", format!("/api/invites/{any}")),
+        ("POST", format!("/api/invitation/{invite}")),
+    ]
+    .into()
+}
+
 #[tokio::test]
-async fn an_invited_person_signs_in_on_two_devices_and_signing_one_out_ends_it_at_once() {
+async fn a_new_phone_reads_at_once_and_opens_the_rest_after_the_yes_of_the_old_one() {
     let mut world = World::new().await;
     let desk = world.newcomer("Luca").await;
-    let first = world.sign_in(&desk, "Portatile di Luca", "desktop").await;
-    let phone_tab = world.browser.person().await;
-    world.browser.sync(&desk, &phone_tab).await;
-    let phone = world.sign_in(&phone_tab, "Telefono di Luca", "phone").await;
-    assert_eq!(first.account, phone.account);
+    let now = account(&world, &desk.token).await;
+    assert_eq!(
+        (&now["held_until"], &now["waiting"]),
+        (&Value::Null, &json!([]))
+    );
 
-    let mut desktop = kit::Device::connect(&world.server, &first.token).await;
+    // Whoever reads the mailbox gets this far and no further.
+    let phone = world
+        .get_in("luca@example.com", "Telefono di Luca", "phone", json!({}))
+        .await;
+    assert_eq!(desk.account, phone.account);
+    // Said to the mailbox, and on the device of before.
+    world
+        .mail
+        .with(
+            "luca@example.com",
+            &["Telefono di Luca", "got into your account with your mail"],
+        )
+        .await;
+    let mine = account(&world, &phone.token).await;
+    assert!(mine["held_until"].is_i64(), "{mine}");
+    assert_eq!(
+        (&mine["another"], &mine["waiting"]),
+        (&json!(true), &json!([]))
+    );
+    let theirs = account(&world, &desk.token).await;
+    assert_eq!(theirs["waiting"][0]["name"], "Telefono di Luca", "{theirs}");
+    // Conversations are read at once.
     let mut handset = kit::Device::connect(&world.server, &phone.token).await;
-    let (status, devices) = world
-        .api("GET", "/api/devices", Some(&first.token), None)
+    handset.ping("reading").await;
+
+    let old = id_of(&world, &phone.token, "Portatile").await;
+    let new = id_of(&world, &desk.token, "Telefono di Luca").await;
+    for (method, path) in delicate(&old) {
+        let body = (method != "GET").then(|| json!({}));
+        let (status, said) = world.api(method, &path, Some(&phone.token), body).await;
+        assert_eq!(
+            (status, &said),
+            (403, &json!({ "error": "held" })),
+            "{method} {path}"
+        );
+    }
+    // Nor does it say yes to itself by signing out and in again.
+    let (status, left) = world
+        .api("DELETE", "/api/session", Some(&phone.token), None)
         .await;
     assert_eq!(status, 200);
-    let devices = devices.as_array().unwrap().clone();
-    let listed: Vec<_> = devices
-        .iter()
-        .map(|d| {
-            (
-                d["name"].as_str().unwrap(),
-                d["kind"].as_str().unwrap(),
-                d["current"] == true,
-            )
-        })
-        .collect();
-    assert!(
-        listed.contains(&("Portatile di Luca", "desktop", true)),
-        "{listed:?}"
+    let more = json!({ "known": left["device"] });
+    let phone = world
+        .get_in("luca@example.com", "Telefono di Luca", "phone", more)
+        .await;
+    assert!(account(&world, &phone.token).await["held_until"].is_i64());
+    let new = {
+        let again = id_of(&world, &desk.token, "Telefono di Luca").await;
+        assert_ne!(again, new);
+        again
+    };
+
+    let admit = format!("/api/devices/{new}/admit");
+    let (status, _) = world.api("POST", &admit, Some(&desk.token), None).await;
+    assert_eq!(status, 204);
+    world
+        .mail
+        .with("luca@example.com", &["You opened", "Telefono di Luca"])
+        .await;
+    assert_eq!(
+        account(&world, &phone.token).await["held_until"],
+        Value::Null
     );
-    assert!(
-        listed.contains(&("Telefono di Luca", "phone", false)),
-        "{listed:?}"
-    );
-    assert_eq!(listed.len(), 2);
+    let look = json!({ "code": "AAAAAAAA" });
+    let (status, _) = world
+        .api("POST", "/api/join/look", Some(&phone.token), Some(look))
+        .await;
+    assert_eq!(status, 410, "a wrong code, and no longer a held device");
 
     // The phone let a computer in. Signing the phone out names it: it stays until its person says otherwise.
     let (_, asked) = world
@@ -57,21 +149,15 @@ async fn an_invited_person_signs_in_on_two_devices_and_signing_one_out_ends_it_a
         )
         .await;
     world.let_in(&phone.token, &asked["code"]).await;
-    let secret = json!({ "secret": asked["secret"] });
+    let joining = json!({ "secret": asked["secret"] });
     let (status, _) = world
-        .api("POST", "/api/join/session", None, Some(secret))
+        .api("POST", "/api/join/session", None, Some(joining))
         .await;
     assert_eq!(status, 200);
-    let other = devices.iter().find(|d| d["current"] == false).unwrap();
-    let id = other["id"].as_str().unwrap();
-    let (status, left) = world
-        .api(
-            "DELETE",
-            &format!("/api/devices/{id}"),
-            Some(&first.token),
-            None,
-        )
-        .await;
+    let mut desktop = kit::Device::connect(&world.server, &desk.token).await;
+    let mut handset = kit::Device::connect(&world.server, &phone.token).await;
+    let path = format!("/api/devices/{new}");
+    let (status, left) = world.api("DELETE", &path, Some(&desk.token), None).await;
     assert_eq!(status, 200);
     assert_eq!(
         left["computers"][0]["name"], "Server dello studio",
@@ -90,47 +176,147 @@ async fn an_invited_person_signs_in_on_two_devices_and_signing_one_out_ends_it_a
     }
     // And only its: the one that stays is still connected.
     desktop.ping("still here").await;
-    // Its person is told of each device that signs in.
-    world
-        .mail
-        .with("luca@example.com", &["Telefono di Luca", "signed in"])
-        .await;
 
     // All the others at once.
-    let again = world.sign_in(&phone_tab, "Telefono di Luca", "phone").await;
+    let again = world
+        .get_in("luca@example.com", "Telefono di Luca", "phone", json!({}))
+        .await;
     let mut handset = kit::Device::connect(&world.server, &again.token).await;
     let (status, left) = world
-        .api("DELETE", "/api/devices", Some(&first.token), None)
+        .api("DELETE", "/api/devices", Some(&desk.token), None)
         .await;
     assert_eq!((status, left), (200, json!({ "computers": [] })));
     handset.closed().await;
-    assert_eq!(
-        world
-            .api("GET", "/api/devices", Some(&first.token), None)
-            .await
-            .1
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(devices(&world, &desk.token).await.len(), 1);
     // And itself.
-    assert_eq!(
-        world
-            .api("DELETE", "/api/session", Some(&first.token), None)
-            .await
-            .0,
-        204
-    );
-    assert_eq!(refused_live(&world, &first.token).await, Some(401));
+    let (status, _) = world
+        .api("DELETE", "/api/session", Some(&desk.token), None)
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(refused_live(&world, &desk.token).await, Some(401));
+    world.end().await;
+}
+
+#[tokio::test]
+async fn whoever_lost_every_device_gets_in_and_waits_the_week() {
+    let mut world = World::new().await;
+    let first = world.newcomer("Sara").await;
+    let (status, _) = world
+        .api("DELETE", "/api/session", Some(&first.token), None)
+        .await;
+    assert_eq!(status, 200);
+    let new = world
+        .get_in("sara@example.com", "Telefono nuovo", "phone", json!({}))
+        .await;
+    assert_eq!(new.account, first.account);
+    let mine = account(&world, &new.token).await;
+    // No device is left to say yes: it is a week.
+    assert!(mine["held_until"].is_i64(), "{mine}");
+    assert_eq!(mine["another"], false, "{mine}");
+    let mut db = world.t.place.connect().await.unwrap();
+    sqlx::query("update session set held_until = held_until - interval '7 days'")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(account(&world, &new.token).await["held_until"], Value::Null);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn six_numbers_are_not_guessed_and_open_only_the_app_that_asked() {
+    let mut world = World::new().await;
+    world.newcomer("Luca").await;
+    let (mine, stranger) = (secret(), secret());
+
+    // Numbers a stranger asked for, read by the person whose mailbox they reach, open nothing of theirs.
+    let code = world.numbers("luca@example.com", &stranger).await;
+    let proof = json!({ "numbers": code });
+    let (status, said) = world
+        .enter(proof.clone(), &mine, "Mio", "desktop", json!({}))
+        .await;
+    assert_eq!((status, &said["error"]), (410, &json!("numbers_over")));
+
+    // Two apps that ask for one address: each opens with its own, and with its own alone.
+    let own = world.numbers("luca@example.com", &mine).await;
+    if own != code {
+        let proof = json!({ "numbers": code });
+        let (status, said) = world.enter(proof, &mine, "Mio", "desktop", json!({})).await;
+        assert_eq!((status, &said["error"]), (401, &json!("wrong_numbers")));
+    }
+    let proof = json!({ "numbers": own });
+    let (status, said) = world.enter(proof, &mine, "Mio", "desktop", json!({})).await;
+    signed_in(status, &said);
+
+    // Five wrong ones and they are gone, the right ones with them.
+    let proof = json!({ "numbers": code });
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    let mut answers = Vec::new();
+    // One may have been typed above already.
+    for _ in 0..5 {
+        let proof = json!({ "numbers": wrong });
+        let (status, _) = world
+            .enter(proof, &stranger, "Altro", "desktop", json!({}))
+            .await;
+        answers.push(status);
+    }
+    assert_eq!(answers.last(), Some(&410), "{answers:?}");
+    let (status, _) = world
+        .enter(proof, &stranger, "Altro", "desktop", json!({}))
+        .await;
+    assert_eq!(status, 410);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn numbers_are_sent_so_often_and_no_more_to_any_address_or_from_anywhere() {
+    // Behind a proxy, which writes who is asking.
+    let world = World::with(&[("VERA_BEHIND_PROXY", "true")]).await;
+    let ask = async |email: &str, from: &str| {
+        let headers = [("x-forwarded-for", from)];
+        let body = json!({
+            "email": email, "challenge": crate::world::challenge("x"), "language": "en",
+        });
+        let (status, _, said) = world
+            .request("POST", "/api/entry/numbers", &headers, Some(body))
+            .await;
+        (status, said)
+    };
+    // The same answer for an address with an account and one without: nothing is said of either.
+    let invited = world
+        .administrator(&["invite", "--email", "sara@example.com"])
+        .await;
+    assert!(invited.status.success(), "{invited:?}");
+    let known = ask("sara@example.com", "203.0.113.1").await;
+    let unknown = ask("nobody@example.com", "203.0.113.2").await;
+    assert_eq!(known, unknown);
+    assert_eq!(known.0, 202);
+    let sent = world
+        .mail
+        .with("nobody@example.com", &["code to get into Vera"])
+        .await;
+    sent.numbers();
+
+    // One mailbox, from many places.
+    let mut statuses = Vec::new();
+    for n in 0..6 {
+        statuses.push(ask("paolo@example.com", &format!("198.51.100.{n}")).await.0);
+    }
+    assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
+    assert_eq!(statuses[..4], [202; 4], "{statuses:?}");
+    // One place, many mailboxes.
+    let mut statuses = Vec::new();
+    for n in 0..14 {
+        statuses.push(ask(&format!("p{n}@example.com"), "203.0.113.7").await.0);
+    }
+    assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
+    assert_eq!(ask("p99@example.com", "203.0.113.8").await.0, 202);
     world.end().await;
 }
 
 #[tokio::test]
 async fn a_computer_with_no_browser_is_looked_at_before_it_is_let_in() {
     let mut world = World::new().await;
-    let desk = world.newcomer("Luca").await;
-    let me = world.sign_in(&desk, "Portatile", "desktop").await;
+    let me = world.newcomer("Luca").await;
     let (status, asked) = world
         .api(
             "POST",
@@ -140,10 +326,10 @@ async fn a_computer_with_no_browser_is_looked_at_before_it_is_let_in() {
         )
         .await;
     assert_eq!(status, 200);
-    let secret = json!({ "secret": asked["secret"] });
+    let joining = json!({ "secret": asked["secret"] });
     let poll = async |world: &World| {
         world
-            .api("POST", "/api/join/session", None, Some(secret.clone()))
+            .api("POST", "/api/join/session", None, Some(joining.clone()))
             .await
     };
     assert_eq!(poll(&world).await.0, 202);
@@ -226,7 +412,7 @@ async fn a_computer_with_no_browser_is_looked_at_before_it_is_let_in() {
         ("GET", "/api/devices", None),
         ("DELETE", "/api/devices", None),
         ("GET", "/api/account", None),
-        ("POST", "/api/pages", None),
+        ("POST", "/api/finger", None),
         (
             "POST",
             "/api/join/look",

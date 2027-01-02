@@ -46,6 +46,20 @@ serveApp();
 // ---- Accessibility, both languages and themes, both widths, larger text.
 
 /** Every screen the app has, each reached the way a person reaches it. */
+const OUT = { is: "signed_out", note: null, invited: false };
+const DOOR = { mail: true, outside: "Google", finger: null, numbers_sent_to: null };
+const ME = {
+	id: "luca",
+	name: "Luca Ferri",
+	email: "luca@example.com",
+	passkeys: 1,
+	local: false,
+	codes_left: 7,
+	code_used_at: null,
+	held_until: null,
+	another: false,
+	waiting: [],
+};
 const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en"): Promise<void> }> = {
 	"new-and-list": { seed: { state: world({ drafts: { c2: "Domanda" } }) } },
 	empty: { seed: { state: {} } },
@@ -353,16 +367,40 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		go: (page) => openTalk(page, "Catalogo di primavera"),
 	},
 	"agents-to-choose": { seed: { state: atWork([]) } },
-	"way-in": { seed: { state: { access: { is: "signed_out", note: null } } } },
-	"way-ended": { seed: { state: { access: { is: "signed_out", note: "ended" } } } },
-	"way-kept": { seed: { state: { access: { is: "signed_out", note: "kept" } } } },
+	"way-in": { seed: { state: { access: OUT } } },
+	"way-ended": { seed: { state: { access: { ...OUT, note: "ended" } } } },
+	"way-kept": { seed: { state: { access: { ...OUT, note: "kept" } } } },
 	"way-offline": {
-		seed: { state: { access: { is: "signed_out", note: null } }, fails: { sign_in: "offline" } },
+		seed: { state: { access: OUT }, fails: { sign_in_outside: "offline" } },
 		async go(page, lang) {
-			await press(page, lang === "it" ? "Accedi" : "Sign in");
+			await press(page, lang === "it" ? "Continua con Google" : "Continue with Google");
 			await page.waitForSelector("[data-tone=warning]");
 		},
 	},
+	"way-numbers": {
+		seed: { state: { access: OUT, entrance: { ...DOOR, numbers_sent_to: "luca@example.com" } } },
+		async go(page) {
+			await page.type("input[autocomplete=one-time-code]", "111111");
+			await has(page, "luca@example.com");
+		},
+	},
+	"way-name": {
+		seed: { state: { access: OUT, newcomer: true, entrance: { ...DOOR, numbers_sent_to: "paolo@example.com" } } },
+		async go(page) {
+			await page.type("input[autocomplete=one-time-code]", "123456");
+			await page.waitForSelector("input[autocomplete=name]");
+		},
+	},
+	"way-invited": {
+		seed: {
+			state: {
+				access: { ...OUT, invited: true },
+				invitation: { email: "giulia@example.com", team: "Studio Nord", by: "Luca Ferri" },
+			},
+		},
+		go: (page) => has(page, "Studio Nord").then(() => {}),
+	},
+	"way-finger": { seed: { state: { access: OUT, entrance: { ...DOOR, finger: "Luca Ferri" } } } },
 	"way-waiting": { seed: { state: { access: { is: "waiting", note: null } } } },
 	"way-back-refused": { seed: { state: { access: { is: "waiting", note: "expired" } } } },
 	"way-entering": { seed: { state: { access: { is: "entering" } } } },
@@ -391,55 +429,40 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await has(page, "Yolo");
 		},
 	},
-	"recovery-asked": {
+	"new-device-asks": {
 		seed: {
 			state: {
 				...world(),
 				account_of: {
-					id: "luca",
-					name: "Luca Ferri",
-					email: "luca@example.com",
-					passkeys: 1,
-					outside: null,
-					codes_left: null,
-					asked_back: {
-						asked_at: 1798000000000,
-						ready_at: 1798086400000,
-						address: "203.0.113.7",
-						browser: "Chrome, Windows",
-					},
-					held_until: null,
-					code_used_at: null,
+					...ME,
+					waiting: [
+						{
+							id: "d2",
+							name: "iPhone",
+							kind: "phone",
+							used_at: 1798000000000,
+							made_at: 1798000000000,
+							current: false,
+							held_until: 1798600000000,
+						},
+					],
 				},
 			},
 		},
-		async go(page, lang) {
-			await has(page, lang === "it" ? "Non sono io" : "Not me");
-			await has(page, "passkey");
-			await press(page, lang === "it" ? "Non sono io" : "Not me");
-			await has(page, "203.0.113.7 (Chrome, Windows)");
-		},
+		go: (page) => page.waitForSelector("dialog[open]").then(() => {}),
 	},
-	"recovery-held": {
+	"device-held": {
 		seed: {
 			state: {
 				...world(),
-				account_of: {
-					id: "luca",
-					name: "Luca Ferri",
-					email: "luca@example.com",
-					passkeys: 1,
-					outside: null,
-					codes_left: 7,
-					asked_back: null,
-					held_until: 1798600000000,
-					code_used_at: 1798000000000,
-				},
+				account_of: { ...ME, held_until: 1798600000000, another: true, code_used_at: 1798000000000 },
 			},
 		},
-		async go(page, lang) {
-			await has(page, lang === "it" ? "cassaforte" : "vault");
-		},
+		go: (page, lang) => has(page, lang === "it" ? "chiusi fino al" : "closed until").then(() => {}),
+	},
+	"finger-offered": {
+		seed: { state: world({ conversations: [{ ...world().conversations[0], stands: "done" }] }) },
+		go: (page) => page.waitForSelector("dialog[open]").then(() => {}),
 	},
 	"sign-out-asked": {
 		seed: {
