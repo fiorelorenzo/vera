@@ -4,4 +4,5 @@
 pub mod access;
 pub mod conversation;
 pub mod look;
+pub mod models;
 pub mod person;

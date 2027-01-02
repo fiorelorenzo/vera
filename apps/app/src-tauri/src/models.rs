@@ -3,7 +3,10 @@
 use tauri::State;
 use tauri::ipc::Channel;
 use vera_device::{Failure, SigningIn, Started};
-use vera_protocol::{ModelAccount, ModelProvider, ModelUsage, SignInTyped, SpaceId, StartSignIn};
+use vera_protocol::{
+    AgentId, ConversationId, ModelAccount, ModelChoice, ModelChoices, ModelProvider, ModelUsage,
+    SignInTyped, SpaceId, StartSignIn,
+};
 
 use crate::door::Door;
 
@@ -48,6 +51,50 @@ pub async fn set_team_plan(
     yes: bool,
 ) -> Result<(), Failure> {
     door.gate.set_team_plan(space, yes).await
+}
+
+#[tauri::command]
+pub async fn model_choices(
+    door: State<'_, Door>,
+    agent: Option<AgentId>,
+) -> Result<ModelChoices, Failure> {
+    door.gate.model_choices(agent).await
+}
+
+#[tauri::command]
+pub async fn set_model_choice(
+    door: State<'_, Door>,
+    agent: Option<AgentId>,
+    choice: ModelChoice,
+) -> Result<ModelChoices, Failure> {
+    door.gate.set_model_choice(agent, &choice).await
+}
+
+#[tauri::command]
+pub async fn set_paid_goes_on(door: State<'_, Door>, on: bool) -> Result<ModelChoices, Failure> {
+    door.gate.set_paid_goes_on(on).await
+}
+
+#[tauri::command]
+pub async fn go_on_job(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    always: bool,
+) -> Result<(), Failure> {
+    door.gate.go_on_job(conversation, always).await
+}
+
+#[tauri::command]
+pub async fn stop_paying(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+) -> Result<(), Failure> {
+    door.gate.stop_paying(conversation).await
+}
+
+#[tauri::command]
+pub async fn forget_model_choice(door: State<'_, Door>, agent: AgentId) -> Result<(), Failure> {
+    door.gate.forget_model_choice(agent).await
 }
 
 #[tauri::command]

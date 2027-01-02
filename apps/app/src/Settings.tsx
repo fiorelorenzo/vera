@@ -1,4 +1,4 @@
-import type { Account, Listing, SpaceId, Standing } from "@vera/client";
+import type { Account, Agent, Listing, SpaceId, Standing } from "@vera/client";
 import { Dialog, Field, Icon, type IconName, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
@@ -16,13 +16,14 @@ const all = words({
 		none: "Nessuna pagina parla di questo.",
 		licences: "Licenze di terze parti",
 		models: "Modelli e account",
-		modelsMore: "abbonamento claude chatgpt gemini copilot chiave api fornitore accesso limite consumo piano team",
+		modelsMore:
+			"abbonamento claude chatgpt gemini copilot chiave api fornitore accesso limite consumo piano team veloce equilibrato migliore riserva revisore controllo",
 		devices: "Dispositivi",
 		devicesMore: "computer telefono scollega esci sessione collega codice",
 		ways: "Accesso",
 		waysMore: "impronta passkey google password email account entrare codici",
 		permissions: "Permessi",
-		permissionsMore: "auto yolo chiedi autorizzazioni modello comandi",
+		permissionsMore: "auto yolo chiedi autorizzazioni comandi",
 	},
 	en: {
 		pages: "Settings pages",
@@ -30,13 +31,14 @@ const all = words({
 		none: "No page is about this.",
 		licences: "Third-party licences",
 		models: "Models and accounts",
-		modelsMore: "subscription claude chatgpt gemini copilot api key provider sign in limit usage plan team",
+		modelsMore:
+			"subscription claude chatgpt gemini copilot api key provider sign in limit usage plan team fast balanced best reserve reviewer check",
 		devices: "Devices",
 		devicesMore: "computer phone sign out session connect code",
 		ways: "Signing in",
 		waysMore: "fingerprint passkey google password email account codes",
 		permissions: "Permissions",
-		permissionsMore: "auto yolo ask model commands",
+		permissionsMore: "auto yolo ask commands",
 	},
 });
 
@@ -60,6 +62,7 @@ export function Settings({
 	team,
 	onPage,
 	list,
+	agents,
 	drafts,
 	standing,
 	computer,
@@ -71,6 +74,7 @@ export function Settings({
 	team: SpaceId | undefined;
 	onPage(page: SettingsPage): void;
 	list: Listing;
+	agents: readonly Agent[];
 	/** Fields with something begun and not sent. */
 	drafts: number;
 	standing: Standing;
@@ -131,7 +135,7 @@ export function Settings({
 					{say[shown]}
 				</h2>
 				{shown === "models" ? (
-					<Models spaces={list.spaces} team={team} />
+					<Models spaces={list.spaces} agents={agents} team={team} />
 				) : shown === "devices" ? (
 					<Devices list={list} drafts={drafts} standing={standing} computer={computer} me={me} />
 				) : shown === "ways" ? (

@@ -70,4 +70,13 @@ folder: JobFolder | null,
 /**
  * Work that ended in it and that no device of this person has shown yet.
  */
-unseen: Unseen | null, };
+unseen: Unseen | null, 
+/**
+ * The job stopped at the limit of a plan and goes on by itself at this time, in milliseconds since 1970. Told to
+ * who started it alone: it is about their accounts.
+ */
+resumes_at: number | null, 
+/**
+ * Its person said this one may go on with what is paid by use, and can take that back. Told to them alone.
+ */
+paying: boolean, };

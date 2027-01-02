@@ -142,7 +142,7 @@ impl Out {
 
 /// From the line to the runner.
 enum FromLine {
-    Said(ToRunner),
+    Said(Box<ToRunner>),
     Cut,
 }
 
@@ -191,7 +191,7 @@ impl Conversations {
         });
         let accounts = Accounts {
             listing,
-            model: models.model,
+            chains: models.chains,
         };
         self.tell(conversation, In::Accounts(accounts));
     }
@@ -301,9 +301,7 @@ impl Conversations {
         for (conversation, permissions) in &self.modes {
             if permissions.mode == Mode::Yolo {
                 let mode = Mode::Auto;
-                let model = permissions.model.clone();
-                self.engine
-                    .permit(*conversation, Permissions { mode, model });
+                self.engine.permit(*conversation, Permissions { mode });
             }
         }
         for to in self.live.values() {
@@ -397,6 +395,7 @@ async fn serve(
             () = &mut stop => return Ok(()),
             got = heard.recv() => match got {
                 Some(FromLine::Said(said)) => {
+                    let said = *said;
                     let welcome = matches!(said, ToRunner::Welcome { .. });
                     if let Some(host) = &host
                         && let ToRunner::Welcome { update, .. } | ToRunner::Refused { update, .. } = &said
@@ -653,7 +652,7 @@ async fn session(server: &Server, out: &Out, news: &mpsc::Sender<FromLine>) -> O
                 continue;
             }
         };
-        if news.send(FromLine::Said(said)).await.is_err() {
+        if news.send(FromLine::Said(Box::new(said))).await.is_err() {
             return Over::Lost;
         }
     }

@@ -192,7 +192,6 @@ impl Database {
             Option<String>,
             String,
             Option<String>,
-            Option<String>,
         );
         let rows: Vec<Row> = sqlx::query_as(
             "select c.id, c.lease, c.reported, c.agent_id,
@@ -200,8 +199,7 @@ impl Database {
                     (select k.what from command k
                      where k.conversation_id = c.id and not k.done and k.what like '{\"do\":\"stop\"%'
                      order by k.seq desc limit 1),
-                    c.mode, (select model from permission_default where account_id = me()),
-                    (select f.path from job_folder f where f.conversation_id = c.id)
+                    c.mode, (select f.path from job_folder f where f.conversation_id = c.id)
              from conversation c join space s on s.id = c.space_id
              where c.computer_id = $1 and c.author_id = me() and c.agent_id is not null
                  and not limited(c.agent_id, c.space_id) and ($2::uuid is null or c.id = $2)
@@ -212,28 +210,25 @@ impl Database {
         .fetch_all(&mut *tx)
         .await?;
         rows.into_iter()
-            .map(
-                |(id, lease, reported, agent, shared, stop, mode, model, folder)| {
-                    let stop = match stop.map(|what| parsed(&what)).transpose()? {
-                        Some(Order::Stop { reported }) => Some(reported),
-                        _ => None,
-                    };
-                    Ok(Hold {
-                        conversation: ConversationId(id),
-                        lease,
-                        reported,
-                        agent: AgentId(agent),
-                        folder,
-                        shared,
-                        permissions: Permissions {
-                            mode: crate::permissions::mode(&mode)?,
-                            model,
-                        },
-                        stop,
-                        models: None,
-                    })
-                },
-            )
+            .map(|(id, lease, reported, agent, shared, stop, mode, folder)| {
+                let stop = match stop.map(|what| parsed(&what)).transpose()? {
+                    Some(Order::Stop { reported }) => Some(reported),
+                    _ => None,
+                };
+                Ok(Hold {
+                    conversation: ConversationId(id),
+                    lease,
+                    reported,
+                    agent: AgentId(agent),
+                    folder,
+                    shared,
+                    permissions: Permissions {
+                        mode: crate::permissions::mode(&mode)?,
+                    },
+                    stop,
+                    models: None,
+                })
+            })
             .collect()
     }
 
@@ -251,9 +246,13 @@ impl Database {
              from command k join conversation c on c.id = k.conversation_id
              where not k.done and c.computer_id = $1 and c.author_id = me()
                  and not limited(c.agent_id, c.space_id)
-             order by k.seq",
+                 -- Words of a job that waits for its plan go with it.
+                 and (not k.words or c.resumes_at is null)
+             order by (k.what = $2) desc, k.seq",
         )
         .bind(runner.computer.0)
+        // What was left goes on before the words that waited for it are read.
+        .bind(json(&Order::Resume)?)
         .fetch_all(&mut *tx)
         .await?;
         let mut orders = Vec::new();
@@ -657,10 +656,36 @@ async fn add(
             // Nor a step still running.
             end_steps(tx, conversation).await?;
             event(tx, conversation, what).await?;
-            sqlx::query("update conversation set turned = last where id = $1")
-                .bind(conversation.0)
-                .execute(&mut *tx)
-                .await?;
+            // One that ended well, or was stopped, waits for no plan. One that failed at a limit waits for it, not
+            // less than a few minutes, and only so many times in a row: then it says so and waits for its person.
+            let failed = *ending == Ending::Failed;
+            let given_up: bool = sqlx::query_scalar(
+                "select $2 and limit_back is not null and resumed >= $3 from conversation where id = $1",
+            )
+            .bind(conversation.0)
+            .bind(failed)
+            .bind(RESUMES)
+            .fetch_one(&mut *tx)
+            .await?;
+            if given_up {
+                let notice = Notice::StillLimited {
+                    tries: u32::from(RESUMES.unsigned_abs()),
+                };
+                event(tx, conversation, &What::Notice { notice }).await?;
+            }
+            sqlx::query(
+                "update conversation
+                 set turned = last, resumed = case when $2 and not $3 then resumed else 0 end, limit_back = null,
+                     resumes_at = case when $2 and not $3 then
+                         case when limit_back is null then resumes_at
+                             else greatest(limit_back, now() + interval '5 minutes') end end
+                 where id = $1",
+            )
+            .bind(conversation.0)
+            .bind(failed)
+            .bind(given_up)
+            .execute(&mut *tx)
+            .await?;
             ended(tx, conversation, *ending).await?;
         }
         _ => event(tx, conversation, what).await?,
@@ -751,6 +776,9 @@ async fn withdraw(
     }
     Ok(())
 }
+
+/// How many times in a row a job goes on by itself at the hour its plan restarts.
+const RESUMES: i16 = 3;
 
 /// Whether the same report would fail the same way again: what it asks is not allowed, or does not fit the tables.
 fn comes_back(error: &Error) -> bool {
@@ -863,6 +891,11 @@ pub(crate) async fn close_work(
 
 /// Keeps what a later end of the work has to close.
 async fn begun(tx: &mut PgConnection, conversation: ConversationId, what: &What) -> Result<bool> {
+    if let What::Notice { notice } = what
+        && crate::job_tokens::said_before(tx, conversation, notice).await?
+    {
+        return Ok(false);
+    }
     match what {
         // Ended once, also when its computer says it twice.
         What::Stepped { step, .. } => {

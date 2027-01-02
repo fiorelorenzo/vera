@@ -5,9 +5,11 @@ import {
 	type ConversationId,
 	decide,
 	dismissQuestion,
+	goOnJob,
 	openStep,
 	type RequestId,
 	stopRunning,
+	stop as stopWork,
 	type Work,
 	type WorkState,
 } from "@vera/client";
@@ -37,6 +39,7 @@ export function useLive(
 		offline,
 		yours,
 		openModels,
+		resumesAt,
 	}: {
 		/** The name of the agent, and how it looks when it is still there. */
 		name: string;
@@ -47,6 +50,8 @@ export function useLive(
 		yours: boolean;
 		/** To the person's model accounts. */
 		openModels: Live["openModels"];
+		/** When the plan the work waits for restarts. */
+		resumesAt: number | null;
 	},
 ): Live {
 	const actions: Actions = useMemo(
@@ -56,10 +61,21 @@ export function useLive(
 			leave: (request) => dismissQuestion(conversation, request),
 			openStep: (step) => openStep(conversation, step),
 			stopRunning: (running) => stopRunning(conversation, running),
+			goOnPaid: (always) => goOnJob(conversation, always),
+			stopWaiting: () => stopWork(conversation),
 		}),
 		[conversation],
 	);
 	const tasks = useMemo(() => tasksOf(work), [work]);
+	// The last line of an account, while the job waits for it or while nothing was done since.
+	const stopped = useMemo(() => {
+		for (let at = work.length - 1; at >= 0; at--) {
+			const one = work[at];
+			if (one?.did === "turn" && resumesAt === null) return undefined;
+			if (one?.did === "notice" && one.notice.notice === "account") return one.notice;
+		}
+		return undefined;
+	}, [work, resumesAt]);
 	return useMemo(() => {
 		const going = onWay(state);
 		return {
@@ -76,10 +92,12 @@ export function useLive(
 			),
 			yours,
 			openModels,
+			stopped,
+			resumesAt,
 			helpers: state.now?.helpers ?? [],
 			tasks,
 			behind: state.behind,
 			stopping: going.running,
 		};
-	}, [actions, name, look, offline, state, tasks, yours, openModels]);
+	}, [actions, name, look, offline, state, tasks, yours, openModels, stopped, resumesAt]);
 }

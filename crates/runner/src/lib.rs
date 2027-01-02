@@ -142,7 +142,7 @@ pub use vera_omp::{
     Judged, Later, Note, Notice, Outside, Paid, Permission, Question, Returned, Running, Step,
     Traffic, Turn, Unchecked, Usage, Why,
 };
-pub use vera_protocol::{Mode, Permissions};
+pub use vera_protocol::{Mode, Permissions, runner::Chains};
 #[cfg(target_os = "linux")]
 pub use wall::inside;
 pub use wall::{INTERNET, Missing, Walls, clear_temporary};

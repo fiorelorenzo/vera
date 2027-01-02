@@ -99,7 +99,8 @@ language sql immutable as $$
 		('secret_use', 'account_id', false),
 		('account_kept', 'account_id', false),
 		('data_key', 'account_id', false),
-		('job_folder', 'account_id', false)
+		('job_folder', 'account_id', false),
+		('model_choice', 'account_id', false)
 $$;
 
 create function remove_every_way(who uuid) returns table (kind text, name text)

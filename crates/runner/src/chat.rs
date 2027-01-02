@@ -12,8 +12,8 @@ use std::{
 use tokio::sync::mpsc;
 use vera_protocol::{AccountId, Ask, ConversationId};
 use vera_runner::{
-    Answer, Approval, Config, Decision, Ending, Engine, Event, HelperState, Job, Mode, Paid,
-    Permissions, Question, Walls, Why, consent,
+    Answer, Approval, Chains, Config, Decision, Ending, Engine, Event, HelperState, Job, Mode,
+    Paid, Permissions, Question, Walls, Why, consent,
 };
 
 #[derive(clap::Args)]
@@ -102,6 +102,10 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         settings: chat.settings.map(std::fs::read_to_string).transpose()?,
         models: chat.models.map(std::fs::read_to_string).transpose()?,
         model: chat.model,
+        chains: Chains {
+            check: chat.judge.into_iter().collect(),
+            ..Chains::default()
+        },
         tools: chat.tools,
         reach: chat.allow,
         branch: chat.branch,
@@ -128,10 +132,7 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         .conversation
         .map_or_else(ConversationId::new, ConversationId);
     println!("conversation {}", conversation.0);
-    let permissions = Permissions {
-        mode: chat.mode,
-        model: chat.judge,
-    };
+    let permissions = Permissions { mode: chat.mode };
     engine.permit(conversation, permissions);
 
     // A thread of its own: a read of the terminal cannot be cancelled, and must not hold the program when it ends.

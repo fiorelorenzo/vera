@@ -10,7 +10,6 @@ import type { Invitation } from "./generated/Invitation";
 import type { JoinAsking } from "./generated/JoinAsking";
 import type { Owner } from "./generated/Owner";
 import type { Passkey } from "./generated/Passkey";
-import type { PermissionSettings } from "./generated/PermissionSettings";
 import type { Permissions } from "./generated/Permissions";
 import type { SessionId } from "./generated/SessionId";
 import type { Standing } from "./generated/Standing";
@@ -30,7 +29,6 @@ export type { Invitation } from "./generated/Invitation";
 export type { JoinAsking } from "./generated/JoinAsking";
 export type { Owner } from "./generated/Owner";
 export type { Passkey } from "./generated/Passkey";
-export type { PermissionSettings } from "./generated/PermissionSettings";
 export type { Permissions } from "./generated/Permissions";
 export type { SessionId } from "./generated/SessionId";
 export type { Standing } from "./generated/Standing";
@@ -88,8 +86,8 @@ export const signOut = () => invoke<void>("sign_out");
 export const account = () => invoke<Account>("account");
 /** This device first, then the others. */
 export const devices = () => invoke<DeviceSession[]>("devices");
-/** What new conversations take, and the models that can decide in auto. */
-export const permissions = () => invoke<PermissionSettings>("permissions");
+/** What new conversations take. */
+export const permissions = () => invoke<Permissions>("permissions");
 export const setPermissions = (defaults: Permissions) => invoke<void>("set_permissions", { defaults });
 /** What was asked about devices and computers and is not done yet, now and after every change. */
 export const watchStanding = (on: (standing: Standing) => void, failed: Failed): Stop =>

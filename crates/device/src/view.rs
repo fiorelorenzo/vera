@@ -74,6 +74,8 @@ pub struct ListedComputer {
 pub enum Stands {
     /// It waits for the person.
     Asks,
+    /// It stopped at the limit of a plan and goes on by itself: `resumes_at` says when.
+    Waits,
     Working,
     Done,
     Stopped,

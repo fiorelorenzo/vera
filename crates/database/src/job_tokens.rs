@@ -3,7 +3,7 @@
 //! the conversation, and takes it back the moment it does not.
 
 use crate::{
-    Database, Error, Result, Runner, TokenId,
+    Database, Error, Grant, Result, Runner, SecretId, TokenId,
     conversations::{append, json, parsed},
 };
 use sqlx::{PgConnection, types::Uuid};
@@ -11,18 +11,33 @@ use std::{
     collections::{HashMap, HashSet},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use vera_protocol::{AccountId, ComputerId, ConversationId, Fault, Notice, Refusal, SpaceId, What};
+use vera_domain::conversation::is_chat_id;
+use vera_protocol::{
+    AccountId, AgentId, ComputerId, ConversationId, Fault, Notice, Refusal, SpaceId, What,
+};
 use vera_vault::Token;
 
-/// Its id, model, team, whether its author said yes to it, whether something asked is not done, and where its last turn
+/// Its id, agent, team, whether its author said yes to it, whether something asked is not done, and where its last turn
 /// ended.
-type LookedRow = (Uuid, Option<String>, Option<Uuid>, bool, bool, i64);
+type LookedRow = (
+    Uuid,
+    Uuid,
+    Option<Uuid>,
+    bool,
+    bool,
+    i64,
+    Option<bool>,
+    bool,
+    Option<Uuid>,
+);
 
 /// A conversation of a computer, as far as its token and accounts go.
 #[derive(Debug, Clone)]
 pub struct Looked {
-    /// The model chosen for its agent.
-    pub model: Option<String>,
+    /// Whose choice of models it takes, where that agent has one.
+    pub agent: AgentId,
+    /// The person's one chat with the agent, and not a job.
+    pub chat: bool,
     /// The team it is of, when its author has not yet said their own plan may serve it.
     pub asks: Option<SpaceId>,
     /// Something asked is not done: the token is there before the computer hears of it. What the computer has to do
@@ -30,6 +45,33 @@ pub struct Looked {
     pub ordered: bool,
     /// The event its last turn ended with.
     pub turned: i64,
+    /// It waits for a plan to restart: whether that time has come.
+    pub waits: Option<bool>,
+    /// The account whose limit it waits on.
+    pub limit_of: Option<SecretId>,
+    /// Its person said what is paid by use may go on with it.
+    pub paid: bool,
+}
+
+/// What the token of a job opens.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Opens {
+    /// The accounts of its chains, and no others.
+    pub accounts: Vec<SecretId>,
+    /// Those of the conversation's own turns, one for each model of their chain: with one, nothing to pass to.
+    pub own: Vec<SecretId>,
+}
+
+/// What a good token opens of the model accounts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reach {
+    pub grant: Grant,
+    /// The accounts of a job's chains.
+    pub accounts: Vec<SecretId>,
+    /// The providers of a token that names them, as one given to a person's own device.
+    pub providers: Vec<String>,
+    /// See [`Opens::own`].
+    pub own: Vec<SecretId>,
 }
 
 /// Whether the conversation already says of a limit of `provider` that has not ended.
@@ -37,32 +79,19 @@ async fn limit_said(
     tx: &mut PgConnection,
     conversation: ConversationId,
     provider: &str,
-    other: bool,
 ) -> Result<bool> {
-    let bodies: Vec<String> = sqlx::query_scalar(
-        "select body from event where conversation_id = $1 and what = 'work' and body like '{\"what\":\"notice\"%'
-         order by n desc limit 50",
-    )
-    .bind(conversation.0)
-    .fetch_all(tx)
-    .await?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis());
-    for body in bodies {
-        if let What::Notice {
-            notice:
-                Notice::Account {
-                    provider: of,
-                    fault:
-                        Fault::Limited {
-                            back_at: Some(back_at),
-                        },
-                    other: said,
-                },
-        } = parsed(&body)?
+    for notice in last_notices(tx, conversation).await? {
+        if let Notice::Account {
+            provider: of,
+            fault: Fault::Limited {
+                back_at: Some(back_at),
+            },
+            ..
+        } = notice
             && of == provider
-            && said == other
             && u128::try_from(back_at).is_ok_and(|back_at| back_at > now)
         {
             return Ok(true);
@@ -71,8 +100,60 @@ async fn limit_said(
     Ok(false)
 }
 
+/// The last notices of a conversation, the newest first.
+async fn last_notices(tx: &mut PgConnection, conversation: ConversationId) -> Result<Vec<Notice>> {
+    let bodies: Vec<String> = sqlx::query_scalar(
+        "select body from event where conversation_id = $1 and what = 'work' and body like '{\"what\":\"notice\"%'
+         order by n desc limit 50",
+    )
+    .bind(conversation.0)
+    .fetch_all(tx)
+    .await?;
+    let mut notices = Vec::new();
+    for body in bodies {
+        if let What::Notice { notice } = parsed(&body)? {
+            notices.push(notice);
+        }
+    }
+    Ok(notices)
+}
+
+/// The last line that said a first choice stopped, or that it answers again.
+async fn reserve_said(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+) -> Result<Option<Notice>> {
+    let notices = last_notices(tx, conversation).await?;
+    Ok(notices.into_iter().find(|n| {
+        matches!(
+            n,
+            Notice::FellBack { .. } | Notice::Back { .. } | Notice::PaidNow { .. }
+        )
+    }))
+}
+
+/// Whether `notice` only says again that the same model stopped and the same one goes on, with nothing since: each new
+/// process of a job finds it so again.
+pub(crate) async fn said_before(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    notice: &Notice,
+) -> Result<bool> {
+    match notice {
+        Notice::FellBack { from, to, .. } => Ok(matches!(
+            reserve_said(tx, conversation).await?,
+            Some(Notice::FellBack { from: before, to: then, .. }) if before == *from && then == *to
+        )),
+        Notice::PaidNow { to } => Ok(matches!(
+            reserve_said(tx, conversation).await?,
+            Some(Notice::PaidNow { to: then }) if then == *to
+        )),
+        _ => Ok(false),
+    }
+}
+
 impl Database {
-    /// A token for the job of one conversation the computer holds under `lease`, naming the providers of its person.
+    /// A token for the job of one conversation the computer holds under `lease`, naming the accounts of its chains.
     /// Nothing when there is no right to it any more, whatever was read before: the conversation went elsewhere, or
     /// it is a team's and the yes was taken back. What gives the right is locked until the token is made, so that
     /// whoever takes the right away waits, and then takes the token too.
@@ -82,7 +163,7 @@ impl Database {
         computer: ComputerId,
         conversation: ConversationId,
         lease: i64,
-        providers: &[String],
+        opens: &Opens,
         lasts: Duration,
     ) -> Result<Option<(TokenId, Token)>> {
         let token = Token::new()?;
@@ -119,14 +200,15 @@ impl Database {
         }
         sqlx::query(
             "insert into runner_token (id, token, account_id, providers, secrets, conversation_id, computer_id,
-                 expires_at)
-             values ($1, $2, me(), $3, '{}', $4, $5, now() + make_interval(secs => $6))",
+                 own, expires_at)
+             values ($1, $2, me(), '{}', $3, $4, $5, $6, now() + make_interval(secs => $7))",
         )
         .bind(id)
         .bind(Token::hash(token.expose()).as_slice())
-        .bind(providers)
+        .bind(opens.accounts.iter().map(|a| a.0).collect::<Vec<_>>())
         .bind(conversation.0)
         .bind(computer.0)
+        .bind(opens.own.iter().map(|a| a.0).collect::<Vec<_>>())
         .bind(lasts.as_secs_f64())
         .execute(&mut *tx)
         .await?;
@@ -134,29 +216,79 @@ impl Database {
         Ok(Some((TokenId(id), token)))
     }
 
-    /// Keeps these tokens of jobs going, naming these providers now. Those of an earlier connection run out by
-    /// themselves.
+    /// Keeps these tokens of jobs going, naming the accounts of their chains now. Those of an earlier connection run
+    /// out by themselves.
     pub async fn keep_job_tokens(
         &self,
         actor: AccountId,
-        ids: &[TokenId],
-        providers: &[String],
+        tokens: &[(TokenId, Opens)],
         lasts: Duration,
     ) -> Result<()> {
-        let ids: Vec<Uuid> = ids.iter().map(|id| id.0).collect();
+        let ids: Vec<Uuid> = tokens.iter().map(|(id, _)| id.0).collect();
+        // One array for each token, as JSON: Postgres takes no array of arrays of different lengths.
+        let listed =
+            |accounts: &[SecretId]| json(&accounts.iter().map(|a| a.0).collect::<Vec<_>>());
+        let accounts = tokens
+            .iter()
+            .map(|(_, opens)| listed(&opens.accounts))
+            .collect::<Result<Vec<_>>>()?;
+        let own = tokens
+            .iter()
+            .map(|(_, opens)| listed(&opens.own))
+            .collect::<Result<Vec<_>>>()?;
         let mut tx = self.seen_by(actor).await?;
         // Made anew in the record, so that no token ever reaches past the half day the table allows.
         sqlx::query(
-            "update runner_token set providers = $2, made_at = now(), expires_at = now() + make_interval(secs => $3)
-             where id = any($1) and expires_at > now()",
+            "update runner_token t
+             set secrets = array(select json_array_elements_text(k.accounts::json)::uuid),
+                 own = array(select json_array_elements_text(k.own::json)::uuid),
+                 made_at = now(), expires_at = now() + make_interval(secs => $4)
+             from unnest($1::uuid[], $2::text[], $3::text[]) k (id, accounts, own)
+             where t.id = k.id and t.expires_at > now()",
         )
         .bind(ids)
-        .bind(providers)
+        .bind(accounts)
+        .bind(own)
         .bind(lasts.as_secs_f64())
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// What this token opens of the model accounts: nothing when it is over or was taken back. Asked every time, so
+    /// that taking a token back stops it at once.
+    pub async fn model_reach(&self, token: &str) -> Result<Option<Reach>> {
+        type Row = (
+            Uuid,
+            Uuid,
+            f64,
+            Option<Uuid>,
+            Vec<Uuid>,
+            Vec<String>,
+            Vec<Uuid>,
+        );
+        let found: Option<Row> = sqlx::query_as(
+            "select id, account_id, extract(epoch from expires_at - now())::float8, conversation_id, secrets,
+                    providers, own
+             from runner_token where token = $1 and expires_at > now()",
+        )
+        .bind(Token::hash(token).as_slice())
+        .fetch_optional(&self.gate)
+        .await?;
+        Ok(found.map(
+            |(id, account, seconds, conversation, accounts, providers, own)| Reach {
+                grant: Grant {
+                    id: TokenId(id),
+                    account: AccountId(account),
+                    lasts: Duration::from_secs_f64(seconds.max(0.0)),
+                    conversation: conversation.map(ConversationId),
+                },
+                accounts: accounts.into_iter().map(SecretId).collect(),
+                providers,
+                own: own.into_iter().map(SecretId).collect(),
+            },
+        ))
     }
 
     /// The tokens of jobs on the computer that are still good. Whatever took one, it is not among them.
@@ -217,27 +349,36 @@ impl Database {
     pub async fn looked(&self, runner: Runner) -> Result<HashMap<ConversationId, Looked>> {
         let mut tx = self.seen_by(runner.account).await?;
         let rows: Vec<LookedRow> = sqlx::query_as(
-            "select c.id, a.model, case when s.kind = 'team' then s.id end,
+            "select c.id, c.agent_id, case when s.kind = 'team' then s.id end,
                     exists (select from plan_yes y where y.space_id = s.id and y.account_id = me()),
                     exists (select from command k where k.conversation_id = c.id and not k.done),
-                    c.turned
-             from conversation c join space s on s.id = c.space_id join agent a on a.id = c.agent_id
-             where c.computer_id = $1 and c.author_id = me()",
+                    c.turned,
+                    -- Each within a minute of its hour, so that those of one hour do not all start in one instant.
+                    c.resumes_at + (abs(hashtext(c.id::text) % 60)) * interval '1 second' <= now(),
+                    coalesce(c.paid_until > now(), false), c.limit_of
+             from conversation c join space s on s.id = c.space_id
+             where c.agent_id is not null and c.computer_id = $1 and c.author_id = me()",
         )
         .bind(runner.computer.0)
         .fetch_all(&mut *tx)
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, model, team, yes, ordered, turned)| {
-                let looked = Looked {
-                    model,
-                    asks: team.filter(|_| !yes).map(SpaceId),
-                    ordered,
-                    turned,
-                };
-                (ConversationId(id), looked)
-            })
+            .map(
+                |(id, agent, team, yes, ordered, turned, waits, paid, limit_of)| {
+                    let looked = Looked {
+                        agent: AgentId(agent),
+                        chat: is_chat_id(ConversationId(id)),
+                        asks: team.filter(|_| !yes).map(SpaceId),
+                        ordered,
+                        turned,
+                        waits,
+                        paid,
+                        limit_of: limit_of.map(SecretId),
+                    };
+                    (ConversationId(id), looked)
+                },
+            )
             .collect())
     }
 
@@ -277,6 +418,35 @@ impl Database {
         Ok(())
     }
 
+    /// Says that the first choice answers again, when the last line about it said that it had stopped.
+    pub async fn back_once(
+        &self,
+        actor: AccountId,
+        conversation: ConversationId,
+        model: &str,
+    ) -> Result<()> {
+        let mut tx = self.seen_by(actor).await?;
+        let mine: Option<bool> = sqlx::query_scalar(
+            "select true from conversation where id = $1 and author_id = me() for update",
+        )
+        .bind(conversation.0)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if mine.is_some()
+            && matches!(
+                reserve_said(&mut tx, conversation).await?,
+                Some(Notice::FellBack { from, .. }) if from == model
+            )
+        {
+            let notice = Notice::Back {
+                to: model.to_owned(),
+            };
+            append(&mut tx, conversation, &What::Notice { notice }).await?;
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+
     /// Says a notice in the conversation once: until a turn ends after it, and one of a limit until that limit ends,
     /// whatever time each refusal gave.
     pub async fn notice_once(
@@ -303,10 +473,15 @@ impl Database {
                 Notice::Account {
                     provider,
                     fault: Fault::Limited { back_at: Some(_) },
-                    other,
+                    ..
                 },
         } = &what
-            && limit_said(&mut tx, conversation, provider, *other).await?
+            && limit_said(&mut tx, conversation, provider).await?
+        {
+            return Ok(());
+        }
+        if let What::Notice { notice } = &what
+            && said_before(&mut tx, conversation, notice).await?
         {
             return Ok(());
         }
@@ -331,7 +506,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::{Thing, fresh::Fresh};
+    use crate::fresh::Fresh;
     use vera_protocol::{Character, Colour, Figure, Look, Reach, SpaceKind};
 
     #[tokio::test]
@@ -360,10 +535,14 @@ mod tests {
         let (second, _) = t.db.add_computer(sara, "Fisso").await.unwrap();
         t.db.give(sara, conversation, first).await.unwrap();
 
-        let providers = ["anthropic".to_owned()];
+        let account = SecretId(Uuid::now_v7());
+        let opens = Opens {
+            accounts: vec![account],
+            own: vec![account, account],
+        };
         let lasts = Duration::from_secs(60);
         let give = |who, computer, lease| {
-            t.db.give_job_token(who, computer, conversation, lease, &providers, lasts)
+            t.db.give_job_token(who, computer, conversation, lease, &opens, lasts)
         };
         assert!(
             give(sara, second, 1).await.unwrap().is_none(),
@@ -378,31 +557,28 @@ mod tests {
             "an earlier lease"
         );
         let (id, token) = give(sara, first, 1).await.unwrap().unwrap();
-        let grant =
-            t.db.token_grant(token.expose(), &Thing::Provider("anthropic".into()))
-                .await
-                .unwrap()
-                .unwrap();
+        let reach = t.db.model_reach(token.expose()).await.unwrap().unwrap();
         assert_eq!(
-            (grant.account, grant.conversation),
+            (reach.grant.account, reach.grant.conversation),
             (sara, Some(conversation))
+        );
+        assert_eq!(
+            (reach.accounts, reach.own),
+            (opens.accounts.clone(), opens.own.clone())
         );
 
         // Kept going it lasts again, and it never names what was taken out.
-        t.db.keep_job_tokens(
-            sara,
-            &[id],
-            &["openai".to_owned()],
-            Duration::from_secs(600),
-        )
-        .await
-        .unwrap();
+        let other = SecretId(Uuid::now_v7());
+        let kept = Opens {
+            accounts: vec![other],
+            own: vec![other],
+        };
+        t.db.keep_job_tokens(sara, &[(id, kept)], Duration::from_secs(600))
+            .await
+            .unwrap();
         assert!(t.db.token_lasts(sara, id).await.unwrap().unwrap() > lasts);
-        let gone =
-            t.db.token_grant(token.expose(), &Thing::Provider("anthropic".into()))
-                .await
-                .unwrap();
-        assert!(gone.is_none());
+        let reach = t.db.model_reach(token.expose()).await.unwrap().unwrap();
+        assert_eq!((reach.accounts, reach.own), (vec![other], vec![other]));
 
         // Moved to another computer, it is taken back at once.
         t.db.give(sara, conversation, second).await.unwrap();
@@ -446,7 +622,10 @@ mod tests {
                 computer,
                 conversation,
                 1,
-                &["anthropic".into()],
+                &Opens {
+                    accounts: vec![SecretId(Uuid::now_v7())],
+                    own: Vec::new(),
+                },
                 Duration::from_secs(60),
             )
             .await

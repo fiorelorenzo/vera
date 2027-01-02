@@ -1,6 +1,10 @@
 /** The accounts of the person's models: the providers, the accounts, a team's plan and the sign-ins under way. */
 import { invoke } from "@tauri-apps/api/core";
+import type { AgentId } from "./generated/AgentId";
+import type { ConversationId } from "./generated/ConversationId";
 import type { ModelAccount } from "./generated/ModelAccount";
+import type { ModelChoice } from "./generated/ModelChoice";
+import type { ModelChoices } from "./generated/ModelChoices";
 import type { ModelProvider } from "./generated/ModelProvider";
 import type { ModelUsage } from "./generated/ModelUsage";
 import type { SignInTyped } from "./generated/SignInTyped";
@@ -11,9 +15,17 @@ import { type Failed, type Stop, watch } from "./watch";
 
 export type { ModelAccount } from "./generated/ModelAccount";
 export type { ModelAccountState } from "./generated/ModelAccountState";
+export type { ModelChoice } from "./generated/ModelChoice";
+export type { ModelChoices } from "./generated/ModelChoices";
+export type { ModelKind } from "./generated/ModelKind";
 export type { ModelLimit } from "./generated/ModelLimit";
+export type { ModelPick } from "./generated/ModelPick";
+export type { ModelProfile } from "./generated/ModelProfile";
 export type { ModelProvider } from "./generated/ModelProvider";
+export type { ModelRow } from "./generated/ModelRow";
+export type { ModelShown } from "./generated/ModelShown";
 export type { ModelSignIn } from "./generated/ModelSignIn";
+export type { ModelState } from "./generated/ModelState";
 export type { ModelUsage } from "./generated/ModelUsage";
 export type { ModelWay } from "./generated/ModelWay";
 export type { SignInKind } from "./generated/SignInKind";
@@ -31,6 +43,20 @@ export const removeModelAccount = (id: string) => invoke<void>("remove_model_acc
 /** The teams where the person said yes to their own plan. */
 export const teamPlans = () => invoke<SpaceId[]>("team_plans");
 export const setTeamPlan = (space: SpaceId, yes: boolean) => invoke<void>("set_team_plan", { space, yes });
+
+/** Which models do each kind of work: the person's, or one agent's. */
+export const modelChoices = (agent: AgentId | null) => invoke<ModelChoices>("model_choices", { agent });
+export const setModelChoice = (agent: AgentId | null, choice: ModelChoice) =>
+	invoke<ModelChoices>("set_model_choice", { agent, choice });
+/** Whether the chains go on with what is paid by use when the plans cannot. */
+export const setPaidGoesOn = (on: boolean) => invoke<ModelChoices>("set_paid_goes_on", { on });
+/** A job that waits for its plan goes on with what is paid by use: this one, or from now on every one. */
+export const goOnJob = (conversation: ConversationId, always: boolean) =>
+	invoke<void>("go_on_job", { conversation, always });
+/** The yes of one job, taken back. */
+export const stopPaying = (conversation: ConversationId) => invoke<void>("stop_paying", { conversation });
+/** The agent takes the person's own choice again. */
+export const forgetModelChoice = (agent: AgentId) => invoke<void>("forget_model_choice", { agent });
 
 /** The sign-ins under way, and the ones that ended and were not dismissed, now and after every change. */
 export const watchModelSignIns = (on: (signIns: SigningIn[]) => void, failed: Failed): Stop =>
