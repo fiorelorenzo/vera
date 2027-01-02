@@ -399,6 +399,26 @@ impl Conversation {
     /// The agent proposes a folder: the person is asked, or it is answered at once.
     async fn propose(&mut self, live: String, name: &str) {
         let name = visible(name.trim());
+        // Proposed again after a restart: the same request, with the answer given meanwhile when there is one. The
+        // folder may be the conversation's by now.
+        let left = self.book.requests.iter().position(|r| {
+            r.live.is_none()
+                && r.proposal
+                    .as_deref()
+                    .is_some_and(|of| of.to_lowercase() == name.to_lowercase())
+        });
+        if let Some(at) = left {
+            self.changed = true;
+            match self.book.requests[at].verdict.take() {
+                Some(verdict) => {
+                    self.book.requests.remove(at);
+                    self.save();
+                    self.chosen(&live, &name, &verdict).await;
+                }
+                None => self.book.requests[at].live = Some(live),
+            }
+            return;
+        }
         match self.card(&name) {
             Ok(ask) => {
                 let print = format!("folder\n{name}");

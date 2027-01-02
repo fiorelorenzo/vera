@@ -506,7 +506,10 @@ fn reaching(line: &str, at: &Path, folder: &Path, depth: u8) -> bool {
         let mut code = false;
         for (place, word) in part.words.iter().enumerate() {
             let name = word.rsplit('/').next().unwrap_or(word);
-            if ELSEWHERE.contains(&name) || (git && REMOTE.contains(&name)) {
+            // An alias of git runs any program under a name that says nothing.
+            if ELSEWHERE.contains(&name)
+                || (git && (REMOTE.contains(&name) || word.contains("alias.")))
+            {
                 return true;
             }
             // Code written in the line can do anything, and the rules cannot read it.

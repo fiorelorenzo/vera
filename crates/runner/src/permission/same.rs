@@ -17,6 +17,11 @@ use vera_protocol::{Act, Grounds};
 const LINE: usize = 300;
 /// The largest file a covered command runs or names: a larger one cannot be told not to have changed.
 const FILE: usize = 1024 * 1024;
+/// Programs that run what a file or a pipe gives them.
+const INTERPRETERS: &[&str] = &[
+    "sh", "bash", "zsh", "dash", "fish", "python", "python3", "node", "ruby", "perl", "php", "awk",
+    "xargs", "parallel",
+];
 
 /// What the call is, as far as a rule goes, and the key that tells it from every other act. `written` are the files
 /// the agent wrote, `defined` the earlier commands that changed what a name means in the shell.
@@ -86,10 +91,25 @@ fn command(
         }
         held.push((placed(&file.path, folder), file.text));
     }
+    // A program that runs what it is given runs whatever a file it is given holds, code or not: `cat x | sh`.
+    let mut given = false;
+    for words in shell::commands(&line) {
+        let mut names = words
+            .iter()
+            .map(|word| word.rsplit('/').next().unwrap_or(word));
+        if !names.by_ref().any(|name| INTERPRETERS.contains(&name)) {
+            continue;
+        }
+        given = true;
+        // With nothing named, it runs what comes down a pipe, which is not in the line.
+        if names.all(|name| name.starts_with('-')) {
+            return None;
+        }
+    }
     for word in shell::words(&line) {
         // A program the line names may be run by it: `pytest tests/offer.py`, `sh < setup.sh`.
         let path = at.join(&word);
-        if runnable(&path) {
+        if runnable(&path) || (given && path.is_file()) {
             let file = files::file(roots, &path.to_string_lossy(), FILE)?;
             if file.cut {
                 return None;
@@ -308,6 +328,11 @@ mod tests {
         let checked = project.command("pytest tools/check.py").unwrap();
         project.write("web/tools/check.py", "two");
         assert_ne!(project.command("pytest tools/check.py").unwrap(), checked);
+        // Given to a program that runs it, the data is the act too.
+        let run = project.command("sh < offer.txt").unwrap();
+        project.write("web/offer.txt", "Bianchi");
+        assert_ne!(project.command("sh < offer.txt").unwrap(), run);
+        project.write("web/offer.txt", "Alveare");
         for line in [
             "cat offer.txt",
             "echo x >> offer.txt",
@@ -347,6 +372,14 @@ mod tests {
             "sudo ls",
             "PATH=/x ls",
             "alias ls=rm",
+            "git -c alias.x=!ls x",
+            "cat offer.txt | sh",
+            "cat offer.txt | python3 -u",
+            "ls | xargs",
+            "git -c alias.x=!ls x",
+            "cat offer.txt | sh",
+            "cat offer.txt | python3 -u",
+            "ls | xargs",
             "export A=1",
             "sendmail luca@example.com",
             "ls\nrm -r .",
