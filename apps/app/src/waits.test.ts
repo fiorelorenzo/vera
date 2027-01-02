@@ -282,6 +282,7 @@ const STATES: Record<string, State> = {
 		seed: { state: world(), silent: ["look_computer"] },
 		go: async (page) => {
 			await settings(page, "Dispositivi");
+			await press(page, "Collega un computer");
 			await page.type("section[aria-labelledby=join] input", "ABCD");
 			await page.keyboard.press("Enter");
 		},
@@ -500,6 +501,7 @@ const FAILURES: Record<string, Failing> = {
 		seed: failing(world(), "look_computer", "expired"),
 		go: async (page) => {
 			await settings(page, "Dispositivi");
+			await press(page, "Collega un computer");
 			await page.type("section[aria-labelledby=join] input", "ABCD");
 			await page.keyboard.press("Enter");
 		},
@@ -592,7 +594,7 @@ const FAILURES: Record<string, Failing> = {
 		go: async (page) => {
 			await settings(page, "Dispositivi");
 			await page.click('button[aria-label="Esci da questo dispositivo"]');
-			await press(page, "Esci", "dialog button");
+			await press(page, "Esci", "[data-inline] button");
 		},
 		mark: "[data-wait]",
 		says: "connessione",
@@ -602,7 +604,7 @@ const FAILURES: Record<string, Failing> = {
 		go: async (page) => {
 			await settings(page, "Dispositivi");
 			await press(page, "Cancellala");
-			await press(page, "Cancellala", "dialog button");
+			await press(page, "Cancellala", "[data-inline] button");
 		},
 		mark: "main [data-wait]",
 		says: "non si è potuta cancellare",

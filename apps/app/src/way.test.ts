@@ -299,15 +299,15 @@ describe("settings", () => {
 		await page.evaluate(() => dispatchEvent(new Event("focus")));
 		await has(page, "Salvata il");
 		await press(page, "Togli l'impronta");
-		await press(page, "Togli", "dialog[open] button");
+		await press(page, "Togli", "[data-inline] button");
 		await page.waitForFunction(() => !document.body.innerText.includes("Salvata il"));
 		expect(await calls(page, "remove_passkey")).toHaveLength(1);
 		await press(page, "Crea codici");
 		await has(page, "Abbiamo mandato 6 numeri a luca@example.com");
-		await page.type("dialog[open] input", "123456");
+		await page.type("[data-inline] input", "123456");
 		await has(page, "AB2C-DE3F-GH4J");
-		await press(page, "Fatto", "dialog[open] button");
-		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		await press(page, "Fatto", "[data-inline] button");
+		await page.waitForFunction(() => !document.querySelector("[data-inline]"));
 		await page.done();
 	}, 30_000);
 
@@ -385,9 +385,9 @@ describe("devices", () => {
 			"Questo dispositivo",
 		);
 		await press(page, "Scollega iPhone");
-		await page.waitForSelector("dialog[open]");
+		await page.waitForSelector("[data-inline]");
 		expect(await calls(page, "sign_out_device")).toEqual([]);
-		await press(page, "Scollega", "dialog[open] button");
+		await press(page, "Scollega", "[data-inline] button");
 		await has(page, "Server di casa");
 		expect(await text(page)).not.toContain("Portatile");
 		await press(page, "Rimuovilo");
@@ -407,7 +407,7 @@ describe("devices", () => {
 		});
 		await devices(page);
 		await press(page, "Scollega iPhone");
-		await press(page, "Scollega", "dialog[open] button");
+		await press(page, "Scollega", "[data-inline] button");
 		await has(page, "Rimuovere anche il computer?");
 		await press(page, "Rimuovilo");
 		await has(page, "Il server non risponde");
@@ -424,7 +424,7 @@ describe("devices", () => {
 		const page = await open({ state: world(), refuse: { sign_out_device: "later" } });
 		await devices(page);
 		await press(page, "Scollega iPhone");
-		await press(page, "Scollega", "dialog[open] button");
+		await press(page, "Scollega", "[data-inline] button");
 		await has(page, "Troppi tentativi");
 		// The list is read again, and what was not done stays said.
 		await page.evaluate(() => dispatchEvent(new Event("focus")));
@@ -468,12 +468,12 @@ describe("devices", () => {
 			await has(page, said);
 		await press(page, "Rimuovi Server di casa");
 		expect(await calls(page, "remove_computer")).toEqual([]);
-		await press(page, "Rimuovi", "dialog[open] button");
+		await press(page, "Rimuovi", "[data-inline] button");
 		await announced(page, "Computer rimosso.");
 		await page.waitForFunction(() => !document.body.innerText.includes("Server di casa"));
 		await has(page, "la copia di un altro account");
 		await press(page, "Cancellala");
-		await press(page, "Cancellala", "dialog[open] button");
+		await press(page, "Cancellala", "[data-inline] button");
 		await page.waitForFunction(() => !document.body.innerText.includes("un altro account"));
 		await page.done();
 	}, 30_000);
@@ -509,10 +509,10 @@ describe("devices", () => {
 		await press(page, "Esci da questo dispositivo");
 		await has(page, "1 messaggio non è ancora partito e andrà perso");
 		await has(page, "1 bozza andrà persa");
-		await press(page, "Annulla", "dialog[open] button");
+		await press(page, "Annulla", "[data-inline] button");
 		expect(await calls(page, "sign_out")).toEqual([]);
 		await press(page, "Esci da questo dispositivo");
-		await press(page, "Esci", "dialog[open] button");
+		await press(page, "Esci", "[data-inline] button");
 		await title(page, "Crea il tuo account");
 		expect(await calls(page, "sign_out")).toHaveLength(1);
 		await page.done();
@@ -524,7 +524,7 @@ describe("devices", () => {
 		await press(page, "Dispositivi", "[data-settings-pages] button");
 		await has(page, "Il server non risponde");
 		await press(page, "Esci da questo dispositivo");
-		await press(page, "Esci", "dialog[open] button");
+		await press(page, "Esci", "[data-inline] button");
 		await title(page, "Crea il tuo account");
 		await page.done();
 	}, 30_000);
@@ -538,6 +538,7 @@ describe("devices", () => {
 			}),
 		});
 		await devices(page);
+		await press(page, "Collega un computer");
 		const code = 'input[autocapitalize="characters"]';
 		await page.type(code, "WRONG");
 		await page.keyboard.press("Enter");
@@ -592,6 +593,7 @@ describe("devices", () => {
 			fails: { refuse_computer: "expired" },
 		});
 		await devices(page);
+		await press(page, "Collega un computer");
 		await page.type('input[autocapitalize="characters"]', "ABCD-EFGH");
 		await page.keyboard.press("Enter");
 		await has(page, "Nome e sistema li dichiara il computer");
@@ -618,6 +620,7 @@ describe("devices", () => {
 			}),
 		});
 		await devices(page);
+		await press(page, "Collega un computer");
 		await page.type('input[autocapitalize="characters"]', "ABCD-EFGH");
 		await page.keyboard.press("Enter");
 		await has(page, "Debian 13");
@@ -737,19 +740,19 @@ describe("no dead end, and nothing lost", () => {
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, "luca@example.com");
 		await press(page, "Crea codici");
-		await page.waitForSelector(`dialog[open] ${six}`);
-		await page.type(`dialog[open] ${six}`, "111111");
+		await page.waitForSelector(`[data-inline] ${six}`);
+		await page.type(`[data-inline] ${six}`, "111111");
 		// Said also to whoever does not see the screen.
 		await announced(page, "I numeri non sono giusti. Controlla l'ultima mail.");
-		await page.type(`dialog[open] ${six}`, "123456");
+		await page.type(`[data-inline] ${six}`, "123456");
 		await has(page, "AB2C-DE3F-GH4J");
 		await page.keyboard.press("Escape");
 		await page.keyboard.press("Escape");
 		await page.mouse.click(5, 5);
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		expect(await text(page)).toContain("AB2C-DE3F-GH4J");
-		await press(page, "Fatto", "dialog[open] button");
-		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		await press(page, "Fatto", "[data-inline] button");
+		await page.waitForFunction(() => !document.querySelector("[data-inline]"));
 		await page.done();
 	}, 30_000);
 
@@ -759,12 +762,12 @@ describe("no dead end, and nothing lost", () => {
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, "luca@example.com");
 		await press(page, "Crea codici");
-		await page.waitForSelector(`dialog[open] ${six}`);
-		await page.type(`dialog[open] ${six}`, "123456");
+		await page.waitForSelector(`[data-inline] ${six}`);
+		await page.type(`[data-inline] ${six}`, "123456");
 		await page.keyboard.press("Escape");
 		await page.mouse.click(5, 5);
 		await new Promise((resolve) => setTimeout(resolve, 300));
-		expect(await page.$("dialog[open]")).not.toBeNull();
+		expect(await page.$("[data-inline]")).not.toBeNull();
 		await page.done();
 	}, 30_000);
 
@@ -839,8 +842,8 @@ describe("the numbers and the yes", () => {
 		await has(page, "È il tuo nuovo telefono?");
 		await has(page, "È entrato da una rete diversa");
 		expect(await calls(page, "admit_device")).toEqual([]);
-		await press(page, "Sì, è mio", "dialog[open] button");
-		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		await press(page, "Sì, è mio", "[data-inline] button");
+		await page.waitForFunction(() => !document.querySelector("[data-inline]"));
 		expect(await calls(page, "admit_device")).toEqual([{ device: "d2" }]);
 		await page.done();
 	}, 30_000);

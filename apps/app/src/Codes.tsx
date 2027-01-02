@@ -145,7 +145,7 @@ function Making({
 				() => announce(said.failed),
 			);
 		return (
-			<div className={look.codes}>
+			<div className={look.codes} data-keeps>
 				<p>{say.keep}</p>
 				<ol>
 					{codes.map((code) => (
@@ -154,7 +154,8 @@ function Making({
 				</ol>
 				<div className={look.choice}>
 					<IconButton icon="copy" label={say.copy} onClick={copy} />
-					<Button kind="main" data-autofocus onClick={onClose}>
+					{/* biome-ignore lint/a11y/noAutofocus: what was typed in is gone, and the focus comes here */}
+					<Button kind="main" autoFocus data-autofocus onClick={onClose}>
 						{say.done}
 					</Button>
 				</div>

@@ -36,6 +36,7 @@ export function Inline({
 	return (
 		<fieldset
 			ref={node}
+			data-inline
 			className={`${look.inline} ${className}`}
 			onKeyDown={(event) => {
 				if (event.key !== "Escape" || !onLeave || event.defaultPrevented) return;
