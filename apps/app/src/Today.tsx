@@ -78,6 +78,8 @@ function Programs({ programs, account }: { programs: readonly ProgramDevice[]; a
 	const say = useWords(all);
 	const key = `vera.programs.${account}`;
 	const [mine, setMine] = useState<string[]>([]);
+	// Being sent away: the row goes when the server says it is gone, and waits until then.
+	const [leaving, setLeaving] = useState<string>();
 	const known = [...mine, ...(JSON.parse(localStorage.getItem(key) ?? "[]") as string[])];
 	const strangers = programs.filter((program) => !known.includes(program.id));
 	const keep = (id: string) => {
@@ -96,7 +98,16 @@ function Programs({ programs, account }: { programs: readonly ProgramDevice[]; a
 					trailing={
 						<>
 							<IconButton icon="check" label={say.mine} onClick={() => keep(program.id)} />
-							<IconButton icon="leave" label={say.away} onClick={() => void signOutDevice(program.id, program.name)} />
+							<IconButton
+								icon="leave"
+								label={say.away}
+								busy={leaving === program.id}
+								onClick={() => {
+									setLeaving(program.id);
+									const again = () => setLeaving(undefined);
+									void signOutDevice(program.id, program.name).then((done) => done || again(), again);
+								}}
+							/>
 						</>
 					}
 				/>
