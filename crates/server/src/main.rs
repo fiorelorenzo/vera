@@ -4,6 +4,7 @@ mod accounts;
 mod agents;
 mod computers;
 mod config;
+mod files;
 mod limit;
 mod live;
 mod mail;
@@ -386,6 +387,7 @@ fn routes(app: App) -> Router {
                 .delete(computers::leave),
         )
         .merge(agents::routes())
+        .merge(files::routes())
         .merge(accounts::routes(app.clone()));
     if app.models.is_some() {
         routes = routes.merge(models::routes(app.clone()));

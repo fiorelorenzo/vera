@@ -60,9 +60,10 @@ const SAID = {
 	wrong_key: "wrongKey",
 	keychain: "keychain",
 	storage: "storage",
-	// Neither comes from opening the copy: if one does, the core is not answering as it should.
+	// None comes from opening the copy: if one does, the core is not answering as it should.
 	unknown: "broken",
 	too_long: "broken",
+	offline: "broken",
 } as const satisfies Record<Why, string>;
 
 /** Whether what the core answered is one of its reasons, and not a failure to answer. */

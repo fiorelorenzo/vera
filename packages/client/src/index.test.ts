@@ -21,6 +21,8 @@ afterEach(() => {
 
 const message = (id: string, text: string): Message => ({
 	id,
+	files: [],
+	sending: null,
 	author: { kind: "person", id: "luca" },
 	at: 0,
 	text,

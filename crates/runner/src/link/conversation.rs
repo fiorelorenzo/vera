@@ -5,8 +5,13 @@ use super::{
     MayWork, Out,
     book::{Asking, Book, Verdict, Whole, Word, hashed, step_name},
     consent,
+    remote::Remote,
 };
-use crate::{Approval, Engine, Event, Job, Kept, journal::told_by};
+use crate::{
+    Approval, Engine, Event, Job, Kept,
+    files::{Attached, noted},
+    journal::told_by,
+};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
@@ -18,11 +23,11 @@ use tokio::{
     time::{self, Instant},
 };
 use uuid::Uuid;
-use vera_omp::{Saved, Written};
+use vera_omp::{Handed, Handing, Saved, Written};
 use vera_protocol::{
-    AccountId, ActionId, Ask, Author, Choice, ConversationId, Decision, Doing, Ending, HelperNow,
-    HelperState, LONGEST_MESSAGE, Later, MessageId, Notice, Paid, Piece, Progress, Query, Reply,
-    RequestId, Running, Usage, What, Why,
+    AccountId, ActionId, Ask, Author, Choice, ConversationId, Decision, Doing, Ending, FileRef,
+    HelperNow, HelperState, LONGEST_MESSAGE, Later, MessageId, Notice, Paid, Piece, Progress,
+    Query, Reply, RequestId, Running, Usage, What, Why,
     runner::{
         Chains, FromRunner, Hold, LONGEST_PART, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report,
     },
@@ -88,6 +93,12 @@ pub(super) enum In {
     Happened(Event),
     /// The runner is stopping.
     Close,
+    /// A file the agent handed over is on the server, or did not get there.
+    Given {
+        lease: i64,
+        call: String,
+        file: Option<FileRef>,
+    },
 }
 
 struct Text {
@@ -135,6 +146,9 @@ pub(super) struct Conversation {
     waiting: Vec<(ActionId, Order)>,
     books: PathBuf,
     out: Out,
+    remote: Remote,
+    /// Its own inbox, for what ends beside it.
+    itself: mpsc::WeakUnboundedSender<In>,
     book: Book,
     /// The book was here already: what omp saved and it does not have is to be reported.
     known: bool,
@@ -173,6 +187,7 @@ pub(super) struct Conversation {
 }
 
 impl Conversation {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         engine: Engine,
         person: AccountId,
@@ -181,6 +196,8 @@ impl Conversation {
         may_work: MayWork,
         books: PathBuf,
         out: Out,
+        remote: Remote,
+        itself: mpsc::WeakUnboundedSender<In>,
     ) -> Self {
         let read = Book::read(&books, id.0).unwrap_or_else(|error| {
             tracing::error!("what is remembered of {} could not be read: {error}", id.0);
@@ -198,6 +215,8 @@ impl Conversation {
             waiting: Vec::new(),
             books,
             out,
+            remote,
+            itself,
             book: read.unwrap_or_default(),
             known,
             stale: false,
@@ -306,6 +325,7 @@ impl Conversation {
             In::Cut => self.hold = None,
             In::Happened(event) => self.happened(event).await,
             In::Close => {}
+            In::Given { lease, call, file } => self.gave(lease, call, file).await,
         }
     }
 
@@ -673,11 +693,21 @@ impl Conversation {
                 return;
             }
             match what {
-                Order::Say { message, text } => {
-                    self.words(order, message, text, false, waiting).await;
+                Order::Say {
+                    message,
+                    text,
+                    files,
+                } => {
+                    self.words(order, message, (text, files), false, waiting)
+                        .await;
                 }
-                Order::Queue { message, text } => {
-                    self.words(order, message, text, true, waiting).await;
+                Order::Queue {
+                    message,
+                    text,
+                    files,
+                } => {
+                    self.words(order, message, (text, files), true, waiting)
+                        .await;
                 }
                 Order::SendNow { message } => {
                     self.say_instead(message);
@@ -753,10 +783,12 @@ impl Conversation {
         &mut self,
         order: ActionId,
         message: MessageId,
-        text: String,
+        (written, files): (String, Vec<FileRef>),
         queued: bool,
         waiting: &VecDeque<In>,
     ) {
+        let files: Vec<Attached> = files.iter().map(Attached::of).collect();
+        let text = noted(&written, &files);
         // Taken back before it was given to the agent.
         let taken_back = waiting.iter().any(|later| {
             matches!(later, In::Order { what: Order::TakeBack { message: of }, .. } if *of == message)
@@ -803,10 +835,15 @@ impl Conversation {
         let job = self.job();
         let mut wait = DELIVER_AGAIN;
         for tries in 1..=DELIVERIES {
-            let delivered = self
-                .engine
-                .deliver(self.person, self.id, &job, message.0, &text, queued)
-                .await;
+            let delivered = match self.fetch(&job, &files).await {
+                Ok(()) => {
+                    let words = (text.as_str(), written.as_str(), files.as_slice());
+                    self.engine
+                        .deliver_with(self.person, self.id, &job, message.0, words, queued)
+                        .await
+                }
+                Err(error) => Err(error),
+            };
             match delivered {
                 Ok(()) => break,
                 Err(error) if tries == DELIVERIES => {
@@ -826,6 +863,63 @@ impl Conversation {
         }
         if let Some(word) = self.book.words.get_mut(&message) {
             word.given = true;
+        }
+    }
+
+    /// Brings from the server the files this computer does not have yet.
+    async fn fetch(&self, job: &Job, files: &[Attached]) -> Result<(), crate::Error> {
+        for file in files {
+            if self.engine.has_file(self.person, self.id, file) {
+                continue;
+            }
+            let content = self
+                .remote
+                .fetch(self.id, file.id())
+                .await
+                .map_err(crate::Error::File)?;
+            self.engine
+                .stage(self.person, self.id, job, file, &content)?;
+        }
+        Ok(())
+    }
+
+    /// Sends the server a file the agent handed over, beside all else this conversation does.
+    fn give_away(&mut self, handing: Handing) {
+        let Some(itself) = self.itself.upgrade() else {
+            return;
+        };
+        let lease = self.book.lease;
+        let (remote, conversation) = (self.remote.clone(), self.id);
+        let media = vera_domain::files::media(&handing.content);
+        let name = vera_domain::files::name(&handing.name, media);
+        tokio::spawn(async move {
+            let given = remote
+                .give(conversation, lease, &name, handing.content)
+                .await;
+            if let Err(why) = &given {
+                tracing::warn!("{}: a file could not be handed over: {why}", conversation.0);
+            }
+            let _ = itself.send(In::Given {
+                lease,
+                call: handing.id,
+                file: given.ok(),
+            });
+        });
+    }
+
+    async fn gave(&mut self, lease: i64, call: String, file: Option<FileRef>) {
+        if lease != self.book.lease {
+            return;
+        }
+        let handed = match file {
+            Some(file) => {
+                self.add(What::Gave { files: vec![file] });
+                Handed::Given
+            }
+            None => Handed::NotSent,
+        };
+        if let Err(error) = self.engine.given(self.person, self.id, &call, handed).await {
+            self.failed(&error);
         }
     }
 
@@ -944,13 +1038,18 @@ impl Conversation {
 
     fn say_instead(&mut self, hurried: MessageId) {
         for (_, what) in &mut self.waiting {
-            if let Order::Queue { message, text } = what
+            if let Order::Queue {
+                message,
+                text,
+                files,
+            } = what
                 && *message == hurried
             {
-                let text = std::mem::take(text);
+                let (text, files) = (std::mem::take(text), std::mem::take(files));
                 *what = Order::Say {
                     message: hurried,
                     text,
+                    files,
                 };
             }
         }
@@ -1297,6 +1396,9 @@ impl Conversation {
             self.read_by_the_model();
         }
         match event {
+            Event::Handing(handing) => self.give_away(handing),
+            // The engine answers these itself: none reaches here.
+            Event::Give(_) => {}
             Event::Working => {
                 self.progress.working = true;
                 self.book.underway = true;
@@ -1981,6 +2083,11 @@ mod tests {
     }
 
     /// As [`one`], with what its engine tells.
+    /// A server no test here asks anything.
+    fn nowhere() -> Remote {
+        Remote::new("http://127.0.0.1:1", "none")
+    }
+
     fn anywhere() -> MayWork {
         std::sync::Arc::new(|_| Some(crate::link::Permit::default()))
     }
@@ -2019,7 +2126,7 @@ mod tests {
             std::fs::create_dir_all(&kept).unwrap();
             let mut journal = crate::journal::Journal::new(job.clone());
             for given in given {
-                journal.said("ciao", &Saved::default(), Some(given.0));
+                journal.said("ciao", "ciao", &Saved::default(), Some(given.0), &[]);
             }
             journal.write(&kept).unwrap();
         }
@@ -2039,6 +2146,8 @@ mod tests {
             anywhere(),
             folder.clone(),
             out.clone(),
+            nowhere(),
+            mpsc::unbounded_channel().0.downgrade(),
         );
         Some((one, folder, out, heard))
     }
@@ -2308,6 +2417,7 @@ mod tests {
     fn say(message: MessageId) -> Order {
         Order::Say {
             message,
+            files: Vec::new(),
             text: "ciao".into(),
         }
     }
@@ -2341,6 +2451,8 @@ mod tests {
             anywhere(),
             folder.to_owned(),
             Out::default(),
+            nowhere(),
+            mpsc::unbounded_channel().0.downgrade(),
         );
         one.accounts(accounts(there), &VecDeque::new()).await;
         (one, heard)
@@ -2356,6 +2468,7 @@ mod tests {
         let queue = Order::Queue {
             message,
             text: "ciao".into(),
+            files: Vec::new(),
         };
         one.order(1, ActionId::new(), queue, &none).await;
         let hurry = Order::SendNow { message };
@@ -2472,8 +2585,16 @@ mod tests {
                         let text = format!("parola {step}");
                         said.push((message, text.clone()));
                         let what = match some(2) {
-                            0 => Order::Say { message, text },
-                            _ => Order::Queue { message, text },
+                            0 => Order::Say {
+                                message,
+                                text,
+                                files: Vec::new(),
+                            },
+                            _ => Order::Queue {
+                                message,
+                                text,
+                                files: Vec::new(),
+                            },
                         };
                         let order = ActionId(message.0);
                         words.insert(order, message);
@@ -2545,7 +2666,11 @@ mod tests {
                         let message = *message;
                         if let Order::Queue { text, .. } = what {
                             let text = std::mem::take(text);
-                            *what = Order::Say { message, text };
+                            *what = Order::Say {
+                                message,
+                                text,
+                                files: Vec::new(),
+                            };
                         }
                         let hurry = Order::SendNow { message };
                         one.order(lease, ActionId::new(), hurry, &none).await;
@@ -2898,6 +3023,8 @@ mod tests {
             anywhere(),
             folder.clone(),
             Out::default(),
+            nowhere(),
+            mpsc::unbounded_channel().0.downgrade(),
         );
         one.hold = Some(Hold {
             conversation: ConversationId::new(),
@@ -2998,6 +3125,8 @@ mod tests {
                 anywhere(),
                 folder.clone(),
                 Out::default(),
+                nowhere(),
+                mpsc::unbounded_channel().0.downgrade(),
             )
         };
         assert!(!new().busy());
@@ -3019,6 +3148,7 @@ mod tests {
                 let words = Order::Say {
                     message: MessageId::new(),
                     text: "ciao".into(),
+                    files: Vec::new(),
                 };
                 c.waiting.push((ActionId::new(), words));
             }),

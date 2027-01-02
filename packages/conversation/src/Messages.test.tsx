@@ -16,6 +16,8 @@ const message = (
 	at: 0,
 	text,
 	state,
+	files: [],
+	sending: null,
 });
 
 test("who speaks can be heard, not only seen", () => {

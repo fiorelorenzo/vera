@@ -10,7 +10,8 @@ use tauri::ipc::{Channel, IpcResponse};
 use tauri::{AppHandle, State, Url};
 use vera_device::{Change, Connection, Draft, Gate, Keychain, Listing, Problem, Settings, Using};
 use vera_protocol::{
-    Asked, ConversationId, DeviceKind, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Reach, SpaceId,
+    Asked, ConversationId, DeviceKind, LARGEST_FILE, LONGEST_MESSAGE, LONGEST_TITLE, MOST_FILES,
+    MessageId, Reach, SpaceId,
 };
 
 pub struct Door {
@@ -222,6 +223,10 @@ pub struct Limits {
     message: usize,
     /// Characters.
     title: usize,
+    /// Bytes of one file.
+    file: u64,
+    /// Files of one message.
+    files: usize,
 }
 
 #[tauri::command]
@@ -229,6 +234,8 @@ pub fn limits() -> Limits {
     Limits {
         message: LONGEST_MESSAGE,
         title: LONGEST_TITLE,
+        file: LARGEST_FILE,
+        files: MOST_FILES,
     }
 }
 

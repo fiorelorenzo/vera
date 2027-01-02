@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 use vera_device::Listed;
 use vera_domain::conversation::{Did, Message, State, Work};
-use vera_protocol::{Ask, Author, Ending, How, MessageId, Notice, RequestId};
+use vera_protocol::{Ask, Author, Ending, FileRef, How, MessageId, Notice, RequestId};
 
 use crate::live::Live;
 
@@ -107,10 +107,16 @@ fn author(live: &Live, author: Author) -> String {
 /// One thing as a line of JSON and as a line of text.
 pub fn line(live: &Live, item: Item) -> (Value, String) {
     match item {
-        Item::Message(message) => (
-            json!({ "message": message, "from": author(live, message.author) }),
-            format!("{}: {}", author(live, message.author), message.text),
-        ),
+        Item::Message(message) => {
+            let mut text = format!("{}: {}", author(live, message.author), message.text);
+            if !message.files.is_empty() {
+                text = format!("{text} [files: {}]", named(&message.files));
+            }
+            (
+                json!({ "message": message, "from": author(live, message.author) }),
+                text,
+            )
+        }
         Item::Work(work) => (
             json!({ "work": work }),
             format!("{} {}", work.n, told(work)),
@@ -176,8 +182,14 @@ fn told(work: &Work) -> String {
         },
         Did::Notice { notice } => format!("notice {notice:?}"),
         Did::RunsLater { files } => format!("{} files that may run later changed", files.len()),
+        Did::Gave { files } => format!("gave {}", named(files)),
         Did::Unknown => "something this program is too old to show".into(),
     }
+}
+
+fn named(files: &[FileRef]) -> String {
+    let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
+    names.join(", ")
 }
 
 /// What waits for the person's answer.
