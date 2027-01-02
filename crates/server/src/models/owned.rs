@@ -142,7 +142,7 @@ impl<'a> Owned<'a> {
                     connected_at: a.made_at,
                     models: &catalog.models,
                 }),
-                Known::Asking | Known::Failed => None,
+                Known::Asking | Known::Late | Known::Failed => None,
             })
             .collect()
     }

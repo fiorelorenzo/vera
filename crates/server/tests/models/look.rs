@@ -114,18 +114,28 @@ impl Computer {
         self.says.send(said).unwrap();
     }
 
+    /// What the conversation was last given to run on.
+    pub(crate) fn models(&self, conversation: ConversationId) -> Models {
+        let given = self.given.lock().unwrap();
+        given.get(&conversation).expect("nothing was given").clone()
+    }
+
     pub(crate) fn token(&self, conversation: ConversationId) -> Option<String> {
         self.given.lock().unwrap().get(&conversation)?.token.clone()
     }
 
     /// Lets the server take a few looks.
-    async fn listen(&self, during: Duration) {
+    pub(crate) async fn listen(&self, during: Duration) {
         time::sleep(during).await;
         assert!(!self.line.is_finished(), "the line was closed");
     }
 
     /// Waits for a token of the conversation other than `before`.
-    async fn new_token(&self, conversation: ConversationId, before: Option<&str>) -> String {
+    pub(crate) async fn new_token(
+        &self,
+        conversation: ConversationId,
+        before: Option<&str>,
+    ) -> String {
         let end = Instant::now() + PATIENCE;
         loop {
             if let Some(token) = self.token(conversation)
@@ -139,7 +149,7 @@ impl Computer {
     }
 }
 
-async fn sql(world: &World, query: String) {
+pub(crate) async fn sql(world: &World, query: String) {
     sqlx::raw_sql(sqlx::AssertSqlSafe(query))
         .execute(&mut world.t.place.connect().await.unwrap())
         .await
@@ -189,7 +199,7 @@ pub(crate) async fn asked(
     conversation
 }
 
-async fn own(world: &World, person: &Person) -> SpaceId {
+pub(crate) async fn own(world: &World, person: &Person) -> SpaceId {
     let spaces = world.t.db.spaces(person.account).await.unwrap();
     spaces
         .iter()

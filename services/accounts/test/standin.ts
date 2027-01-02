@@ -137,6 +137,8 @@ export class StandIn {
 		 * answered, which is in the middle of a turn whatever else asks the account meanwhile, as for a title.
 		 */
 		failing: {} as Record<string, { status: 401 | 404 | 429 | 503; mid?: boolean; retryAfter?: number }>,
+		/** How long the list of an account's models, by its name, takes to come. */
+		slowLists: {} as Record<string, number>,
 		/** Model answers send far more than a reader that stopped reading holds, and then stay open. */
 		flood: false,
 	};
@@ -471,6 +473,7 @@ export class StandIn {
 				const message = this.settings.quoteBearer ? `wrong key: ${bearer}` : "wrong key";
 				return json({ error: { message } }, 401);
 			}
+			await Bun.sleep(this.settings.slowLists[accountOf(bearer)] ?? 0);
 			return json({ object: "list", data: checkedModels.map((id) => ({ id, object: "model" })) });
 		}
 		// Who a token belongs to, and everything a sign-in asks on the side.

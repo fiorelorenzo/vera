@@ -11,6 +11,7 @@ mod kit;
 #[path = "../../../database/tests/it/fresh.rs"]
 mod fresh;
 
+mod chains;
 mod look;
 mod omp;
 mod page;

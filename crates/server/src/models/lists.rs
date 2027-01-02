@@ -1,5 +1,6 @@
-//! Which models each account has, asked of the account service and kept for a while. A job asks without waiting, so that
-//! a provider that does not answer holds nothing up; the page of the choices waits.
+//! Which models each account has, asked of the account service and kept for a while. A job asks without waiting, and
+//! holds its first turn for a list on its way only for a little: a provider that does not answer holds nothing up. The
+//! page of the choices waits.
 
 use super::Models;
 use crate::limit::lock;
@@ -12,7 +13,7 @@ use std::{
 };
 use tokio::{
     sync::{OnceCell, broadcast},
-    time::Instant,
+    time::{self, Instant},
 };
 use vera_database::{Database, ProviderAccount, SecretId};
 use vera_domain::models::Listed;
@@ -20,6 +21,10 @@ use vera_protocol::AccountId;
 
 /// How long a list holds before it is asked again.
 const FRESH: Duration = Duration::from_secs(600);
+
+/// How long a job waits for a list on its way, so that its first turn does not go out without a reserve that is about
+/// to be known.
+const WAITED_FOR: Duration = Duration::from_secs(5);
 
 /// What an account has.
 #[derive(Debug, Clone)]
@@ -32,6 +37,8 @@ pub struct Catalog {
 #[derive(Debug, Clone)]
 pub enum Known {
     Asking,
+    /// Still asked, and longer than a job waits.
+    Late,
     Found(Catalog),
     /// Until it is asked [`Lists::again`].
     Failed,
@@ -75,7 +82,7 @@ impl Lists {
     pub fn kept(&self, account: SecretId) -> Option<Catalog> {
         match &lock(&self.kept).get(&account)?.known {
             Known::Found(catalog) => Some(catalog.clone()),
-            Known::Asking | Known::Failed => None,
+            Known::Asking | Known::Late | Known::Failed => None,
         }
     }
 
@@ -114,7 +121,12 @@ impl Models {
         let known = {
             let mut kept = lock(&self.lists.kept);
             match kept.get_mut(&account.id) {
-                Some(entry) if entry.asked.elapsed() < FRESH => return entry.known.clone(),
+                Some(entry) if entry.asked.elapsed() < FRESH => {
+                    return match entry.known {
+                        Known::Asking if entry.asked.elapsed() >= WAITED_FOR => Known::Late,
+                        _ => entry.known.clone(),
+                    };
+                }
                 Some(entry) => {
                     entry.asked = Instant::now();
                     entry.known.clone()
@@ -156,7 +168,14 @@ impl Models {
         account: ProviderAccount,
     ) -> Option<Catalog> {
         let id = account.id;
-        let found = self.list(db, person, account).await;
+        let mut listing = std::pin::pin!(self.list(db, person, account));
+        let found = if let Ok(found) = time::timeout(WAITED_FOR, &mut listing).await {
+            found
+        } else {
+            // The jobs that wait for it go on now with what is known, not at their next look.
+            let _ = self.lists.came.send(());
+            listing.await
+        };
         let found = match found {
             Ok(catalog) => Some(catalog),
             Err(error) => {

@@ -23,7 +23,7 @@ pub struct Plan {
     /// The first choice of the conversation's own turns.
     pub first: Option<ModelPick>,
     pub notice: Option<Notice>,
-    /// A model list is still being asked for: what the job has holds until it comes.
+    /// A model list is still waited for: what the job has holds until it comes, or until it is late.
     pub pending: bool,
     /// No model can be named because a list did not come: words wait, and what a turn under way has stays.
     pub unlisted: bool,
@@ -79,9 +79,12 @@ impl Models {
             },
         );
         let first = own.picks.first().cloned();
-        // Every account's list is waited for, and not only the first choice's: a job given with part of its chain would
-        // have no reserve for its turn, which keeps the models it began with.
-        let pending = mine.known.values().any(|k| matches!(k, Known::Asking));
+        // Every account's list is waited for a little, and not only the first choice's: a job given with part of its
+        // chain would have no reserve for its turn, which keeps the models it began with. After that it starts with what
+        // is known, and a reserve that comes later joins its chain. With no model to name yet there is nothing to say of
+        // an account still asked: words wait on.
+        let pending = mine.known.values().any(|k| matches!(k, Known::Asking))
+            || first.is_none() && mine.known.values().any(|k| matches!(k, Known::Late));
         let usable = mine.accounts.iter().find(|a| mine.usable(a));
         let mut plan = Plan {
             pending,

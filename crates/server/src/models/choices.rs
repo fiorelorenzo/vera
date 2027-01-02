@@ -84,7 +84,7 @@ async fn shown(
         .iter()
         .filter_map(|account| match mine.known.get(&account.id)? {
             Known::Found(catalog) => Some((account, catalog)),
-            Known::Asking | Known::Failed => None,
+            Known::Asking | Known::Late | Known::Failed => None,
         })
         .flat_map(|(account, catalog)| {
             offered(&catalog.models).into_iter().map(|model| ModelPick {

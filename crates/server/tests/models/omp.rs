@@ -523,3 +523,59 @@ async fn whatever_stops_a_model_the_next_goes_on_in_the_same_turn() {
     drop(computer);
     world.end().await;
 }
+
+/// A list that comes after the job started: the account's model is there for the next turn that needs a reserve.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reserve_listed_after_the_first_turn_takes_the_next_failure() {
+    let Some(omp) = std::env::var_os("VERA_OMP").map(PathBuf::from) else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "VERA_OMP is not set: ci has to try omp through the server"
+        );
+        eprintln!("skipped: VERA_OMP does not name the pinned omp");
+        return;
+    };
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    world.connect(&sara, "sara-work", "anthropic").await;
+    world
+        .set(serde_json::json!({ "slowLists": { "sara-work": 9000 } }))
+        .await;
+    let computer = Computer::new(&world, &sara, &omp).await;
+
+    let conversation = say(&world, &sara, "Say hello", None).await;
+    let events = until(&world, &sara, conversation, turned).await;
+    answered(&events, "sara");
+    assert_eq!(seen(&events).lines, [], "{events:#?}");
+    // The list is there by now.
+    time::sleep(Duration::from_secs(8)).await;
+
+    world
+        .set(serde_json::json!({ "failing": { "sara": { "status": 503 } } }))
+        .await;
+    world
+        .t
+        .db
+        .say(sara.account, conversation, MessageId::new(), "Say it again")
+        .await
+        .unwrap();
+    let events = until(&world, &sara, conversation, |events| {
+        seen(events).turns.len() == 2
+    })
+    .await;
+    let seen = seen(&events);
+    assert_eq!(seen.turns[1].0, Ending::Done, "{events:#?}");
+    assert!(
+        seen.answers
+            .last()
+            .unwrap()
+            .starts_with("hello from sara-work"),
+        "{events:#?}"
+    );
+    assert_eq!(seen.lines.len(), 1, "{events:#?}");
+    assert_eq!(seen.lines[0].2, Some(Fault::Unreachable), "{events:#?}");
+
+    drop(computer);
+    world.end().await;
+}
