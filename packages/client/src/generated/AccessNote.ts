@@ -3,4 +3,4 @@
 /**
  * Why the person is signed out, or still waiting, when it is not that they asked to be.
  */
-export type AccessNote = "ended" | "kept" | "offline" | "expired" | "later" | "keychain" | "failed";
+export type AccessNote = "ended" | "kept" | "not_invited" | "other_address" | "unverified" | "offline" | "expired" | "later" | "keychain" | "failed";

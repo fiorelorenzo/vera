@@ -13,4 +13,8 @@ used_at: number, made_at: number,
 /**
  * The one that is asking.
  */
-current: boolean, };
+current: boolean, 
+/**
+ * A new device: until when passwords and connected accounts are closed to it. Milliseconds since 1970.
+ */
+held_until: number | null, };

@@ -1,4 +1,4 @@
-//! How a person proves who they are: passkeys and outside accounts, what a sign-in remembers between two requests,
+//! Accounts and their passkeys, what a sign-in remembers between two requests,
 //! and the code that lets in a computer with no browser. All of it is the business of the role that knows who people
 //! are.
 
@@ -6,31 +6,14 @@ use crate::{Database, Error, Result, conversations::json, invites, people, secre
 use sqlx::{PgConnection, types::Uuid};
 use vera_protocol::{AccountId, Missing, Refusal, Role, SessionId, SpaceKind};
 
-/// One way of signing in.
+/// An account at an outside provider, as the provider names the person.
 #[derive(Debug, Clone, Copy)]
-pub enum Way<'a> {
-    /// The id of the credential, and its public key as the library that reads it writes it.
-    Passkey { id: &'a [u8], key: &'a str },
-    /// As the provider names the person.
-    Outside { issuer: &'a str, subject: &'a str },
+pub struct Outside<'a> {
+    pub issuer: &'a str,
+    pub subject: &'a str,
 }
 
-/// A way of signing in that is taken away.
-/// One way in of an account, by its name.
-#[derive(Debug, Clone, Copy)]
-pub enum Which<'a> {
-    Passkey(&'a [u8]),
-    Outside(&'a str),
-}
-
-/// The ways an account signs in, for its person to see. Times are milliseconds since 1970.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Ways {
-    pub passkeys: Vec<PasskeyInfo>,
-    /// The providers whose accounts are joined to it.
-    pub outside: Vec<(String, i64)>,
-}
-
+/// A passkey of an account, for its person to see. Times are milliseconds since 1970.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PasskeyInfo {
     pub id: Vec<u8>,
@@ -75,39 +58,44 @@ pub struct AccountInfo {
 }
 
 impl Database {
-    /// Takes an invitation by opening the account it is for, with its first way of signing in, and joins the space of
-    /// the invitation. `verified`, when given, is an address that has to be the invited one: a provider said it is the
-    /// person's. All of it happens or nothing does.
+    /// Opens the account of an address that was just proved, with every invitation waiting for it: an account is made
+    /// by invitation. `outside` is the account at a provider that proved it, if one did. Gives the names of the teams
+    /// it joined, or `Refusal::Unknown` with no invitation.
     pub async fn accept_new(
         &self,
-        token: &str,
         account: AccountId,
         name: &str,
+        email: &str,
         language: &str,
-        verified: Option<&str>,
-        way: Way<'_>,
-    ) -> Result<()> {
+        outside: Option<Outside<'_>>,
+    ) -> Result<Vec<String>> {
         let mut tx = self.gate.begin().await?;
-        let claimed = invites::claim(&mut tx, token).await?;
-        if let Some(address) = verified
-            && !same_address(&mut tx, address, &claimed.email).await?
-        {
-            return Err(Error::No(Refusal::NotAllowed));
+        let claimed = invites::claim_all(&mut tx, email).await?;
+        let Some(invited) = claimed.first() else {
+            return Err(Error::No(Refusal::Unknown));
+        };
+        people::new_account(&mut tx, account, name, &invited.email, language).await?;
+        if let Some(outside) = outside {
+            sqlx::query("insert into identity (issuer, subject, account_id) values ($1, $2, $3)")
+                .bind(outside.issuer)
+                .bind(outside.subject)
+                .bind(account.0)
+                .execute(&mut *tx)
+                .await?;
         }
-        people::new_account(&mut tx, account, name, &claimed.email, language).await?;
-        add(&mut tx, account, way).await?;
-        if let Some((space, role)) = claimed.space {
-            join(&mut tx, space.0, account, role).await?;
+        let mut teams = Vec::new();
+        for claimed in claimed {
+            if let Some((space, role)) = claimed.space {
+                teams.push(join(&mut tx, space.0, account, role).await?);
+            }
         }
         tx.commit().await?;
-        Ok(())
+        Ok(teams)
     }
 
-    /// Takes an invitation with an account that is there. It must be the account of the invited address.
-    pub async fn accept(&self, token: &str, account: AccountId) -> Result<()> {
-        if self.held_since(account).await?.is_some() {
-            return Err(Error::Held);
-        }
+    /// Takes an invitation with an account that is there. It must be the account of the invited address. Gives the
+    /// name of the team, if it was to one.
+    pub async fn accept(&self, token: &str, account: AccountId) -> Result<Option<String>> {
         let mut tx = self.gate.begin().await?;
         let claimed = invites::claim(&mut tx, token).await?;
         let own: Option<String> = sqlx::query_scalar("select email from account where id = $1")
@@ -115,105 +103,47 @@ impl Database {
             .fetch_optional(&mut *tx)
             .await?;
         let own = own.ok_or(Error::No(Refusal::Unknown))?;
-        if !same_address(&mut tx, &own, &claimed.email).await? {
+        let same: bool = sqlx::query_scalar("select lower($1) = lower($2)")
+            .bind(own)
+            .bind(claimed.email)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !same {
             return Err(Error::No(Refusal::NotAllowed));
         }
-        if let Some((space, role)) = claimed.space {
-            join(&mut tx, space.0, account, role).await?;
-        }
+        let team = match claimed.space {
+            Some((space, role)) => Some(join(&mut tx, space.0, account, role).await?),
+            None => None,
+        };
         tx.commit().await?;
-        Ok(())
+        Ok(team)
     }
 
-    /// Whoever just signed in to the account of this page with a way of its own may change its ways once, for a few
-    /// minutes. It goes with the device that asked for the page. `None` when the page is over.
-    pub async fn prove(&self, page: &str, state: &str) -> Result<Option<String>> {
-        let token = secret::new();
-        let done = sqlx::query(
-            "insert into flow (token, kind, state, session_id)
-             select $1, 'proof', $2, session_id from flow where token = $3 and kind = 'page' and expires_at > now()",
-        )
-        .bind(secret::hash(&token).as_slice())
-        .bind(state)
-        .bind(secret::hash(page).as_slice())
-        .execute(&self.gate)
-        .await?;
-        Ok((done.rows_affected() == 1).then_some(token))
-    }
-
-    /// Adds a way of signing in to an account, spending the proof that its person is there.
-    pub async fn add_way(&self, account: AccountId, way: Way<'_>, proof: &str) -> Result<()> {
-        let mut tx = self.gate.begin().await?;
-        spend(&mut tx, account, proof).await?;
-        add(&mut tx, account, way).await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
-    /// Takes a way of signing in away, spending the proof. Never the last one: `Error::No(Refusal::NotAllowed)`.
-    /// `issuer` is the outside provider of this server, if it has one: an account joined to any other opens nothing
-    /// here and is not a way that is left.
-    pub async fn remove_way(
+    /// Keeps a passkey made on the device of `session`, while that device is there and not held. False otherwise.
+    pub async fn add_passkey(
         &self,
         account: AccountId,
-        way: Which<'_>,
-        issuer: Option<&str>,
-        proof: &str,
-        by: Which<'_>,
-    ) -> Result<()> {
-        let mut tx = self.gate.begin().await?;
-        spend(&mut tx, account, proof).await?;
-        // While the vault is held, the ways of before are how the person comes back: whoever came in by mail cannot
-        // take them away.
-        let before = match way {
-            Which::Passkey(id) => sqlx::query_scalar(
-                "select exists(select from passkey p join account a on a.id = p.account_id
-                     where a.id = $1 and p.id = $2 and a.held_until > now() and p.made_at < a.held_ways_since)",
-            )
-            .bind(account.0)
-            .bind(id),
-            Which::Outside(issuer) => sqlx::query_scalar(
-                "select exists(select from identity i join account a on a.id = i.account_id
-                     where a.id = $1 and i.issuer = $2 and a.held_until > now() and i.made_at < a.held_ways_since)",
-            )
-            .bind(account.0)
-            .bind(issuer),
-        };
-        if before.fetch_one(&mut *tx).await? {
-            return Err(Error::Held);
-        }
-        crate::way_back::guard(&mut tx, account, by, Some(way)).await?;
-        let query = match way {
-            Which::Passkey(id) => {
-                sqlx::query("delete from passkey where account_id = $1 and id = $2")
-                    .bind(account.0)
-                    .bind(id)
-            }
-            Which::Outside(issuer) => {
-                sqlx::query("delete from identity where account_id = $1 and issuer = $2")
-                    .bind(account.0)
-                    .bind(issuer)
-            }
-        };
-        if query.execute(&mut *tx).await?.rows_affected() == 0 {
-            return Err(Error::No(Refusal::Unknown));
-        }
-        let left: i64 = sqlx::query_scalar(
-            "select (select count(*) from passkey where account_id = $1)
-                  + (select count(*) from identity where account_id = $1 and issuer = $2)",
+        session: SessionId,
+        id: &[u8],
+        key: &str,
+    ) -> Result<bool> {
+        let added = sqlx::query(
+            "insert into passkey (id, account_id, key)
+             select $1, account_id, $2 from session
+             where id = $3 and account_id = $4 and expires_at > now() and coalesce(held_until <= now(), true)
+             for share",
         )
+        .bind(id)
+        .bind(key)
+        .bind(session.0)
         .bind(account.0)
-        .bind(issuer)
-        .fetch_one(&mut *tx)
+        .execute(&self.gate)
         .await?;
-        if left == 0 {
-            return Err(Error::No(Refusal::NotAllowed));
-        }
-        tx.commit().await?;
-        Ok(())
+        Ok(added.rows_affected() == 1)
     }
 
-    pub async fn ways(&self, account: AccountId) -> Result<Ways> {
+    /// The passkeys of an account, the first made first.
+    pub async fn passkey_list(&self, account: AccountId) -> Result<Vec<PasskeyInfo>> {
         let passkeys: Vec<(Vec<u8>, i64, Option<i64>)> = sqlx::query_as(
             "select id, (extract(epoch from made_at) * 1000)::bigint, (extract(epoch from used_at) * 1000)::bigint
              from passkey where account_id = $1 order by made_at, id",
@@ -221,22 +151,14 @@ impl Database {
         .bind(account.0)
         .fetch_all(&self.gate)
         .await?;
-        let outside = sqlx::query_as(
-            "select issuer, (extract(epoch from made_at) * 1000)::bigint
-             from identity where account_id = $1 order by issuer",
-        )
-        .bind(account.0)
-        .fetch_all(&self.gate)
-        .await?;
-        let passkeys = passkeys
+        Ok(passkeys
             .into_iter()
             .map(|(id, made_at, used_at)| PasskeyInfo {
                 id,
                 made_at,
                 used_at,
             })
-            .collect();
-        Ok(Ways { passkeys, outside })
+            .collect())
     }
 
     /// The ids and keys of the passkeys of an account.
@@ -415,7 +337,9 @@ impl Database {
     pub async fn approve(&self, by: SessionId, request: Uuid) -> Result<Option<String>> {
         Ok(sqlx::query_scalar(
             "update joining set approved_by = $1
-             where request = $2 and approved_by is null and expires_at > now() returning name",
+             where request = $2 and approved_by is null and expires_at > now()
+                 and exists (select from session where id = $1 and coalesce(held_until <= now(), true))
+             returning name",
         )
         .bind(by.0)
         .bind(request)
@@ -465,54 +389,13 @@ fn code() -> String {
     code
 }
 
-/// Capitals do not make another address, as the database compares them.
-async fn same_address(tx: &mut PgConnection, one: &str, other: &str) -> Result<bool> {
-    Ok(sqlx::query_scalar("select lower($1) = lower($2)")
-        .bind(one)
-        .bind(other)
-        .fetch_one(tx)
-        .await?)
-}
-
-/// Takes the proof, once. The account is held until the end of the transaction, so that two changes of its ways are
-/// made one after the other and never leave none.
-pub(crate) async fn spend(tx: &mut PgConnection, account: AccountId, proof: &str) -> Result<()> {
-    sqlx::query("select from account where id = $1 for update")
-        .bind(account.0)
-        .execute(&mut *tx)
-        .await?;
-    let used =
-        sqlx::query("delete from flow where token = $1 and kind = 'proof' and expires_at > now()")
-            .bind(secret::hash(proof).as_slice())
-            .execute(tx)
-            .await?;
-    if used.rows_affected() == 0 {
-        return Err(Error::No(Refusal::Unknown));
-    }
-    Ok(())
-}
-
-async fn add(tx: &mut PgConnection, account: AccountId, way: Way<'_>) -> Result<()> {
-    let query = match way {
-        Way::Passkey { id, key } => {
-            sqlx::query("insert into passkey (id, account_id, key) values ($1, $2, $3)")
-                .bind(id)
-                .bind(account.0)
-                .bind(key)
-        }
-        Way::Outside { issuer, subject } => {
-            sqlx::query("insert into identity (issuer, subject, account_id) values ($1, $2, $3)")
-                .bind(issuer)
-                .bind(subject)
-                .bind(account.0)
-        }
-    };
-    query.execute(tx).await?;
-    Ok(())
-}
-
-/// Somebody already inside keeps the role they have.
-async fn join(tx: &mut PgConnection, space: Uuid, account: AccountId, role: Role) -> Result<()> {
+/// Somebody already inside keeps the role they have. Gives the name of the team.
+async fn join(
+    tx: &mut PgConnection,
+    space: Uuid,
+    account: AccountId,
+    role: Role,
+) -> Result<String> {
     use crate::words::Word;
     sqlx::query(
         "insert into membership (space_id, space_kind, account_id, role) values ($1, $2, $3, $4)
@@ -522,7 +405,10 @@ async fn join(tx: &mut PgConnection, space: Uuid, account: AccountId, role: Role
     .bind(SpaceKind::Team.word())
     .bind(account.0)
     .bind(role.word())
-    .execute(tx)
+    .execute(&mut *tx)
     .await?;
-    Ok(())
+    Ok(sqlx::query_scalar("select name from space where id = $1")
+        .bind(space)
+        .fetch_one(tx)
+        .await?)
 }

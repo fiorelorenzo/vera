@@ -3,10 +3,10 @@
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
-use vera_device::{Access, Failure, Owner, Standing, Todo};
+use vera_device::{Access, Entrance, Failure, Owner, Standing, Todo};
 use vera_protocol::{
-    Account, Approved, ComputerId, DeviceSession, JoinAsking, PermissionSettings, Permissions,
-    SessionId,
+    Account, Approved, ComputerId, DeviceSession, Invitation, JoinAsking, Passkey,
+    PermissionSettings, Permissions, SessionId,
 };
 
 use crate::door::Door;
@@ -79,7 +79,126 @@ pub async fn enter_as_owner(
     door.gate.enter_as_owner(name.as_deref(), &language).await
 }
 
-/// Opens the browser to sign in, again if the app is already waiting.
+/// What the way in shows: what the server offers and what this device remembers.
+#[tauri::command]
+pub async fn entrance(door: State<'_, Door>) -> Result<Entrance, Failure> {
+    door.gate.entrance().await
+}
+
+#[tauri::command]
+pub async fn invitation(door: State<'_, Door>) -> Result<Option<Invitation>, Failure> {
+    door.gate.invitation().await
+}
+
+#[tauri::command]
+pub async fn accept_invitation(door: State<'_, Door>) -> Result<(), Failure> {
+    door.gate.accept_invitation().await
+}
+
+#[tauri::command]
+pub async fn forget_invitation(door: State<'_, Door>) -> Result<(), Failure> {
+    door.gate.forget_invitation();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn joined_said(door: State<'_, Door>) -> Result<(), Failure> {
+    door.gate.joined_said();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ask_numbers(
+    door: State<'_, Door>,
+    email: String,
+    language: String,
+) -> Result<(), Failure> {
+    door.gate.ask_numbers(&email, &language).await
+}
+
+#[tauri::command]
+pub async fn forget_numbers(door: State<'_, Door>) -> Result<(), Failure> {
+    door.gate.forget_numbers().await;
+    Ok(())
+}
+
+/// True when the name of somebody new is asked before they are in.
+#[tauri::command]
+pub async fn type_numbers(
+    door: State<'_, Door>,
+    code: String,
+    name: Option<String>,
+) -> Result<bool, Failure> {
+    door.gate.type_numbers(&code, name.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn name_newcomer(door: State<'_, Door>, name: String) -> Result<(), Failure> {
+    door.gate.name_newcomer(&name).await
+}
+
+/// Opens the browser at the outside provider, which brings the person straight back.
+#[tauri::command]
+pub async fn sign_in_outside(
+    app: AppHandle,
+    door: State<'_, Door>,
+    language: String,
+    theme: String,
+) -> Result<(), Failure> {
+    let address = door.gate.sign_in_outside(&language, &theme).await?;
+    browse(&app, &address)
+}
+
+/// Opens the browser to get back with a recovery code.
+#[tauri::command]
+pub async fn come_back(
+    app: AppHandle,
+    door: State<'_, Door>,
+    language: String,
+    theme: String,
+) -> Result<(), Failure> {
+    let address = door.gate.come_back(&language, &theme).await?;
+    browse(&app, &address)
+}
+
+/// Opens the browser to keep a fingerprint on this device.
+#[tauri::command]
+pub async fn save_finger(
+    app: AppHandle,
+    door: State<'_, Door>,
+    language: String,
+    theme: String,
+) -> Result<(), Failure> {
+    let address = door.gate.finger_page(&language, &theme).await?;
+    browse(&app, &address)
+}
+
+#[tauri::command]
+pub async fn passkeys(door: State<'_, Door>) -> Result<Vec<Passkey>, Failure> {
+    door.gate.passkeys().await
+}
+
+#[tauri::command]
+pub async fn remove_passkey(door: State<'_, Door>, id: String) -> Result<(), Failure> {
+    door.gate.remove_passkey(&id).await
+}
+
+#[tauri::command]
+pub async fn ask_codes(door: State<'_, Door>) -> Result<(), Failure> {
+    door.gate.ask_codes().await
+}
+
+#[tauri::command]
+pub async fn make_codes(door: State<'_, Door>, code: String) -> Result<Vec<String>, Failure> {
+    door.gate.make_codes(&code).await
+}
+
+#[tauri::command]
+pub async fn admit_device(door: State<'_, Door>, device: SessionId) -> Result<(), Failure> {
+    door.gate.admit(device).await
+}
+
+/// Opens the browser to sign in with a fingerprint, again if the app is already waiting.
 #[tauri::command]
 pub async fn sign_in(
     app: AppHandle,
@@ -172,11 +291,6 @@ pub async fn remove_computer(
 }
 
 #[tauri::command]
-pub async fn stop_way_back(door: State<'_, Door>) -> Result<(), Failure> {
-    door.gate.stop_way_back().await
-}
-
-#[tauri::command]
 pub async fn give_up(door: State<'_, Door>, todo: Todo) -> Result<(), Failure> {
     door.gate.give_up(&todo);
     Ok(())
@@ -203,16 +317,4 @@ pub async fn approve_computer(
 #[tauri::command]
 pub async fn refuse_computer(door: State<'_, Door>, request: uuid::Uuid) -> Result<(), Failure> {
     door.gate.refuse_computer(request).await
-}
-
-/// Opens the server's page of the ways of signing in.
-#[tauri::command]
-pub async fn open_ways(
-    app: AppHandle,
-    door: State<'_, Door>,
-    language: String,
-    theme: String,
-) -> Result<(), Failure> {
-    let address = door.gate.ways_page(&language, &theme).await?;
-    browse(&app, &address)
 }

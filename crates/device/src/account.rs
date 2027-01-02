@@ -50,6 +50,28 @@ pub enum Failure {
     /// As many sign-ins are open as one person may have.
     #[error("too many sign-ins are open")]
     Busy,
+    #[error("that is not an address")]
+    NotAnAddress,
+    #[error("the mail did not leave")]
+    MailFailed,
+    #[error("the numbers are wrong")]
+    WrongNumbers,
+    /// Too many wrong ones, or too late: new ones are asked for.
+    #[error("the numbers are no longer good")]
+    NumbersOver,
+    #[error("this address has no invitation")]
+    NotInvited,
+    #[error("the invitation is for another address")]
+    OtherAddress,
+    #[error("the provider did not check the address")]
+    Unverified,
+    /// This device is new: what was asked waits for a yes from one of before.
+    #[error("held until a device from before says yes")]
+    Held,
+    #[error("new codes wait since a code removed every other way in")]
+    CodesWait,
+    #[error("a code was used: this is done from a device from before it")]
+    CodeGuard,
     #[error("it did not work")]
     Failed,
 }
@@ -181,6 +203,16 @@ impl Api {
         serde_json::from_slice(&body).map_err(|_| Failure::Failed)
     }
 
+    /// A request of nobody signed in that says something and has nothing to read.
+    pub(crate) async fn send_body(
+        &self,
+        method: Method,
+        path: &str,
+        body: &impl Serialize,
+    ) -> Result<(), Failure> {
+        self.send(method, path, None, Some(body)).await.map(drop)
+    }
+
     /// A request that says something and has nothing to read in its answer.
     pub async fn hand(
         &self,
@@ -209,6 +241,16 @@ pub(crate) fn refusal(status: StatusCode, body: &[u8]) -> Failure {
     let said = said.as_ref().map(|said| said.error.as_str());
     match (status, said) {
         (StatusCode::UNAUTHORIZED, Some("signed_out")) => Failure::SignedOut,
+        (StatusCode::UNAUTHORIZED, Some("wrong_numbers")) => Failure::WrongNumbers,
+        (StatusCode::GONE, Some("numbers_over")) => Failure::NumbersOver,
+        (StatusCode::BAD_REQUEST, Some("not_an_address")) => Failure::NotAnAddress,
+        (StatusCode::BAD_GATEWAY, Some("mail_failed")) => Failure::MailFailed,
+        (StatusCode::FORBIDDEN, Some("not_invited")) => Failure::NotInvited,
+        (StatusCode::FORBIDDEN, Some("other_address")) => Failure::OtherAddress,
+        (StatusCode::FORBIDDEN, Some("outside_unverified")) => Failure::Unverified,
+        (StatusCode::FORBIDDEN, Some("held")) => Failure::Held,
+        (StatusCode::CONFLICT, Some("codes_wait")) => Failure::CodesWait,
+        (StatusCode::CONFLICT, Some("code_guard")) => Failure::CodeGuard,
         (StatusCode::NOT_FOUND, Some("unknown")) => Failure::Unknown,
         (StatusCode::GONE, _) | (StatusCode::CONFLICT, Some("expired")) => Failure::Expired,
         (StatusCode::CONFLICT, Some("sign_ins_open")) => Failure::Busy,

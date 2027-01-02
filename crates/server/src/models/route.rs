@@ -167,7 +167,7 @@ fn chosen(
 ) -> Option<ProviderAccount> {
     let mut mine: Vec<_> = accounts
         .into_iter()
-        .filter(|a| a.provider == provider && !a.held && !models.off(&a.way))
+        .filter(|a| a.provider == provider && !models.off(&a.way))
         .collect();
     mine.sort_by_key(|a| (a.lost.is_some() || a.ended, a.limited_until.is_some()));
     mine.into_iter().next()

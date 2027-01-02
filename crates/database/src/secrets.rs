@@ -321,25 +321,6 @@ impl Database {
         Ok(())
     }
 
-    /// Refuses what was in the vault before the account was come back to by mail, while it is held: it is not
-    /// opened, changed or removed.
-    async fn not_held(&self, tx: &mut PgConnection, actor: AccountId, id: SecretId) -> Result<()> {
-        let Some(since) = self.held_since(actor).await? else {
-            return Ok(());
-        };
-        let after: Option<bool> = sqlx::query_scalar(
-            "select made_at >= to_timestamp($2::bigint / 1000000.0) from secret where id = $1",
-        )
-        .bind(id.0)
-        .bind(since)
-        .fetch_optional(tx)
-        .await?;
-        if after == Some(false) {
-            return Err(Error::Held);
-        }
-        Ok(())
-    }
-
     /// Puts another value in the place of the one that is there: the person's own, or in a space whoever added it or
     /// runs the space.
     pub async fn change_secret(
@@ -350,7 +331,6 @@ impl Database {
         value: &[u8],
     ) -> Result<()> {
         let mut tx = self.seen_by(actor).await?;
-        self.not_held(&mut tx, actor, id).await?;
         change(&mut tx, keys, actor, id, value).await?;
         tx.commit().await?;
         Ok(())
@@ -358,7 +338,6 @@ impl Database {
 
     pub async fn remove_secret(&self, actor: AccountId, id: SecretId) -> Result<()> {
         let mut tx = self.seen_by(actor).await?;
-        self.not_held(&mut tx, actor, id).await?;
         find(&mut tx, actor, id, Action::Change).await?;
         record(&mut tx, id, Deed::Removed).await?;
         let removed = sqlx::query("delete from secret where id = $1")
@@ -398,7 +377,6 @@ impl Database {
         id: SecretId,
     ) -> Result<Plain> {
         let mut tx = self.seen_by(actor).await?;
-        self.not_held(&mut tx, actor, id).await?;
         let value = open_and_record(&mut tx, keys, actor, id).await?;
         tx.commit().await?;
         Ok(value)

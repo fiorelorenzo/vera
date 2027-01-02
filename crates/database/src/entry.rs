@@ -1,0 +1,253 @@
+//! Getting in with the mail or an outside account: the six numbers, the session of a device, and what of it is held.
+//!
+//! Whoever reads the mail of a person can get in, so a new device of a known account is held: it reads conversations at
+//! once, and neither uses passwords and connected accounts nor changes who gets in until a device from before says yes,
+//! or for [`HELD_DAYS`]. A passkey, a code and the machine the server is on hold nothing: they are not the mailbox.
+//! What a held device may do is decided by the server; here it lets in no computer and gets no token.
+
+use crate::{Database, Result, secret, words::Word};
+use sha2::{Digest, Sha256};
+use sqlx::types::Uuid;
+use vera_protocol::{AccountId, DeviceKind, SessionId};
+
+/// How long a new device waits with the delicate things closed, and how long a code guards what it was used on.
+pub const HELD_DAYS: i32 = 7;
+/// Wrong numbers that may be typed before the ones mailed are gone.
+const TRIES: i32 = 5;
+
+/// What typing six numbers came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Typed {
+    /// They were right, for this address. Typed again they are still right, while they live.
+    Right(String),
+    Wrong,
+    /// Too many wrong ones, too late, or never sent: new ones are asked for.
+    Over,
+}
+
+/// The session of a device that just entered.
+#[derive(Debug)]
+pub struct Entered {
+    pub session: SessionId,
+    pub token: String,
+    /// Until when what is delicate is closed to it, in milliseconds since 1970.
+    pub held_until: Option<i64>,
+}
+
+/// Of the numbers with their owner, so that the same six of two are not the same line.
+fn hash(asked_by: &str, code: &str) -> [u8; 32] {
+    Sha256::new()
+        .chain_update(secret::hash(asked_by))
+        .chain_update(code)
+        .finalize()
+        .into()
+}
+
+/// Six numbers, each as likely as another.
+fn six() -> String {
+    const MOST: u32 = 1_000_000;
+    loop {
+        let drawn = getrandom::u32().expect("the system gives no random numbers");
+        // Past the last whole round of the million the first ones would be more likely.
+        if drawn < u32::MAX / MOST * MOST {
+            return format!("{:06}", drawn % MOST);
+        }
+    }
+}
+
+impl Database {
+    /// Six new numbers for `email`, that only `asked_by` may type, in the place of any it asked for before. `session`
+    /// is the device they go with, when a person who is in asked for them.
+    pub async fn new_numbers(
+        &self,
+        asked_by: &str,
+        email: &str,
+        session: Option<SessionId>,
+    ) -> Result<String> {
+        let code = six();
+        sqlx::query("delete from numbers where expires_at < now()")
+            .execute(&self.gate)
+            .await?;
+        sqlx::query(
+            "insert into numbers (asked_by, email, code, tries, session_id) values ($1, $2, $3, $4, $5)
+             on conflict (asked_by) do update set email = excluded.email, code = excluded.code,
+                 tries = excluded.tries, proven = false, expires_at = excluded.expires_at",
+        )
+        .bind(secret::hash(asked_by).as_slice())
+        .bind(email)
+        .bind(hash(asked_by, &code).as_slice())
+        .bind(TRIES)
+        .bind(session.map(|session| session.0))
+        .execute(&self.gate)
+        .await?;
+        Ok(code)
+    }
+
+    /// What `typed` by `asked_by` comes to. Each wrong one counts, also when two arrive at once.
+    pub async fn type_numbers(&self, asked_by: &str, typed: &str) -> Result<Typed> {
+        let key = secret::hash(asked_by);
+        let mut tx = self.gate.begin().await?;
+        let found: Option<(String, Vec<u8>, i32)> = sqlx::query_as(
+            "select email, code, tries from numbers where asked_by = $1 and expires_at > now() for update",
+        )
+        .bind(key.as_slice())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((email, code, tries)) = found else {
+            return Ok(Typed::Over);
+        };
+        let typed = if code == hash(asked_by, typed) {
+            // Time to say what is left to say.
+            sqlx::query(
+                "update numbers set proven = true, expires_at = now() + interval '10 minutes'
+                 where asked_by = $1",
+            )
+            .bind(key.as_slice())
+            .execute(&mut *tx)
+            .await?;
+            Typed::Right(email)
+        } else if tries > 1 {
+            sqlx::query("update numbers set tries = tries - 1 where asked_by = $1")
+                .bind(key.as_slice())
+                .execute(&mut *tx)
+                .await?;
+            Typed::Wrong
+        } else {
+            sqlx::query("delete from numbers where asked_by = $1")
+                .bind(key.as_slice())
+                .execute(&mut *tx)
+                .await?;
+            Typed::Over
+        };
+        tx.commit().await?;
+        Ok(typed)
+    }
+
+    /// Spends them: what they proved was done.
+    pub async fn spend_numbers(&self, asked_by: &str) -> Result<()> {
+        sqlx::query("delete from numbers where asked_by = $1")
+            .bind(secret::hash(asked_by).as_slice())
+            .execute(&self.gate)
+            .await?;
+        Ok(())
+    }
+
+    /// The session of a device that just proved who its person is. With `known`, the word this device was given when it
+    /// signed itself out, it comes back as it left; otherwise `held` says whether it is a new one that has to wait.
+    pub async fn enter(
+        &self,
+        account: AccountId,
+        name: &str,
+        kind: DeviceKind,
+        known: Option<&str>,
+        held: bool,
+    ) -> Result<Entered> {
+        let mut tx = self.gate.begin().await?;
+        let left: Option<(Option<i64>,)> = match known {
+            Some(known) => {
+                sqlx::query_as(
+                    "delete from known_device where token = $1 and account_id = $2
+                     returning (extract(epoch from held_until) * 1000000)::bigint",
+                )
+                .bind(secret::hash(known).as_slice())
+                .bind(account.0)
+                .fetch_optional(&mut *tx)
+                .await?
+            }
+            None => None,
+        };
+        let until: Option<i64> = match left {
+            Some((until,)) => until,
+            None if held => Some(
+                sqlx::query_scalar(
+                    "select (extract(epoch from now() + make_interval(days => $1)) * 1000000)::bigint",
+                )
+                .bind(HELD_DAYS)
+                .fetch_one(&mut *tx)
+                .await?,
+            ),
+            None => None,
+        };
+        let token = secret::new();
+        let session = Uuid::now_v7();
+        let held_until: Option<i64> = sqlx::query_scalar(
+            "insert into session (id, token, account_id, name, kind, held_until)
+             values ($1, $2, $3, $4, $5, case when $6::bigint is not null then to_timestamp($6::bigint / 1000000.0) end)
+             returning case when held_until > now() then (extract(epoch from held_until) * 1000)::bigint end",
+        )
+        .bind(session)
+        .bind(secret::hash(&token).as_slice())
+        .bind(account.0)
+        .bind(name)
+        .bind(kind.word())
+        .bind(until)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Entered {
+            session: SessionId(session),
+            token,
+            held_until,
+        })
+    }
+
+    /// The device of `session` signs itself out. The word it gets brings it back as it leaves: not as a new one.
+    pub async fn leave(&self, account: AccountId, session: SessionId) -> Result<String> {
+        let token = secret::new();
+        let mut tx = self.gate.begin().await?;
+        sqlx::query(
+            "insert into known_device (token, account_id, held_until)
+             select $1, account_id, held_until from session where id = $2 and account_id = $3",
+        )
+        .bind(secret::hash(&token).as_slice())
+        .bind(session.0)
+        .bind(account.0)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("delete from session where id = $1 and account_id = $2")
+            .bind(session.0)
+            .bind(account.0)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(token)
+    }
+
+    /// A device from before says yes to a held one: what is delicate opens to it now. Gives its name; nothing when
+    /// there is no such held device, or the one that says yes is not there or is held itself.
+    pub async fn admit(
+        &self,
+        account: AccountId,
+        by: SessionId,
+        device: SessionId,
+    ) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar(
+            "update session set held_until = null
+             where id = $1 and account_id = $2 and held_until > now()
+                 and exists (select from session where id = $3 and account_id = $2 and expires_at > now()
+                     and coalesce(held_until <= now(), true))
+             returning name",
+        )
+        .bind(device.0)
+        .bind(account.0)
+        .bind(by.0)
+        .fetch_optional(&self.gate)
+        .await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn six_numbers_are_six_digits() {
+        for _ in 0..1000 {
+            let code = six();
+            assert!(
+                code.len() == 6 && code.bytes().all(|c| c.is_ascii_digit()),
+                "{code}"
+            );
+        }
+    }
+}

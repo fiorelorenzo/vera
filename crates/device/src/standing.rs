@@ -67,6 +67,12 @@ pub struct Standing {
     pub pending: Vec<Unfinished>,
     /// Copies this device keeps for other accounts, which had words that never left.
     pub kept: u32,
+    /// Goes up each time what is said of the account may have changed, as when a new device waits: it is read again.
+    pub account: u32,
+    /// The link of an invitation was opened here, and waits for the person's yes.
+    pub invited: bool,
+    /// The team just joined, said once.
+    pub joined: Option<String>,
 }
 
 impl Gate {

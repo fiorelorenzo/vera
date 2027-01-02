@@ -1,17 +1,14 @@
-//! Signing in with an account of somebody else (OpenID Connect): any provider, named by the environment. An outside
-//! account never takes over one of ours: it is joined to an account only from inside, on a page that a device of that
-//! account asked for, or opens a new account together with an invitation.
+//! Getting in with an account of somebody else (OpenID Connect): any provider, named by the environment. The app opens
+//! the system's browser here, which goes straight to the provider and back straight to the app: no page of ours in
+//! between. An address the provider checked counts like the mailbox itself, and no more.
 
 use super::{
-    AGAIN, AWAY, Ceremony, Client, Fail, GONE, Happened, NAME_NEEDED, NOT_THIS_ACCOUNT,
-    OUTSIDE_REFUSED, OUTSIDE_UNKNOWN, OUTSIDE_UNVERIFIED, PASSKEY_ONLY, back_to_app, begin, cookie,
-    entering, is_challenge, is_token, owner, pages, prove, proven, resume, set_cookie, tell,
-    waiting_app,
+    AGAIN, AWAY, Ceremony, Client, Fail, OUTSIDE_REFUSED, begin, cookie, entering, is_challenge,
+    is_token, resume, set_cookie,
 };
 use crate::{App, config};
 use anyhow::{Context, bail};
 use axum::{
-    Json,
     extract::{Query, State},
     http::{HeaderMap, HeaderName},
     response::{IntoResponse, Redirect, Response},
@@ -20,15 +17,13 @@ use openidconnect::{
     AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret, CsrfToken,
     EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce, PkceCodeChallenge,
     PkceCodeVerifier, RedirectUrl, Scope, SignatureVerificationError, TokenResponse,
-    core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata},
+    core::{CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreProviderMetadata},
     reqwest,
 };
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
 use tokio::{sync::Mutex, time::Instant};
-use vera_database::Way;
-use vera_domain::person;
-use vera_protocol::{APP_SCHEME, AccountId};
+use vera_protocol::APP_SCHEME;
 use webauthn_rs::prelude::Url;
 
 /// What a provider says of itself is read again after this long, and at once when it signs with a key we do not know.
@@ -58,10 +53,21 @@ pub struct Outside {
     found: Mutex<Option<(Instant, Option<Arc<Provider>>)>>,
 }
 
-/// Who the provider says the person is.
-struct Vouched {
-    subject: String,
+/// Who the provider says the person is, kept until the app that asked takes it.
+#[derive(Serialize, Deserialize)]
+pub struct Vouched {
+    /// Of the app that asked.
+    pub challenge: String,
+    pub subject: String,
     /// Only an address the provider checked.
+    pub email: Option<String>,
+    pub name: Option<String>,
+    pub invite: Option<String>,
+}
+
+/// What an identity token says.
+struct Claims {
+    subject: String,
     email: Option<String>,
     name: Option<String>,
 }
@@ -133,7 +139,7 @@ impl Outside {
         Ok((at, provider))
     }
 
-    async fn vouched(&self, code: String, nonce: &str, verifier: String) -> Result<Vouched, Fail> {
+    async fn claims(&self, code: String, nonce: &str, verifier: String) -> Result<Claims, Fail> {
         let (read, provider) = self.provider(None).await?;
         let tokens = provider
             .exchange_code(AuthorizationCode::new(code))
@@ -156,7 +162,7 @@ impl Outside {
             claims => claims,
         }
         .map_err(|_| OUTSIDE_REFUSED)?;
-        Ok(Vouched {
+        Ok(Claims {
             subject: claims.subject().to_string(),
             email: claims
                 .email()
@@ -170,55 +176,42 @@ impl Outside {
     }
 }
 
+/// Where the browser goes back to the app, with what went wrong.
+fn failed(fail: &Fail) -> Redirect {
+    Redirect::to(&format!("{APP_SCHEME}://signin?error={}", fail.code))
+}
+
 #[derive(Deserialize)]
 pub struct Start {
+    challenge: String,
     invite: Option<String>,
-    /// Of a new person taking an invitation, if they wrote one: otherwise the provider's.
-    name: Option<String>,
-    challenge: Option<String>,
-    /// The page that a device asked for, to join the outside account to its account.
-    page: Option<String>,
-    /// On that page, to prove with the outside account joined already that its person is there.
-    #[serde(default)]
-    prove: bool,
 }
 
-#[derive(Serialize)]
-pub struct Leave {
-    go: String,
-}
-
-/// Asked by a button and never by a link: another site could open a link after signing the browser into the provider as
-/// somebody else, who would then own the account.
-pub async fn start(
-    State(app): State<App>,
-    client: Client,
-    headers: HeaderMap,
-    Json(body): Json<Start>,
-) -> Result<([(HeaderName, String); 1], Json<Leave>), Fail> {
-    entering(&app, &client)?;
-    let outside = app.outside.as_ref().ok_or(AGAIN)?;
-    let odd = body.challenge.as_deref().is_some_and(|c| !is_challenge(c))
-        || [&body.invite, &body.page]
-            .into_iter()
-            .flatten()
-            .any(|token| !is_token(token));
-    if odd {
-        return Err(AGAIN);
-    }
-    let name = match body.name.filter(|name| !name.trim().is_empty()) {
-        Some(name) => Some(person::name(&name).ok_or(NAME_NEEDED)?.to_string()),
-        None => None,
-    };
-    if let Some(page) = &body.page {
-        if body.prove {
-            owner(&app, page).await?;
-        } else {
-            proven(&app, &headers, page).await?;
+/// The app opened the browser here: straight on to the provider, which always asks which account.
+pub async fn start(State(app): State<App>, client: Client, Query(query): Query<Start>) -> Response {
+    match away(&app, &client, query).await {
+        Ok((cookie, go)) => ([cookie], Redirect::to(&go)).into_response(),
+        Err(fail) => {
+            let back = failed(&fail);
+            // Logs what was ours.
+            let mut response = back.into_response();
+            response
+                .extensions_mut()
+                .extend(fail.into_response().extensions().clone());
+            response
         }
     }
-    if let Some(invite) = &body.invite {
-        app.db.invitation(invite).await?.ok_or(GONE)?;
+}
+
+async fn away(
+    app: &App,
+    client: &Client,
+    query: Start,
+) -> Result<((HeaderName, String), String), Fail> {
+    entering(app, client)?;
+    let outside = app.outside.as_ref().ok_or(AGAIN)?;
+    if !is_challenge(&query.challenge) {
+        return Err(AGAIN);
     }
     let (_, provider) = outside.provider(None).await?;
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
@@ -230,6 +223,8 @@ pub async fn start(
         )
         .add_scope(Scope::new("email".into()))
         .add_scope(Scope::new("profile".into()))
+        // A press there, so that a page that only sends a browser here signs nothing in by itself.
+        .add_prompt(CoreAuthPrompt::SelectAccount)
         .set_pkce_challenge(challenge)
         .url();
     let state = state.into_secret();
@@ -237,16 +232,13 @@ pub async fn start(
         state: state.clone(),
         nonce: nonce.secret().clone(),
         verifier: verifier.into_secret(),
-        invite: body.invite,
-        name,
-        challenge: body.challenge,
-        page: body.page,
-        prove: body.prove,
+        invite: query.invite.filter(|invite| is_token(invite)),
+        challenge: query.challenge,
     };
     // Named by the state the provider brings back, so that a second journey begun meanwhile does not replace this one.
-    let token = begin(&app, &ceremony).await?;
+    let token = begin(app, &ceremony).await?;
     let cookie = set_cookie(&app.public, AWAY, Some(&state), &token);
-    Ok(([cookie], Json(Leave { go: url.into() })))
+    Ok((cookie, url.into()))
 }
 
 #[derive(Deserialize)]
@@ -256,39 +248,23 @@ pub struct Back {
     state: String,
 }
 
-/// Where the provider sends the person back: a page that says how it went.
+/// Where the provider sends the person back: on to the app, with a code that only the app that asked can use.
 pub async fn back(
     State(app): State<App>,
     client: Client,
     headers: HeaderMap,
     Query(query): Query<Back>,
 ) -> Response {
-    let language = pages::language(&headers);
     match returned(&app, &client, &headers, query).await {
-        Ok(Came::Done(go, said)) => pages::done(language, &go, said).into_response(),
-        Ok(Came::Released(go, released, cookie)) => {
-            ([cookie], pages::released(language, &go, &released)).into_response()
+        Ok(code) => Redirect::to(&format!("{APP_SCHEME}://signin?outside={code}")).into_response(),
+        Err(fail) => {
+            let mut response = failed(&fail).into_response();
+            response
+                .extensions_mut()
+                .extend(fail.into_response().extensions().clone());
+            response
         }
-        Ok(Came::Proven(cookie, page)) => {
-            ([cookie], Redirect::to(&format!("/account?page={page}"))).into_response()
-        }
-        Err(fail) => pages::failed(language, fail),
     }
-}
-
-enum Came {
-    /// The link into the app, and what the page says.
-    Done(String, pages::Said),
-    /// What was born while held is gone: the link, what was removed and the leave to make a passkey.
-    Released(String, Vec<String>, (HeaderName, String)),
-    /// The person of an account page is there: back to it, with the proof.
-    Proven((HeaderName, String), String),
-}
-
-/// The name of the ceremony of this journey, as this browser keeps it.
-fn journey<'a>(app: &App, headers: &'a HeaderMap, state: &str) -> Result<&'a str, Fail> {
-    let named = cookie(headers, &app.public, AWAY, Some(state));
-    named.ok_or_else(|| AGAIN.because("no journey of this browser has that state"))
 }
 
 async fn returned(
@@ -296,102 +272,34 @@ async fn returned(
     client: &Client,
     headers: &HeaderMap,
     query: Back,
-) -> Result<Came, Fail> {
+) -> Result<String, Fail> {
     entering(app, client)?;
+    let named = cookie(headers, &app.public, AWAY, Some(&query.state))
+        .ok_or_else(|| AGAIN.because("no journey of this browser has that state"))?;
     let Ceremony::Outside {
         state,
         nonce,
         verifier,
         invite,
-        name,
         challenge,
-        page,
-        prove: proving,
-    } = resume(app, journey(app, headers, &query.state)?).await?
+    } = resume(app, named).await?
     else {
         return Err(AGAIN);
     };
-    // On an invitation's page the app that waits opened another tab.
-    let challenge = challenge.or_else(|| invite.as_ref().and_then(|_| waiting_app(app, headers)));
     let outside = app.outside.as_ref().ok_or(AGAIN)?;
     // The person said no there, or somebody made up the address that brought them here.
     let code = query
         .code
         .filter(|_| query.state == state)
         .ok_or(OUTSIDE_REFUSED)?;
-    let vouched = outside.vouched(code, &nonce, verifier).await?;
-    let way = Way::Outside {
-        issuer: outside.issuer(),
-        subject: &vouched.subject,
-    };
-    let known = app
-        .db
-        .outside_account(outside.issuer(), &vouched.subject)
-        .await?;
-    if let Some(account) = known
-        && let Some(removed) = app
-            .db
-            .signed_in_with_outside(account, outside.issuer())
-            .await?
-    {
-        // The page it may have been asked on was born since, and is gone with the rest.
-        if let Some(invite) = invite {
-            app.db.accept(&invite, account).await?;
-        }
-        let go = back_to_app(app, account, challenge).await?;
-        let (released, cookie) = super::back::released(app, account, removed, headers).await?;
-        return Ok(Came::Released(go, released, cookie));
-    }
-    if let Some(page) = page {
-        let account = owner(app, &page).await?;
-        if proving {
-            if known != Some(account) {
-                return Err(NOT_THIS_ACCOUNT);
-            }
-            // The check that counts: an account with a passkey is proved by it alone.
-            if !app.db.passkeys(account).await?.is_empty() {
-                return Err(PASSKEY_ONLY);
-            }
-            return Ok(Came::Proven(prove(app, account, &page, None).await?, page));
-        }
-        let proof = proven(app, headers, &page).await?;
-        let account = proof.account;
-        if known != Some(account) {
-            app.db.add_way(account, way, proof.token).await?;
-            tell(app, account, Happened::OutsideAdded, proof.outside);
-        }
-        let go = format!("{APP_SCHEME}://account");
-        return Ok(Came::Done(go, pages::Said::WaysChanged));
-    }
-    let account = match (known, invite) {
-        (Some(account), None) => account,
-        (Some(account), Some(invite)) => {
-            app.db.accept(&invite, account).await?;
-            account
-        }
-        (None, Some(invite)) => {
-            let email = vouched.email.ok_or(OUTSIDE_UNVERIFIED)?;
-            let account = AccountId::new();
-            let name = [name, vouched.name]
-                .iter()
-                .flatten()
-                .find_map(|name| person::name(name))
-                .or_else(|| person::name(email.split('@').next().unwrap_or_default()))
-                .ok_or(OUTSIDE_REFUSED)?
-                .to_string();
-            let language = pages::language(headers).code();
-            app.db
-                .accept_new(&invite, account, &name, language, Some(&email), way)
-                .await?;
-            account
-        }
-        (None, None) => return Err(OUTSIDE_UNKNOWN),
-    };
-    let said = if challenge.is_some() {
-        pages::Said::BackToApp
-    } else {
-        pages::Said::NowSignIn
-    };
-    let go = back_to_app(app, account, challenge).await?;
-    Ok(Came::Done(go, said))
+    let claims = outside.claims(code, &nonce, verifier).await?;
+    let vouched = serde_json::to_string(&Vouched {
+        challenge,
+        subject: claims.subject,
+        email: claims.email,
+        name: claims.name,
+        invite,
+    })
+    .map_err(Fail::fault)?;
+    Ok(app.db.keep("vouched", &vouched, None).await?)
 }

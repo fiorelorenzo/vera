@@ -276,6 +276,7 @@ mod tests {
             account: AccountId::new(),
             kind: DeviceKind::Desktop,
             lasts: Duration::ZERO,
+            held_until: None,
         };
         let seats: Vec<_> = (0..IN_ALL)
             .map(|_| shared.seat(somebody(), (1, "more")).unwrap())

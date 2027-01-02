@@ -80,9 +80,9 @@ impl Models {
         account: SecretId,
     ) -> Result<bool, vera_database::Error> {
         let accounts = db.provider_accounts(person).await?;
-        Ok(accounts.iter().any(|a| {
-            a.id != account && a.provider == provider && !a.held && self.fault(a).is_none()
-        }))
+        Ok(accounts
+            .iter()
+            .any(|a| a.id != account && a.provider == provider && self.fault(a).is_none()))
     }
 
     /// What a job runs on, of the person's `accounts`.
@@ -94,12 +94,9 @@ impl Models {
         agent_model: Option<&str>,
         listed: &Listed,
     ) -> Plan {
-        // What was closed when the account was come back to by mail serves nobody.
-        let accounts: Vec<&ProviderAccount> = accounts.iter().filter(|a| !a.held).collect();
         // One at its limit still serves its provider: the model service says when it comes back.
         let usable: Vec<&ProviderAccount> = accounts
             .iter()
-            .copied()
             .filter(|a| matches!(self.fault(a), None | Some(Fault::Limited { .. })))
             .collect();
         let mut providers: Vec<String> = usable.iter().map(|a| a.provider.clone()).collect();
@@ -108,7 +105,7 @@ impl Models {
         let free = |a: &&ProviderAccount| self.fault(a).is_none();
         let theirs = agent_model.and_then(|model| {
             let provider = model.split_once('/')?.0;
-            let mine = accounts.iter().copied().filter(|a| a.provider == provider);
+            let mine = accounts.iter().filter(|a| a.provider == provider);
             // The agent's model, while an account of its provider is free, or none of any other is either.
             let serves = mine.clone().any(|a| self.fault(a).is_none())
                 || providers.iter().any(|p| p == provider) && !usable.iter().any(free);

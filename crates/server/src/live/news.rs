@@ -19,6 +19,8 @@ pub enum Job {
     Nows,
     /// The agents and computers of the person.
     Team,
+    /// A device of the person is new and held, or no longer is.
+    Devices,
 }
 
 #[derive(Default)]
@@ -34,6 +36,7 @@ pub struct News {
     now: HashSet<ConversationId>,
     nows: bool,
     team: bool,
+    devices: bool,
 }
 
 impl News {
@@ -73,6 +76,7 @@ impl News {
                 self.now.insert(conversation);
             }
             Note::Computer { account: whose, .. } if whose == account => self.team = true,
+            Note::Held { account: whose } if whose == account => self.devices = true,
             Note::Agent {
                 account: whose,
                 space,
@@ -123,6 +127,7 @@ impl News {
             && self.now.is_empty()
             && !self.nows
             && !self.team
+            && !self.devices
     }
 
     /// The next thing to do: what a person sees first, then events, which say what the pieces belong to.
@@ -138,6 +143,9 @@ impl News {
         if let Some(&conversation) = self.listed.iter().next() {
             self.listed.remove(&conversation);
             return Some(Job::Changed(conversation));
+        }
+        if std::mem::take(&mut self.devices) {
+            return Some(Job::Devices);
         }
         if std::mem::take(&mut self.team) {
             return Some(Job::Team);
@@ -166,6 +174,7 @@ impl News {
             }
             Job::Nows => self.nows = true,
             Job::Team => self.team = true,
+            Job::Devices => self.devices = true,
             Job::Piece(conversation, message, from, upto) => {
                 // Not over a newer answer's, and not while the conversation has to be asked again.
                 let newer = self

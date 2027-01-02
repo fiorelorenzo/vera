@@ -84,10 +84,6 @@ pub struct ProviderAccount {
     pub made_at: i64,
     /// The name the person gave it.
     pub label: Option<String>,
-    /// Put there before the account was come back to by mail, and not opened for now.
-    pub held: bool,
-    /// When a person put the credential there, in microseconds since 1970.
-    credential_at: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -105,7 +101,6 @@ struct Row {
     limited_until: Option<i64>,
     version: i32,
     made_at: i64,
-    credential_at: i64,
 }
 
 impl Row {
@@ -124,8 +119,6 @@ impl Row {
             limited_until: self.limited_until,
             version: self.version,
             made_at: self.made_at,
-            held: false,
-            credential_at: self.credential_at,
         })
     }
 }
@@ -138,8 +131,7 @@ macro_rules! listed {
                     coalesce(ends_at <= now(), false) as ended, lost,
                     case when limited_until > now() then (extract(epoch from limited_until) * 1000)::bigint end
                         as limited_until,
-                    version, (extract(epoch from made_at) * 1000)::bigint as made_at,
-                    (extract(epoch from credential_at) * 1000000)::bigint as credential_at
+                    version, (extract(epoch from made_at) * 1000)::bigint as made_at
              from provider_account where account_id = me() ",
             $rest
         )
@@ -231,36 +223,27 @@ impl Database {
             .bind(connect.provider)
             .execute(&mut *tx)
             .await?;
-        // While the account is held, nothing of before is written over: what is signed in to again becomes another
-        // account, and naming the old one is refused.
-        let since = self.held_since(actor).await?;
         let found: Option<Uuid> = match connect.replaces {
-            Some(id) => {
-                let (found, put): (Uuid, i64) = sqlx::query_as(
-                    "select id, (extract(epoch from credential_at) * 1000000)::bigint from provider_account
+            Some(id) => Some(
+                sqlx::query_scalar(
+                    "select id from provider_account
                      where id = $1 and account_id = me() and provider = $2 for update",
                 )
                 .bind(id.0)
                 .bind(connect.provider)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or(Error::No(Refusal::Unknown))?;
-                if since.is_some_and(|since| put < since) {
-                    return Err(Error::Held);
-                }
-                Some(found)
-            }
+                .ok_or(Error::No(Refusal::Unknown))?,
+            ),
             None => {
                 sqlx::query_scalar(
                     "select id from provider_account
                      where account_id = me() and provider = $1 and who = $2 and kind = $3
-                         and ($4::bigint is null or credential_at >= to_timestamp($4::bigint / 1000000.0))
                      order by made_at limit 1 for update",
                 )
                 .bind(connect.provider)
                 .bind(connect.who)
                 .bind(connect.connected.word())
-                .bind(since)
                 .fetch_optional(&mut *tx)
                 .await?
             }
@@ -271,7 +254,7 @@ impl Database {
                 sqlx::query(
                     "update provider_account
                      set way = $2, kind = $3, who = $4, lost = null, limited_until = null,
-                         renewing_until = null, version = version + 1, credential_at = clock_timestamp()
+                         renewing_until = null, version = version + 1
                      where id = $1",
                 )
                 .bind(id)
@@ -316,17 +299,7 @@ impl Database {
         let rows: Vec<Row> = sqlx::query_as(listed!("order by made_at, id"))
             .fetch_all(&mut *tx)
             .await?;
-        let mut accounts: Vec<ProviderAccount> =
-            rows.into_iter().map(Row::read).collect::<Result<_>>()?;
-        drop(tx);
-        if !accounts.is_empty()
-            && let Some(since) = self.held_since(actor).await?
-        {
-            for account in &mut accounts {
-                account.held = account.credential_at < since;
-            }
-        }
-        Ok(accounts)
+        rows.into_iter().map(Row::read).collect()
     }
 
     pub async fn provider_account(
@@ -351,21 +324,13 @@ impl Database {
     ) -> Result<Plain> {
         let mut tx = self.seen_by(actor).await?;
         // A secret of another kind is not opened here.
-        let put: i64 = sqlx::query_scalar(
-            "select (extract(epoch from credential_at) * 1000000)::bigint from provider_account
-             where id = $1 and account_id = me()",
+        let mine: Option<bool> = sqlx::query_scalar(
+            "select true from provider_account where id = $1 and account_id = me()",
         )
         .bind(id.0)
         .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(Error::No(Refusal::Unknown))?;
-        if self
-            .held_since(actor)
-            .await?
-            .is_some_and(|since| put < since)
-        {
-            return Err(Error::Held);
-        }
+        .await?;
+        mine.ok_or(Error::No(Refusal::Unknown))?;
         let value = secrets::open_and_record(&mut tx, keys, actor, id).await?;
         tx.commit().await?;
         Ok(value)
@@ -378,21 +343,7 @@ impl Database {
         id: SecretId,
         label: Option<&str>,
     ) -> Result<()> {
-        let since = self.held_since(actor).await?;
         let mut tx = self.seen_by(actor).await?;
-        if let Some(since) = since {
-            let before: bool = sqlx::query_scalar(
-                "select exists(select from provider_account where id = $1 and account_id = me()
-                     and credential_at < to_timestamp($2::bigint / 1000000.0))",
-            )
-            .bind(id.0)
-            .bind(since)
-            .fetch_one(&mut *tx)
-            .await?;
-            if before {
-                return Err(Error::Held);
-            }
-        }
         let named = sqlx::query(
             "update provider_account set label = $2 where id = $1 and account_id = me()",
         )

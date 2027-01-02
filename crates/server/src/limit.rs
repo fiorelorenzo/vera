@@ -1,7 +1,8 @@
 //! How often something may be done. Each process counts for itself.
 //!
 //! A limit is on whoever does the thing: an address on the network for who is not signed in, an account for who is.
-//! Never on what they name, such as the address of a mailbox, or anybody could use it up to keep somebody else out.
+//! Never on what they name, or anybody could use it up to keep somebody else out. The one exception is a mailbox that
+//! numbers are sent to: without it, anybody could fill it with mails and guess at them for ever.
 
 use std::{
     collections::HashMap,
@@ -85,15 +86,24 @@ pub enum Doing {
     AskingForPages(AccountId),
     /// Each sign-in to a model provider is a process of the account service.
     SigningIn(AccountId),
-    /// A recovery code typed, or a mail asked for, by somebody who lost every way in.
+    /// A recovery code typed by somebody who has no mailbox any more.
     ComingBack(IpAddr),
+    /// Numbers asked for by mail: each request is a mail to somebody.
+    AskingNumbers(IpAddr),
+    /// Numbers sent to one mailbox, whoever asks: each set may be guessed at a few times.
+    NumbersTo(String),
 }
 
 impl Doing {
     fn by_address(&self) -> bool {
         matches!(
             self,
-            Self::Entering(_) | Self::AskingToJoin(_) | Self::Waiting(_) | Self::ComingBack(_)
+            Self::Entering(_)
+                | Self::AskingToJoin(_)
+                | Self::Waiting(_)
+                | Self::ComingBack(_)
+                | Self::AskingNumbers(_)
+                | Self::NumbersTo(_)
         )
     }
 
@@ -108,6 +118,10 @@ impl Doing {
             Self::AskingForPages(_) => (10.0, 2.0),
             Self::SigningIn(_) => (10.0, 2.0),
             Self::ComingBack(_) => (10.0, 1.0),
+            Self::AskingNumbers(_) => (10.0, 0.5),
+            // Five at once for a mail that is slow or lost, then one every twenty minutes: with five tries each, at
+            // most 360 guesses a day at one mailbox, of a million.
+            Self::NumbersTo(_) => (5.0, 0.05),
         };
         Rate {
             burst,

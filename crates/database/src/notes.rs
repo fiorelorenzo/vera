@@ -64,6 +64,8 @@ pub enum Note {
     },
     /// The model this person wants to decide in auto changed.
     Judge { account: AccountId },
+    /// A device of this person is new and held, or no longer is.
+    Held { account: AccountId },
     /// A person asked something of the computer that has the conversation. A nil id: none has it.
     Command {
         computer: ComputerId,
@@ -136,6 +138,9 @@ impl Note {
                 conversation: ConversationId(id()?),
             },
             "judge" => Self::Judge {
+                account: AccountId(id()?),
+            },
+            "held" => Self::Held {
                 account: AccountId(id()?),
             },
             "command" => Self::Command {

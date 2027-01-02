@@ -57,10 +57,6 @@ enum Command {
         /// Of the mail and of the page it opens, `it` or `en`.
         #[arg(long, default_value = "en")]
         language: String,
-        /// Prints the link of the invitation instead of mailing it. For a server on this machine only, whose person
-        /// sets it up and has no mail server.
-        #[arg(long)]
-        link: bool,
     },
     /// Takes back an invitation to open an account of one's own.
     Uninvite {
@@ -138,26 +134,7 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!("the database is up to date");
         }
         Command::Serve { listen } => serve(listen).await?,
-        Command::Invite {
-            email,
-            language,
-            link: false,
-        } => invite(&email, &language).await?,
-        Command::Invite {
-            email,
-            language,
-            link: true,
-        } => {
-            local("invite --link")?;
-            let language = words::Language::from_code(&language)
-                .context("the language is it or en")?
-                .code();
-            let email = mail::address(&email).context("not a mail address")?;
-            let (_, token) = database().await?.invite_account(email).await?;
-            let link = config::Public::from_env()?.invitation(&token);
-            // Without it the page would take the browser's language, which may not be the person's.
-            println!("{link}?lang={language}");
-        }
+        Command::Invite { email, language } => invite(&email, &language).await?,
         Command::Uninvite { email } => {
             if !database()
                 .await?
@@ -332,7 +309,6 @@ async fn serve(listen: Vec<SocketAddr>) -> anyhow::Result<()> {
         models: models.clone(),
         update: update.map(Arc::new),
     };
-    tokio::spawn(accounts::send_links(app.clone()));
     let mut serving = JoinSet::new();
     #[cfg(unix)]
     if let Some(listener) = owner {

@@ -1,8 +1,9 @@
 //! What the app asks, with the token of its session in `Authorization` as on `/live`.
 
 use super::{
-    Client, Fail, ForAccount, GONE, Happened, MAIL_FAILED, NAME_NEEDED, NO_MAIL, NOT_ALLOWED,
-    NOT_AN_ADDRESS, Returning, SIGNED_OUT, UNKNOWN, entering, may, tell,
+    Client, Fail, ForDevice, GONE, HELD, Happened, MAIL_FAILED, NAME_NEEDED, NO_MAIL, NOT_ALLOWED,
+    NOT_AN_ADDRESS, NUMBERS_OVER, Returning, SIGNED_OUT, UNKNOWN, WRONG_NUMBERS, entering, may,
+    passkey::Made, tell,
 };
 use crate::{App, limit::Doing, mail, words::Language};
 use anyhow::Context;
@@ -15,13 +16,13 @@ use axum::{
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::net::IpAddr;
-use vera_database::{Error, Join, Session};
+use vera_database::{Error, Join, Session, Typed};
 use vera_domain::person;
 use vera_protocol::{
-    Account, AccountId, Approve, Approved, AskJoin, AskedBack, ComputerId, DeviceSession, Exchange,
-    Invite, InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Missing, NewSession,
-    OutsideAccount, Page, PendingInvite, PermissionSettings, Permissions, Refusal, SessionId,
-    SignedOut, SpaceId, Unshare,
+    Account, AccountId, Approve, Approved, AskJoin, Code, Codes, ComputerId, DeviceKind,
+    DeviceSession, Exchange, Invite, InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Left,
+    Missing, NewSession, Page, Passkey, PendingInvite, PermissionSettings, Permissions, Refusal,
+    SessionId, SignedOut, SpaceId, Unshare,
 };
 
 /// Whoever holds the token of a session.
@@ -40,6 +41,22 @@ impl FromRequestParts<App> for Signed {
     }
 }
 
+/// Whoever is signed in on a device that is not held: what changes who gets in, what computers and agents may reach,
+/// and what uses passwords or connected accounts asks for one.
+pub struct Trusted(pub Session);
+
+impl FromRequestParts<App> for Trusted {
+    type Rejection = Fail;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Fail> {
+        let Signed(session) = Signed::from_request_parts(parts, app).await?;
+        match session.held_until {
+            Some(_) => Err(HELD),
+            None => Ok(Self(session)),
+        }
+    }
+}
+
 pub async fn exchange(
     State(app): State<App>,
     client: Client,
@@ -54,8 +71,9 @@ pub async fn exchange(
         return Err(GONE);
     }
     app.db.take("return", &body.code).await?.ok_or(GONE)?;
+    // A passkey or a code brought them here, and not the mailbox: nothing is held.
     let (_, token) = app.db.open_session(account, name, body.kind).await?;
-    tell(&app, account, Happened::DeviceSignedIn(name.into()), false);
+    tell(&app, account, Happened::DeviceSignedIn(name.into()));
     Ok(Json(NewSession { token, account }))
 }
 
@@ -65,13 +83,17 @@ pub async fn permissions(
     Signed(me): Signed,
 ) -> Result<Json<PermissionSettings>, Fail> {
     let defaults = app.db.permission_defaults(me.account).await?;
-    let models = crate::models::offered(&app, &me).await;
+    // Asking the accounts which models they have uses them.
+    let models = match me.held_until {
+        Some(_) => Vec::new(),
+        None => crate::models::offered(&app, &me).await,
+    };
     Ok(Json(PermissionSettings { defaults, models }))
 }
 
 pub async fn set_permissions(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Json(defaults): Json<Permissions>,
 ) -> Result<StatusCode, Fail> {
     app.db
@@ -88,26 +110,34 @@ pub async fn seen(client: Client) -> Json<IpAddr> {
 
 pub async fn account(State(app): State<App>, Signed(me): Signed) -> Result<Json<Account>, Fail> {
     let info = app.db.account(me.account).await?.ok_or(SIGNED_OUT)?;
-    let outside = app.outside.as_ref().map(|outside| OutsideAccount {
-        provider: outside.name.clone(),
-        joined: info.issuers.iter().any(|issuer| issuer == outside.issuer()),
-    });
     let standing = app.db.standing(me.account).await?;
+    let sessions = app.db.sessions(me.account, me.id).await?;
+    let outside = app.outside.as_ref().map(|outside| outside.issuer());
+    let joined = info.issuers.iter().any(|issuer| Some(&**issuer) == outside);
+    // From elsewhere one gets in with the mail, an outside account or a passkey.
+    let reached = !info.email.is_empty() && (app.mail.is_some() || app.outside.is_some());
+    let another = me.held_until.is_some()
+        && sessions.iter().any(|other| {
+            !other.current && other.held_until.is_none() && other.kind != DeviceKind::Program
+        });
+    let waiting = match me.held_until {
+        Some(_) => Vec::new(),
+        None => sessions
+            .into_iter()
+            .filter(|other| other.held_until.is_some())
+            .collect(),
+    };
     Ok(Json(Account {
-        codes_left: standing.codes_left,
-        asked_back: standing.asked.map(|asked| AskedBack {
-            asked_at: asked.asked_at,
-            ready_at: asked.ready_at,
-            address: asked.address,
-            browser: asked.browser,
-        }),
-        held_until: standing.held_until,
-        code_used_at: standing.code_used_at,
         id: me.account,
         name: info.name,
         email: info.email,
         passkeys: info.passkeys,
-        outside,
+        local: info.passkeys == 0 && !joined && !reached,
+        codes_left: standing.codes_left,
+        code_used_at: standing.code_used_at,
+        held_until: me.held_until,
+        another,
+        waiting,
     }))
 }
 
@@ -118,17 +148,18 @@ pub async fn devices(
     Ok(Json(app.db.sessions(me.account, me.id).await?))
 }
 
-/// Signing out: the connections of the session are closed by whoever serves them, at once.
-pub async fn sign_out_this(State(app): State<App>, Signed(me): Signed) -> Result<StatusCode, Fail> {
-    app.db.sign_out(me.account, me.id).await?;
-    Ok(StatusCode::NO_CONTENT)
+/// Signing out: the connections of the session are closed by whoever serves them, at once. The device keeps a word to
+/// come back with, as it leaves: held or not.
+pub async fn sign_out_this(State(app): State<App>, Signed(me): Signed) -> Result<Json<Left>, Fail> {
+    let device = app.db.leave(me.account, me.id).await?;
+    Ok(Json(Left { device }))
 }
 
 /// Signing another device out answers with the computers it had let in, which stay: whoever held it may have let in
 /// one of their own.
 pub async fn sign_out(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<SessionId>,
 ) -> Result<Json<SignedOut>, Fail> {
     let computers = app.db.sign_out(me.account, id).await?.ok_or(UNKNOWN)?;
@@ -137,16 +168,141 @@ pub async fn sign_out(
 
 pub async fn sign_out_others(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
 ) -> Result<Json<SignedOut>, Fail> {
     let computers = app.db.sign_out_others(me.account, me.id).await?;
     Ok(Json(SignedOut { computers }))
 }
 
+/// A yes from a device of before: the new one may use passwords and connected accounts.
+pub async fn admit(
+    State(app): State<App>,
+    Trusted(me): Trusted,
+    Path(id): Path<SessionId>,
+) -> Result<StatusCode, Fail> {
+    let name = app.db.admit(me.account, me.id, id).await?.ok_or(UNKNOWN)?;
+    tell(&app, me.account, Happened::Admitted(name));
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A page for the browser of this device that keeps its fingerprint.
+pub async fn finger_page(State(app): State<App>, Trusted(me): Trusted) -> Result<Json<Page>, Fail> {
+    may(&app, Doing::AskingForPages(me.account))?;
+    let state = serde_json::to_string(&ForDevice {
+        account: me.account,
+        session: me.id,
+    })
+    .map_err(Fail::fault)?;
+    let page = app.db.keep("finger-page", &state, Some(me.id)).await?;
+    Ok(Json(Page {
+        url: format!("{}/finger?page={page}", app.public.origin),
+    }))
+}
+
+/// The app that asked for the page takes what was made on it, from its own device.
+pub async fn save_finger(
+    State(app): State<App>,
+    Trusted(me): Trusted,
+    Json(body): Json<Code>,
+) -> Result<StatusCode, Fail> {
+    let kept = app.db.look("finger", &body.code).await?.ok_or(GONE)?;
+    let made: Made = serde_json::from_str(&kept).map_err(Fail::fault)?;
+    if made.account != me.account || made.session != me.id {
+        return Err(GONE);
+    }
+    app.db.take("finger", &body.code).await?.ok_or(GONE)?;
+    if !app
+        .db
+        .add_passkey(me.account, me.id, &made.id, &made.key)
+        .await?
+    {
+        return Err(GONE);
+    }
+    tell(&app, me.account, Happened::PasskeyAdded);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn passkeys(
+    State(app): State<App>,
+    Signed(me): Signed,
+) -> Result<Json<Vec<Passkey>>, Fail> {
+    let list = app.db.passkey_list(me.account).await?;
+    Ok(Json(
+        list.into_iter()
+            .map(|passkey| Passkey {
+                id: BASE64_URL_SAFE_NO_PAD.encode(passkey.id),
+                made_at: passkey.made_at,
+                used_at: passkey.used_at,
+            })
+            .collect(),
+    ))
+}
+
+pub async fn remove_passkey(
+    State(app): State<App>,
+    Trusted(me): Trusted,
+    Path(id): Path<String>,
+) -> Result<StatusCode, Fail> {
+    let id = BASE64_URL_SAFE_NO_PAD.decode(id).map_err(|_| UNKNOWN)?;
+    app.db
+        .remove_passkey(me.account, me.id, &id)
+        .await
+        .map_err(|error| match error {
+            Error::No(_) => UNKNOWN,
+            error => error.into(),
+        })?;
+    tell(&app, me.account, Happened::PasskeyRemoved);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Who alone may type the numbers that prove a person again: the device that asked for them.
+fn codes_asked_by(session: SessionId) -> String {
+    format!("codes {}", session.0)
+}
+
+/// Six numbers to the account's mailbox, before new codes: a device left open is not enough to make them.
+pub async fn ask_codes(State(app): State<App>, Trusted(me): Trusted) -> Result<StatusCode, Fail> {
+    let mail = app.mail.as_ref().ok_or(NO_MAIL)?;
+    let info = app.db.account(me.account).await?.ok_or(SIGNED_OUT)?;
+    if info.email.is_empty() {
+        return Err(NO_MAIL);
+    }
+    may(&app, Doing::NumbersTo(info.email.to_lowercase()))?;
+    let code = app
+        .db
+        .new_numbers(&codes_asked_by(me.id), &info.email, Some(me.id))
+        .await?;
+    let language = Language::from_code(&info.language).unwrap_or(Language::English);
+    if let Err(error) = mail.numbers(&info.email, language, &code).await {
+        tracing::warn!("the numbers for new codes were not sent: {error:#}");
+        return Err(MAIL_FAILED);
+    }
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// New recovery codes, which cancel the ones before, once the numbers prove that the person is there.
+pub async fn make_codes(
+    State(app): State<App>,
+    Trusted(me): Trusted,
+    Json(body): Json<Code>,
+) -> Result<Json<Codes>, Fail> {
+    may(&app, Doing::AskingForPages(me.account))?;
+    let asked = codes_asked_by(me.id);
+    match app.db.type_numbers(&asked, &body.code).await? {
+        Typed::Right(_) => {}
+        Typed::Wrong => return Err(WRONG_NUMBERS),
+        Typed::Over => return Err(NUMBERS_OVER),
+    }
+    let codes = app.db.new_codes(me.account).await?;
+    app.db.spend_numbers(&asked).await?;
+    tell(&app, me.account, Happened::CodesMade);
+    Ok(Json(Codes { codes }))
+}
+
 /// Takes one of the person's computers away, at once: as when the device that let it in is signed out.
 pub async fn remove_computer(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<ComputerId>,
 ) -> Result<StatusCode, Fail> {
     if app.db.remove_computer(me.account, id).await? {
@@ -159,7 +315,7 @@ pub async fn remove_computer(
 /// Takes a folder back from one of the person's computers.
 pub async fn unshare(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<ComputerId>,
     Json(body): Json<Unshare>,
 ) -> Result<StatusCode, Fail> {
@@ -169,19 +325,6 @@ pub async fn unshare(
     } else {
         Err(UNKNOWN)
     }
-}
-
-/// A page to add a way of signing in, for the browser of this device.
-pub async fn page(State(app): State<App>, Signed(me): Signed) -> Result<Json<Page>, Fail> {
-    may(&app, Doing::AskingForPages(me.account))?;
-    let state = serde_json::to_string(&ForAccount {
-        account: me.account,
-    })
-    .map_err(Fail::fault)?;
-    let page = app.db.keep("page", &state, Some(me.id)).await?;
-    Ok(Json(Page {
-        url: format!("{}/account?page={page}", app.public.origin),
-    }))
 }
 
 pub async fn ask_to_join(
@@ -246,7 +389,7 @@ fn shown(missing: Missing) -> Missing {
 /// here that can be guessed, and each look counts.
 pub async fn look(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Json(body): Json<JoinCode>,
 ) -> Result<Json<JoinAsking>, Fail> {
     may(&app, Doing::Approving(me.account))?;
@@ -263,19 +406,19 @@ pub async fn look(
 
 pub async fn approve(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Json(body): Json<Approve>,
 ) -> Result<Json<Approved>, Fail> {
     let name = app.db.approve(me.id, body.request).await?.ok_or(GONE)?;
     let happened = Happened::ComputerLetIn(name.clone());
-    tell(&app, me.account, happened, false);
+    tell(&app, me.account, happened);
     Ok(Json(Approved { name }))
 }
 
 /// The no to the computer that was looked at: its code lets nothing in any more.
 pub async fn refuse(
     State(app): State<App>,
-    Signed(_): Signed,
+    Trusted(_): Trusted,
     Json(body): Json<Approve>,
 ) -> Result<StatusCode, Fail> {
     if app.db.refuse_join(body.request).await? {
@@ -298,7 +441,7 @@ fn refused(error: Error) -> Fail {
 /// that address has an account.
 pub async fn invite(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(space): Path<SpaceId>,
     Json(body): Json<Invite>,
 ) -> Result<StatusCode, Fail> {
@@ -360,7 +503,7 @@ pub async fn invites(
 
 pub async fn take_back(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<InviteId>,
 ) -> Result<StatusCode, Fail> {
     app.db.take_back(me.account, id).await.map_err(refused)?;
