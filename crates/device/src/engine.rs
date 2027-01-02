@@ -742,8 +742,16 @@ impl Engine {
                     self.now.insert(conversation, now);
                     Ok(())
                 }
-                ToDevice::Team { agents, computers } => {
-                    self.team = Team { agents, computers };
+                ToDevice::Team {
+                    agents,
+                    computers,
+                    programs,
+                } => {
+                    self.team = Team {
+                        agents,
+                        computers,
+                        programs,
+                    };
                     self.store.write(|copy| copy.team(&self.team))
                 }
                 ToDevice::Unknown => Ok(()),

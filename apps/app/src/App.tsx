@@ -105,7 +105,7 @@ function fading(node: HTMLDivElement | null) {
 export function App({ connectNow }: { connectNow: boolean }) {
 	const say = useWords(all);
 	const [list, setList] = useState<Listing>();
-	const [team, setTeam] = useState<Team>({ agents: [], computers: [] });
+	const [team, setTeam] = useState<Team>({ agents: [], computers: [], programs: [] });
 	const [core, setCore] = useState<{ limits: Limits; drafts: Drafts }>();
 	const [drafted, setDrafted] = useState<ReadonlySet<Field>>(new Set());
 	const [stopped, setStopped] = useState<Why>();
@@ -557,6 +557,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 									<Today
 										list={list}
 										agents={team.agents}
+										programs={team.programs}
 										connection={connection}
 										onOpen={(id) => open({ talk: id })}
 										onUnsent={openJobs}

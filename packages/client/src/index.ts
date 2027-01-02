@@ -28,6 +28,7 @@ export type { Listing } from "./generated/Listing";
 export type { Message } from "./generated/Message";
 export type { MessageId } from "./generated/MessageId";
 export type { Problem } from "./generated/Problem";
+export type { ProgramDevice } from "./generated/ProgramDevice";
 export type { Reach } from "./generated/Reach";
 export type { Refusal } from "./generated/Refusal";
 export type { Returned } from "./generated/Returned";

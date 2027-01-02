@@ -4,28 +4,30 @@
 
 mod home;
 mod live;
-mod loopback;
 mod talk;
 
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::process::{ExitCode, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout};
 use uuid::Uuid;
-use vera_device::{Access, AccessNote, Connection, Failure, Gate};
+use vera_device::{Access, AccessNote, Connection, Failure, Gate, Owner};
 use vera_domain::conversation::{Did, State, Work};
 use vera_protocol::{
     ActionId, Ask, Asked, Computer, ComputerId, ConversationId, Decision, FromDevice, JobFolder,
     MessageId, Mode, Permissions, Query, Reach, Refusal, Reply, RequestId, SpaceKind,
 };
 
-use crate::home::Home;
-use crate::live::{Live, NO_LINE, gate, not_in};
+use crate::home::{Home, Settings};
+use crate::live::{Live, NO_LINE, gate, gate_by, not_in};
 use crate::talk::{Cut, Standing, line, open_requests, standing, timeline};
 
 /// Why a command did not end well, and the code it exits with.
@@ -130,17 +132,21 @@ enum Verdict {
 
 #[derive(Subcommand)]
 enum Does {
-    /// Signs in as one more device of the person, through the browser.
+    /// Signs in as one more device of the person: by the door of an install on this machine, or through the browser
+    /// to a server.
     SignIn {
-        server: String,
+        #[arg(required_unless_present = "install")]
+        server: Option<String>,
+        /// Vera is installed on this machine, with its data in this folder, or in the usual one.
+        #[arg(long, conflicts_with_all = ["server", "link"], num_args = 0..=1)]
+        install: Option<Option<PathBuf>>,
         /// How the person's devices list this one.
         #[arg(long)]
         name: Option<String>,
         /// Put before the title of every conversation started here.
         #[arg(long)]
         mark: Option<String>,
-        /// The `com.letsrebase.vera://signin?code=...` link the sign-in page ends on. Not needed for a server on this
-        /// machine, whose page brings the answer back by itself.
+        /// The `com.letsrebase.vera://signin?code=...` link the sign-in page ends on.
         #[arg(long)]
         link: Option<String>,
     },
@@ -264,10 +270,14 @@ async fn run(does: Does, out: &Out) -> Result<u8, Stop> {
     match does {
         Does::SignIn {
             server,
+            install,
             name,
             mark,
             link,
-        } => sign_in(&home, out, server, name, mark, link).await,
+        } => match server {
+            Some(server) => sign_in(&home, out, server, name, mark, link).await,
+            None => sign_in_here(&home, out, install.flatten(), name, mark).await,
+        },
         Does::SignOut => sign_out(&home, out).await,
         Does::Agents => agents(&home, out).await,
         Does::List => list(&home, out).await,
@@ -356,14 +366,13 @@ fn remove(folder: &std::path::Path) -> Result<(), Stop> {
     }
 }
 
-async fn sign_in(
+/// Takes the turn to sign in and keeps what the command was told, when nobody is signed in here yet.
+async fn to_sign_in(
     home: &Home,
-    out: &Out,
-    server: String,
+    server: &str,
     name: Option<String>,
     mark: Option<String>,
-    link: Option<String>,
-) -> Result<u8, Stop> {
+) -> Result<(File, Settings), Stop> {
     let turn = home.turn().await?;
     let before = gate(home, false).await?;
     if *before.access().borrow() == Access::SignedIn {
@@ -373,8 +382,7 @@ async fn sign_in(
     }
     drop(before);
     let mut settings = home.settings()?;
-    let server = server.trim_end_matches('/').to_owned();
-    settings.server = Some(server.clone());
+    settings.server = Some(server.into());
     if let Some(name) = name {
         settings.name = name;
     }
@@ -382,67 +390,108 @@ async fn sign_in(
         settings.mark = mark;
     }
     home.keep(&settings)?;
-    let mut gate = gate(home, false).await?;
-    let mut turn = turn;
-    let mut browser = None;
-    let link = match link {
-        Some(link) => link,
-        None => {
-            let address = gate.sign_in("en", "light").await?;
-            // A server for development on this machine brings the answer back by itself.
-            let mut back = None;
-            if loopback::is(&server) {
-                let listener = loopback::Listener::open().await?;
-                let taken = gate.sign_in_back(&address, &listener.address).await?;
-                back = taken.map(|address| (address, listener));
-            }
-            let Some((address, listener)) = back else {
-                let next = format!("vera-line sign-in {server} --link '<link>'");
-                browse(&address);
-                out.say(
-                    &json!({ "open": address, "then": next }),
-                    format!(
-                        "Open this address and sign in:\n{address}\n\n\
-                         Then copy the address of the button that opens Vera, and within five minutes run:\n{next}"
-                    ),
-                );
-                return Ok(DONE);
-            };
-            browse(&address);
-            out.say(
-                &json!({ "open": address, "waiting": true }),
-                format!("Open this address on this machine and sign in:\n{address}\n\nWaiting."),
-            );
-            // Nothing is held while the person gets to it: other commands, and `--link`, can run.
-            drop((gate, turn));
-            let (link, asking) = listener.answer().await?;
-            turn = home.turn().await?;
-            gate = self::gate(home, false).await?;
-            browser = Some(asking);
-            link
-        }
-    };
-    let account = async {
-        entered(&gate, &link).await?;
-        // A copy of an earlier session has nothing to say to this one.
-        remove(&home.copy(true))?;
-        let mut live = Live::over(gate.clone(), turn).await?;
-        live.settle().await?;
-        Ok::<_, Stop>(gate.account().await?)
-    }
-    .await;
-    // The page says whose account it was, which a code sent by somebody else would not match.
-    if let Some(browser) = browser {
-        browser
-            .tell(account.as_ref().ok().map(|account| account.email.as_str()))
-            .await;
-    }
-    let account = account?;
+    Ok((turn, settings))
+}
+
+/// Once there is a session: the copy is caught up, and the command says as whom.
+async fn signed_in(
+    home: &Home,
+    out: &Out,
+    gate: Arc<Gate>,
+    turn: File,
+    settings: &Settings,
+) -> Result<u8, Stop> {
+    // A copy of an earlier session has nothing to say to this one.
+    remove(&home.copy(true))?;
+    let mut live = Live::over(gate.clone(), turn).await?;
+    live.settle().await?;
+    let account = gate.account().await?;
     out.say(
-        &json!({ "signed_in": account.email, "name": settings.name, "server": server }),
-        format!("signed in as {} ({})", account.name, account.email),
+        &json!({
+            "signed_in": account.name,
+            "email": account.email,
+            "name": settings.name,
+            "server": settings.server,
+        }),
+        format!("signed in as {}, listed as {}", account.name, settings.name),
     );
     Ok(DONE)
+}
+
+/// Gets in by the door an install opens to whoever runs as its person, into the account they made.
+async fn sign_in_here(
+    home: &Home,
+    out: &Out,
+    folder: Option<PathBuf>,
+    name: Option<String>,
+    mark: Option<String>,
+) -> Result<u8, Stop> {
+    #[derive(Deserialize)]
+    struct Install {
+        port: u16,
+    }
+    let folder = folder
+        .or_else(home::install)
+        .ok_or_else(|| Stop::failed("say where Vera is installed: --install <folder>"))?;
+    let file = folder.join("install.json");
+    let install: Install = std::fs::read(&file)
+        .map_err(Stop::from)
+        .and_then(|bytes| Ok(serde_json::from_slice(&bytes)?))
+        .map_err(|stop| {
+            Stop::failed(format!(
+                "no install of Vera here: {}: {}",
+                file.display(),
+                stop.why
+            ))
+        })?;
+    let server = format!("http://localhost:{}", install.port);
+    let (turn, settings) = to_sign_in(home, &server, name, mark).await?;
+    let gate = gate_by(home, false, Some(folder.join("owner/sock"))).await?;
+    match gate.owner(String::new).await {
+        Owner::Known { .. } => gate.enter_as_owner(None, "en").await?,
+        Owner::New { .. } => {
+            return Err(Stop::failed(
+                "nobody has an account there yet: its person opens Vera first",
+            ));
+        }
+        Owner::Starting => {
+            return Err(Stop::no_line(
+                "the server of that install does not answer at its door: is Vera running?",
+            ));
+        }
+        Owner::Absent => {
+            return Err(Stop::failed("this system has no such door"));
+        }
+    }
+    signed_in(home, out, gate, turn, &settings).await
+}
+
+async fn sign_in(
+    home: &Home,
+    out: &Out,
+    server: String,
+    name: Option<String>,
+    mark: Option<String>,
+    link: Option<String>,
+) -> Result<u8, Stop> {
+    let server = server.trim_end_matches('/').to_owned();
+    let (turn, settings) = to_sign_in(home, &server, name, mark).await?;
+    let gate = gate(home, false).await?;
+    let Some(link) = link else {
+        let address = gate.sign_in("en", "light").await?;
+        browse(&address);
+        let next = format!("vera-line sign-in {server} --link '<link>'");
+        out.say(
+            &json!({ "open": address, "then": next }),
+            format!(
+                "Open this address and sign in:\n{address}\n\n\
+                 Then copy the address of the button that opens Vera, and within five minutes run:\n{next}"
+            ),
+        );
+        return Ok(DONE);
+    };
+    entered(&gate, &link).await?;
+    signed_in(home, out, gate, turn, &settings).await
 }
 
 /// Turns the link of a sign-in into a session.
