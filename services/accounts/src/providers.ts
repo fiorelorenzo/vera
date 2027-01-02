@@ -47,6 +47,8 @@ export type Provider = {
 	plan: boolean;
 	/** The first is the one used; another takes its place only where it cannot work. Empty when unavailable. */
 	ways: Way[];
+	/** For an account of another kind, offered to who cannot get in with the first. */
+	others: Way[];
 	unavailable?: Unavailable | undefined;
 };
 
@@ -109,13 +111,30 @@ export const CHOSEN: Record<string, readonly string[]> = {
 };
 
 /**
- * Questions of a sign-in that the person is not asked: a choice of method that we make, or one with a single answer
- * here. `pi-ai` asks it in these words, and the sign-in then runs as a code typed on a page.
+ * Accounts of another kind at the same provider, by the provider omp stores them under. They are never a choice before:
+ * the sign-in offers them to who cannot get in with the first.
  */
-export const SETTLED: Record<string, { asks: RegExp; answer: string }> = {
+export const OTHERS: Record<string, readonly string[]> = {
+	devin: ["devin-windsurf"],
+	kiro: ["kiro-github", "kiro-builder", "kiro-company", "kiro-key"],
+};
+
+/** `pi-ai` asks it in these words. */
+const KIRO_METHOD = /^Select Kiro login method/;
+
+/**
+ * Questions of a sign-in that the person is not asked: a choice of method that we make, or one with a single answer
+ * here. An id that is not a sign-in of omp is the one named by `of` with that question answered otherwise.
+ */
+export const SETTLED: Record<string, { of?: string; way: Way["way"]; asks: RegExp; answer: string }> = {
 	// A company's own GitHub is an address the service refuses anyway.
-	"github-copilot": { asks: /^GitHub Enterprise URL/, answer: "" },
-	kiro: { asks: /^Select Kiro login method/, answer: "google" },
+	"github-copilot": { way: "device", asks: /^GitHub Enterprise URL/, answer: "" },
+	// Kiro's own page takes only the kind of account the sign-in was started for.
+	kiro: { way: "device", asks: KIRO_METHOD, answer: "google" },
+	"kiro-github": { of: "kiro", way: "device", asks: KIRO_METHOD, answer: "github" },
+	"kiro-builder": { of: "kiro", way: "device", asks: KIRO_METHOD, answer: "builder" },
+	"kiro-company": { of: "kiro", way: "steps", asks: KIRO_METHOD, answer: "idc" },
+	"kiro-key": { of: "kiro", way: "key", asks: KIRO_METHOD, answer: "api" },
 };
 
 const models = (id: string) => (getBundledModels(id as never) ?? []) as { baseUrl: string }[];
@@ -148,21 +167,23 @@ function unavailable(policy: CompiledAuthProvider): Unavailable | undefined {
 	if (!keyOnly(policy.id)) return { code: "needs_address" };
 }
 
-function way(policy: CompiledAuthProvider): Way {
+/** The sign-in of omp that the way `id` runs. */
+export const signInOf = (id: string) => SETTLED[id]?.of ?? id;
+
+function way(policy: CompiledAuthProvider, id = policy.id): Way {
 	const login = policy.login;
 	let kind: Way["way"] = "key";
 	if (login?.kind === "oauth-code") {
 		const back = login.callback.redirectUri?.value;
 		kind = back && !/^https?:/.test(back) ? "paste" : "browser";
-	} else if (login?.kind === "device-code" || policy.id === "openai-codex-device" || policy.id in SETTLED)
-		kind = "device";
+	} else if (login?.kind === "device-code" || policy.id === "openai-codex-device") kind = "device";
 	else if (login?.kind === "custom") kind = "steps";
 	return {
-		id: policy.id,
+		id,
 		name: policy.name,
-		way: kind,
+		way: SETTLED[id]?.way ?? kind,
 		warning: loginRiskWarning(policy.id),
-		setting: SETTINGS[policy.id],
+		setting: SETTINGS[id],
 	};
 }
 
@@ -184,7 +205,8 @@ export function providers(): Provider[] {
 			provider,
 			name: primary.name,
 			plan: PLANS[provider] ?? !!primary.loginSubscription,
-			ways: chosen.map(way),
+			ways: chosen.map((policy) => way(policy)),
+			others: (OTHERS[provider] ?? []).map((id) => way(authPolicyFor(signInOf(id))!, id)),
 			unavailable: usable.length ? undefined : unavailable(primary),
 		};
 	});
@@ -192,7 +214,7 @@ export function providers(): Provider[] {
 
 /** The sign-in named `id` and where omp stores what it gives, when a person can start it. */
 export function findWay(id: string): { provider: string; way: Way } | undefined {
-	const policy = authPolicyFor(id);
-	if (!policy || unavailable(policy) || (providerListedFrom(id) ?? 0) > Date.now()) return;
-	return { provider: policy.storeAs ?? policy.id, way: way(policy) };
+	const policy = authPolicyFor(signInOf(id));
+	if (!policy || unavailable(policy) || (providerListedFrom(policy.id) ?? 0) > Date.now()) return;
+	return { provider: policy.storeAs ?? policy.id, way: way(policy, id) };
 }

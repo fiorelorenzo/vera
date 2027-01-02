@@ -60,7 +60,7 @@ pub async fn providers(
     let mut providers = models.service.providers().await.map_err(no_service)?;
     for provider in &mut providers {
         provider.off = models.off(&provider.provider);
-        for way in &mut provider.ways {
+        for way in provider.ways.iter_mut().chain(&mut provider.others) {
             way.off = provider.off || models.off(&way.id);
         }
     }

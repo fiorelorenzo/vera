@@ -227,6 +227,32 @@ describe("connecting", () => {
 		await page.done();
 	}, 60_000);
 
+	test("shows the other kinds of account only to who cannot get in, and starts the one they say", async () => {
+		const page = await onModels({ state: models({ signIns: [SIGN_INS.kiro] }) });
+		await has(page, "Non riesci?");
+		expect(await text(page)).not.toContain("GitHub");
+		await press(page, "Non riesci?");
+		await press(page, "Entro con GitHub");
+		expect(await calls(page, "start_model_sign_in")).toEqual([
+			{ way: "kiro-github", replaces: null, acceptRisk: false },
+		]);
+		await page.done();
+	}, 60_000);
+
+	test("asks where the account is by name, the person's own place first, and answers with omp's number", async () => {
+		const page = await onModels();
+		await page.emulateTimezone("Asia/Shanghai");
+		await page.evaluate((s) => window.core.signIns([s]), SIGN_INS.region);
+		await has(page, "Dove hai l'account?");
+		const offered = await page.$$eval("[data-status] header ~ * button", (all) => all.map((b) => b.textContent));
+		// The address of one's own is not offered: the server refuses it.
+		expect(offered).toEqual(["Cina", "Internazionale"]);
+		await press(page, "Cina");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "tell_model_sign_in"));
+		expect(await calls(page, "tell_model_sign_in")).toEqual([{ id: "g1", typed: { answer: "2" } }]);
+		await page.done();
+	}, 60_000);
+
 	test("says when it ends, how, and starts again where it can", async () => {
 		const page = await onModels();
 		for (const [end, said] of [
@@ -279,7 +305,8 @@ test("goes from a notice to where its account is, and for a team to the yes itse
 	];
 	const spaces = [{ id: "s1", kind: "personal", name: "Luca", role: "owner" }, TEAM];
 	const held = { spaces, providers: PROVIDERS, accounts: ACCOUNTS, usage: USAGE };
-	const page = await open({ state: atWork(notices, beside(), held) });
+	// Read late, as from a server: the skeleton stays a moment after what it stood for has arrived.
+	const page = await open({ state: atWork(notices, beside(), held), slow: { model_accounts: 400 } });
 	await openTalk(page, "Catalogo di primavera");
 	const link = async (notice: string) => (await page.waitForSelector(`[data-notice=${notice}] a`))?.click();
 	await link("no_account");

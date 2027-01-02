@@ -233,6 +233,8 @@ No question about the account opens by itself: an invitation and the offer of th
 
 **One press.** The person presses the provider. There is one way to sign in to each, chosen by Vera ([the choices and why](../services/accounts/README.md)); a subscription and a key of the same company are two different things and both are offered. The browser opens by itself, and the app keeps one line that says to go on there, moving, with a small "Open the browser again" under it and a cross to give up. A warning, or something to switch on at the provider first, is said before, with one yes.
 
+**Nobody is shut out.** Where a provider's accounts are of several kinds that its page cannot tell apart (Kiro, Devin with Windsurf), the sign-in has a small "Can't get in?" that says the others in the person's words. A region is asked by name, never by number, the one of where the device is first.
+
 **Where a way cannot work,** the app takes the next one by itself: ChatGPT normally comes back to the computer in front of the person, and where Vera cannot hear it there (a phone, or another program holding the place) it gives a code to type, after saying that ChatGPT must have that switched on.
 
 **The way back.** The browser ends on a page of Vera's, in its look, in the person's language, light or dark: done, refused, too late, another account than the one signing in again, or not reached, each with what to do. It tries to close itself, and the app comes in front with the account there. Signing in again with another mail never takes the place of the account that was there.

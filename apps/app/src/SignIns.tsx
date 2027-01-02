@@ -1,4 +1,11 @@
-import { cancelModelSignIn, forgetModelSignIn, openLink, type SigningIn, tellModelSignIn } from "@vera/client";
+import {
+	cancelModelSignIn,
+	forgetModelSignIn,
+	type ModelWay,
+	openLink,
+	type SigningIn,
+	tellModelSignIn,
+} from "@vera/client";
 import { announce, Button, Field, Icon, IconButton, Notice, useWaiting, useWords, Waiting, words } from "@vera/ui";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
@@ -13,6 +20,10 @@ const all = words({
 		checking: "Controllo",
 		inBrowser: "Continua nel browser",
 		openAgain: "Apri di nuovo il browser",
+		stuck: "Non riesci?",
+		where: "Dove hai l'account?",
+		startUrl: "Indirizzo di accesso della tua azienda",
+		awsRegion: "Regione AWS, per esempio eu-central-1",
 		copyLink: "Copia l'indirizzo della pagina",
 		code: "Scrivi questo codice nel browser:",
 		copyCode: "Copia il codice",
@@ -59,6 +70,10 @@ const all = words({
 		checking: "Checking",
 		inBrowser: "Go on in your browser",
 		openAgain: "Open the browser again",
+		stuck: "Can't get in?",
+		where: "Where is your account?",
+		startUrl: "Your company's sign-in address",
+		awsRegion: "AWS region, for example eu-central-1",
 		copyLink: "Copy the page's address",
 		code: "Type this code in your browser:",
 		copyCode: "Copy the code",
@@ -98,6 +113,43 @@ const all = words({
 		settings: "Settings",
 	},
 });
+
+/** What the person says of their account, where a provider has accounts of several kinds: by the way that takes it. */
+const kinds = words<Record<string, string>>({
+	it: {
+		devin: "Uso un account Devin",
+		"devin-windsurf": "Uso Windsurf Enterprise",
+		kiro: "Entro con Google",
+		"kiro-github": "Entro con GitHub",
+		"kiro-builder": "Ho un AWS Builder ID",
+		"kiro-company": "Uso l'account della mia azienda",
+		"kiro-key": "Ho una chiave API",
+	},
+	en: {
+		devin: "I use a Devin account",
+		"devin-windsurf": "I use Windsurf Enterprise",
+		kiro: "I sign in with Google",
+		"kiro-github": "I sign in with GitHub",
+		"kiro-builder": "I have an AWS Builder ID",
+		"kiro-company": "I use my company's account",
+		"kiro-key": "I have an API key",
+	},
+});
+
+/** The regions omp offers by number, by its name of each. A custom address is not offered: the service refuses it. */
+const REGION = /(\d)=(International|China|US|EU)\b/g;
+const regions = words<Record<string, string>>({
+	it: { International: "Internazionale", China: "Cina", US: "Stati Uniti", EU: "Europa" },
+	en: { International: "International", China: "China", US: "United States", EU: "Europe" },
+});
+
+/** The region of the place this device's clock is set to, as omp names them. */
+function here(): string {
+	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	if (/^Asia\/(Shanghai|Chongqing|Harbin|Urumqi)$/.test(zone)) return "China";
+	if (zone.startsWith("Europe/")) return "EU";
+	return zone.startsWith("America/") ? "US" : "International";
+}
 
 /** How long the provider may take before it is said to be slow. */
 const SLOW_MS = 6000;
@@ -139,22 +191,29 @@ function why(error: string, say: (typeof all)["it"]) {
 export function SignIn({
 	signing,
 	name,
+	others,
 	started,
 	onInstead,
+	onOther,
 	onRestart,
 }: {
 	signing: SigningIn;
 	/** What the provider is called on the page. */
 	name: string;
+	/** The sign-ins for an account of another kind, for who cannot get in with this one. */
+	others: readonly ModelWay[];
 	/** The person just started it: it takes the focus, and its page opens in the browser by itself. */
 	started: boolean;
 	/** Takes the way that stands in for this one, where this one cannot work here. */
 	onInstead?: (() => void) | undefined;
+	/** Starts the sign-in of another kind of account in this one's place. */
+	onOther(way: ModelWay): void;
 	/** Starts the same sign-in again. */
 	onRestart(way: string, replaces: string | null): void;
 }) {
 	const say = useWords(all);
 	const said = useWords(failures);
+	const kind = useWords(kinds);
 	const { sign_in: signIn, offline, listening } = signing;
 	const { id, status, show, ask, paste, rejected, error } = signIn;
 	const url = show?.url;
@@ -170,6 +229,8 @@ export function SignIn({
 	const [unopened, setUnopened] = useState(false);
 	/** The page that was there when the person answered a question: with no new one, the browser has no part left. */
 	const [answered, setAnswered] = useState<string>();
+	/** The person could not get in: the other kinds of account are shown. */
+	const [stuck, setStuck] = useState(false);
 
 	useEffect(() => {
 		if (started) heading.current?.focus();
@@ -329,6 +390,24 @@ export function SignIn({
 					)}
 				</>
 			)}
+			{others.length > 0 && status !== "connected" && (
+				<>
+					<div className={look.actions}>
+						<Button kind="quiet" className={look.reopen ?? ""} aria-expanded={stuck} onClick={() => setStuck(!stuck)}>
+							{say.stuck}
+						</Button>
+					</div>
+					{stuck && (
+						<div className={look.actions}>
+							{others.map((way) => (
+								<Button key={way.id} onClick={() => onOther(way)}>
+									{kind[way.id] ?? way.name}
+								</Button>
+							))}
+						</div>
+					)}
+				</>
+			)}
 			{failed && <Notice tone="warning">{failed}</Notice>}
 		</section>
 	);
@@ -352,6 +431,7 @@ function Question({
 	onAnswered(): void;
 }) {
 	const say = useWords(all);
+	const region = useWords(regions);
 	const [typed, setTyped] = useState("");
 	const [busy, setBusy] = useState(false);
 	const words = ask.message.toLowerCase();
@@ -361,20 +441,44 @@ function Question({
 			? say.emailCode
 			: words.includes("authenticator")
 				? say.authenticator
-				: undefined;
+				: words === "enter start url"
+					? say.startUrl
+					: words === "enter region"
+						? say.awsRegion
+						: undefined;
 	const label = ask.secret ? say.key : (known ?? say.answer);
 	const empty = !typed.trim() && !ask.allowEmpty;
-	const answer = async (event: FormEvent) => {
-		event.preventDefault();
-		if (empty || busy) return;
+	const give = async (given: string) => {
 		setBusy(true);
-		const given = typed;
-		// Not kept once given: it can be a key.
-		setTyped("");
 		onAnswered();
 		await attempt(tellModelSignIn(id, { answer: given }));
 		setBusy(false);
 	};
+	const answer = (event: FormEvent) => {
+		event.preventDefault();
+		if (empty || busy) return;
+		// Not kept once given: it can be a key.
+		setTyped("");
+		void give(typed);
+	};
+	const places = [...ask.message.matchAll(REGION)];
+	if (places.length) {
+		const home = here();
+		// The one of where the person is comes first.
+		places.sort((a, b) => Number(b[2] === home) - Number(a[2] === home));
+		return (
+			<div className={look.form}>
+				<p>{say.where}</p>
+				<div className={look.actions}>
+					{places.map(([, number = "", name = ""]) => (
+						<Button key={number} busy={busy} onClick={() => void give(number)}>
+							{region[name]}
+						</Button>
+					))}
+				</div>
+			</div>
+		);
+	}
 	return (
 		<form className={look.form} onSubmit={answer}>
 			{(known || ask.secret) && <p>{known ?? (inBrowser ? say.copyKey : say.keyHere)}</p>}

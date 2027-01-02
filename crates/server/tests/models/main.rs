@@ -100,6 +100,8 @@ async fn every_kind_of_sign_in_from_a_desktop_and_a_phone() {
         ("deepseek", &[]),
         ("cloudflare-workers-ai", &[]),
         ("kiro", &[]),
+        // An account of another kind, which the sign-in offers to who cannot get in.
+        ("kiro-company", &[]),
     ];
     for (way, answers) in kinds {
         let view = world.walk(&sara, "sara", way, answers, json!({})).await;

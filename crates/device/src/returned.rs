@@ -156,11 +156,11 @@ impl Outcome {
             Self::Expired => (
                 (
                     "Tempo scaduto",
-                    "Un collegamento dura 10 minuti. Torna in Vera e riprova.",
+                    "Un collegamento dura 10\u{a0}minuti. Torna in Vera e riprova.",
                 ),
                 (
                     "Time ran out",
-                    "A connection lasts 10 minutes. Go back to Vera and try again.",
+                    "A connection lasts 10\u{a0}minutes. Go back to Vera and try again.",
                 ),
             ),
             Self::OtherAccount => (

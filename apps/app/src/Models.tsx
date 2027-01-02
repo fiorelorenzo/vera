@@ -350,9 +350,17 @@ export function Models({
 		else void start({ way: way.id, replaces });
 	};
 	const signAgain = (account: ModelAccount) => {
-		const way = providers?.find((p) => p.provider === account.provider)?.ways.find((w) => !w.off);
+		const provider = providers?.find((p) => p.provider === account.provider);
+		// An account of another kind signs in again as that kind.
+		const way = provider?.others.find((w) => w.id === account.way && !w.off) ?? provider?.ways.find((w) => !w.off);
 		if (way) choose(way, account.id);
 		else void start({ way: account.way, replaces: account.id });
+	};
+	/** The other kinds of account of a provider that has several, without the one being tried. */
+	const otherKinds = ({ sign_in: signIn }: SigningIn) => {
+		const provider = providers?.find((p) => p.provider === signIn.provider);
+		if (!provider?.others.length) return [];
+		return [...provider.ways.slice(0, 1), ...provider.others].filter((w) => !w.off && w.id !== signIn.way);
 	};
 	/** The way after this one, for where this one cannot work. */
 	const instead = ({ sign_in: signIn }: SigningIn) => {
@@ -390,7 +398,8 @@ export function Models({
 	};
 
 	// Sent here for one team's yes: it is brought into view and takes the keyboard, once it is drawn.
-	const drawn = !!accounts && !!plans;
+	// Not while the skeleton still stands, which it does a moment after what it stands for has arrived.
+	const drawn = !reading && !!accounts && !!plans;
 	useEffect(() => {
 		if (!drawn || !team) return;
 		const asked = document.querySelector<HTMLInputElement>(`[data-team="${team}"] input`);
@@ -422,8 +431,10 @@ export function Models({
 								signing.sign_in.provider,
 								providers?.find((p) => p.provider === signing.sign_in.provider)?.name ?? signing.sign_in.provider,
 							)}
+							others={otherKinds(signing)}
 							started={signing.sign_in.id === started}
 							onInstead={instead(signing)}
+							onOther={(way) => choose(way, signing.sign_in.replaces)}
 							onRestart={(way, replaces) => void start({ way, replaces })}
 						/>
 					))}

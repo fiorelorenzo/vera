@@ -15,6 +15,7 @@ const provider = (id: string, name: string, plan: boolean, ways: object[], more:
 	name,
 	plan,
 	ways,
+	others: [],
 	unavailable: null,
 	off: false,
 	...more,
@@ -36,6 +37,12 @@ export const PROVIDERS = [
 		way("google-ai-ultra", "Sign in with Google (AI Ultra)", "steps"),
 	]),
 	provider("deepseek", "DeepSeek", false, [way("deepseek", "DeepSeek", "key")]),
+	provider("alibaba-coding-plan", "Alibaba Coding Plan", true, [
+		way("alibaba-coding-plan", "Alibaba Coding Plan", "steps"),
+	]),
+	provider("kiro", "Kiro", false, [way("kiro", "Kiro", "device")], {
+		others: [way("kiro-github", "Kiro", "device"), way("kiro-company", "Kiro", "steps")],
+	}),
 	provider("google", "Gemini API key", false, [way("google", "Gemini API key", "key")]),
 	provider("qwen-portal", "Qwen Portal", false, [
 		way("qwen-portal", "Qwen Portal", "key", { warning: "Qwen may close an account used from a server." }),
@@ -210,6 +217,17 @@ export const SIGN_INS = {
 	expired: signing({ status: "expired" }),
 	refused: signing({ status: "failed", error: "Token exchange failed: 400 access_denied" }),
 	"other-account": signing({ status: "failed", error: "other_account", replaces: "a1" }),
+	kiro: signing({ way: "kiro", provider: "kiro", show: page({ code: "VERA-0007" }) }),
+	region: signing({
+		way: "alibaba-coding-plan",
+		provider: "alibaba-coding-plan",
+		ask: {
+			message: "Select Alibaba Coding Plan endpoint: 1=International (default), 2=China, 3=Custom — enter 1, 2, or 3",
+			placeholder: "1",
+			allowEmpty: null,
+			secret: false,
+		},
+	}),
 	interrupted: signing({ status: "failed", error: "interrupted" }),
 	again: signing({ ...browser, provider: "openai-codex", way: "openai-codex", replaces: "a3" }),
 };

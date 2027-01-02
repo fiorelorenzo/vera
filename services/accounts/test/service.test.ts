@@ -117,7 +117,7 @@ test("every provider of omp is connected by a sign-in that reaches its end, or s
 	const { facts } = await standIn();
 	// What we say about omp's providers is still about providers omp has.
 	for (const id of facts.ours) expect(facts.omp).toContain(id);
-	const ways = listed.flatMap((provider) => provider.ways.map((way) => way.id));
+	const ways = listed.flatMap((provider) => [...provider.ways, ...provider.others].map((way) => way.id));
 	for (const provider of listed) expect(provider.ways.length > 0).toBe(!provider.unavailable);
 	const failed: string[] = [];
 	let next = 0;
@@ -150,6 +150,8 @@ test("every provider of omp has one way in, and another only where the first can
 		}
 	}
 	const of = (provider: string) => listed.find((p) => p.provider === provider)!.ways.map((way) => way.id);
+	const others = listed.flatMap((p) => p.others.map((way) => [p.provider, way.id]));
+	expect(others.map(([provider]) => provider).sort()).toEqual(["devin", "kiro", "kiro", "kiro", "kiro"]);
 	expect(of("anthropic")).toEqual(["anthropic"]);
 	expect(of("openai-codex")).toEqual(["openai-codex", "openai-codex-device"]);
 	expect(of("zai")).toEqual(["zai"]);
@@ -159,6 +161,7 @@ test("a question that is a choice we make is answered by the service, and never 
 	for (const [way, page] of [
 		["github-copilot", "https://github.com/device"],
 		["kiro", "sign in with Google"],
+		["kiro-github", "sign in with GitHub"],
 	] as const) {
 		const { id } = (await (await post("/sign-ins", { way })).json()) as { id: string };
 		let state: SignInState;
@@ -180,6 +183,7 @@ test("an address of the person's own is refused with a sentence, and nothing is 
 		["alibaba-coding-plan", ["3", "https://proxy.example.com/v1"]],
 		["alibaba-token-plan", ["3", "https://proxy.example.com/v1"]],
 		["otari", ["3", "https://proxy.example.com/api/v1"]],
+		["kiro-company", ["https://internal.example.com/start"]],
 		["deepseek", ['{"token":"key-sara","baseUrl":"https://internal.example.com/v1"}']],
 	];
 	const before = (await standIn()).calls.length;
