@@ -67,6 +67,8 @@ const all = words({
 /** How often a server that does not answer is asked again, and after how long it is said not to open. */
 const AGAIN_MS = 1000;
 const LONG_MS = 30_000;
+/** After a restart was asked: the system gives the old one up to two minutes to stop, before the new one begins. */
+const RESTART_MS = 130_000;
 
 type Props = {
 	access: Outside;
@@ -168,9 +170,9 @@ function Own({
 	const [restart, setRestart] = useState<"asked" | "failed">();
 	useEffect(() => {
 		if (!starting || long) return;
-		const timer = window.setTimeout(() => setLong(true), LONG_MS);
+		const timer = window.setTimeout(() => setLong(true), restart ? RESTART_MS : LONG_MS);
 		return () => window.clearTimeout(timer);
-	}, [starting, long]);
+	}, [starting, long, restart]);
 	const again = () => {
 		setRestart("asked");
 		setLong(false);

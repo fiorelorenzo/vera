@@ -27,9 +27,11 @@ export function ComputerQuestion({ pending }: { pending: readonly Unfinished[] }
 	const say = useWords(all);
 	const decide = pending.find((p) => p.todo.what === "decide" && !p.running && !p.failed);
 	const question = decide?.todo.what === "decide" ? decide.todo : undefined;
+	const named = question?.name;
+	// Said once for each computer, not at every look at what is pending.
 	useEffect(() => {
-		if (question) announce(`${say.title} ${question.name}`);
-	}, [question, say]);
+		if (named !== undefined) announce(`${say.title} ${named}`);
+	}, [named, say]);
 	if (!question) return null;
 	return (
 		<section key={question.computer} className={look.question} aria-labelledby="decide">

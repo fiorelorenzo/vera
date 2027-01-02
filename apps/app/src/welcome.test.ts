@@ -122,7 +122,8 @@ describe("on one's own machine", () => {
 		const before = async (page: Page) => {
 			await page.evaluateOnNewDocument(() => {
 				const real = window.setTimeout;
-				window.setTimeout = ((run: () => void, ms?: number) => real(run, ms === 30_000 ? 50 : ms)) as never;
+				window.setTimeout = ((run: () => void, ms?: number) =>
+					real(run, ms === 30_000 || ms === 130_000 ? 50 : ms)) as never;
 			});
 		};
 		const page = await open(out({ is: "starting" }), { before });
@@ -144,7 +145,8 @@ describe("on one's own machine", () => {
 		const before = async (page: Page) => {
 			await page.evaluateOnNewDocument(() => {
 				const real = window.setTimeout;
-				window.setTimeout = ((run: () => void, ms?: number) => real(run, ms === 30_000 ? 50 : ms)) as never;
+				window.setTimeout = ((run: () => void, ms?: number) =>
+					real(run, ms === 30_000 || ms === 130_000 ? 50 : ms)) as never;
 			});
 		};
 		const page = await open({ ...out({ is: "starting" }), fails: { restart_vera: "failed" } }, { before });
