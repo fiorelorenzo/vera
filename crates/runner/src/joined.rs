@@ -6,7 +6,7 @@ use std::{
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
     pin::Pin,
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 use tokio::{
@@ -984,6 +984,23 @@ async fn needed(
     }
 }
 
+/// The folders jobs may have been started in since the runner started, besides the usual one. Each is written down as
+/// it is given: one shared and taken back between two looks at the record was used all the same.
+type Given = Arc<Mutex<Vec<PathBuf>>>;
+
+/// What a job asks as it starts: whether its folder is one to work in now, as the record has it.
+fn giving(data: Data, home: PathBuf, given: Given) -> link::MayWork {
+    Arc::new(move |folder| {
+        let record = data.record().ok().flatten()?;
+        let project = computer::may_work(&record, folder, &home, &data)?;
+        let mut given = given.lock().unwrap_or_else(PoisonError::into_inner);
+        if !given.iter().any(|known| known == folder) {
+            given.push(folder.to_owned());
+        }
+        Some(link::Permit { project })
+    })
+}
+
 /// Whether something the jobs had is theirs no more. `shared` is the folders a job may have been started in since the
 /// runner started.
 fn taken_back(before: &Record, shared: &[PathBuf], after: &Record) -> bool {
@@ -1103,18 +1120,10 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
     };
     let (heard_by, mut heard) = mpsc::unbounded_channel();
     let (said, machine) = watch::channel(None);
-    // Asked of the record at each job, so that a folder shared a moment ago is one.
-    let may_work: link::MayWork = {
-        let (data, home) = (
-            data.clone(),
-            computer::home().context("there is no home folder")?,
-        );
-        Arc::new(move |folder| {
-            let record = data.record().ok().flatten()?;
-            let project = computer::may_work(&record, folder, &home, &data)?;
-            Some(link::Permit { project })
-        })
-    };
+    // The folders there at the start, and each that a job is given from then on.
+    let given = Given::new(Mutex::new(record.more.clone()));
+    let home = computer::home().context("there is no home folder")?;
+    let may_work = giving(data.clone(), home, given.clone());
     let link = Link {
         server: record.server.clone(),
         token,
@@ -1221,7 +1230,10 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
                 }
                 if let Some(now) = data.record()? {
                     // What was taken back is gone at once: work that used it ends here and goes on under what is left.
-                    if taken_back(&record, &shared, &now) {
+                    let used = given.lock().unwrap_or_else(PoisonError::into_inner);
+                    let gone = taken_back(&record, &used, &now);
+                    drop(used);
+                    if gone {
                         tracing::info!("a folder was taken back: starting again without it");
                         ready = Some(Again::Reload);
                         let _ = stop.send(());
@@ -1341,5 +1353,51 @@ fn welcomed(data: &Data, engine: &Engine) {
         && let Err(error) = omp::prune(data)
     {
         tracing::warn!("the omp of before was not taken away: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// A folder shared, used and taken back within a few seconds is never seen shared by a look at the record.
+    #[test]
+    fn a_folder_taken_back_before_anybody_looked_still_ends_what_used_it() {
+        let root = std::env::temp_dir().join(format!("vera-given-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let (home, data) = (root.join("home"), Data(root.join("data")));
+        let (work, notes) = (home.join("Vera"), home.join("Note"));
+        for folder in [&data.0, &work, &notes] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let before = Record {
+            server: "https://vera.example.com".into(),
+            name: "Portatile".into(),
+            work,
+            more: Vec::new(),
+            projects: Default::default(),
+            reads: Vec::new(),
+            service: "s".into(),
+            model: None,
+            models: None,
+            omp: None,
+            lingering: false,
+        };
+        let given = Given::default();
+        let may_work = giving(data.clone(), home, given.clone());
+
+        let mut now = before.clone();
+        now.more.push(notes.clone());
+        data.keep(&now).unwrap();
+        assert!(may_work(&notes).is_some());
+        now.more.clear();
+        data.keep(&now).unwrap();
+
+        assert!(taken_back(&before, &given.lock().unwrap(), &now));
+        assert!(may_work(&notes).is_none());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
