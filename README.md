@@ -20,7 +20,7 @@ People who want agents to do real work on their own machines and accounts, witho
 - **Follow and steer.** See each step, write while it works, stop it.
 - **Files and pictures.** Paste, drop or choose them; the agent sees pictures and hands back the files it makes.
 - **You decide how far it goes.** [Three permission modes](docs/safety.md#what-is-asked), and a wall around what a job can read, write and reach (macOS and Linux).
-- **Your own models.** Connect a Claude or ChatGPT plan, or one of many other providers that [omp](https://github.com/can1357/oh-my-pi), its engine, knows. Your account is yours alone.
+- **Your own models.** Connect your own account or key with one of many model providers that [omp](https://github.com/can1357/oh-my-pi), its engine, knows. Your account is yours alone.
 - **Your machines.** This computer, or [a server](docs/computers.md) joined with one command.
 - **Accounts for people.** Get in from the app with Google or six numbers by mail, then with your fingerprint. Teams are by invitation, and a new device waits for your yes before it reaches anything delicate.
 
