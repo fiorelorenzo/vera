@@ -860,7 +860,7 @@ function Panels() {
 			<div className={look.shrunk} data-shrunk="">
 				<Messages
 					agent="Ada"
-					messages={[{ id: "9", author: { kind: "agent", id: "a" }, at: 0, text: say.answer, state: { over: "done" } }]}
+					messages={[{ id: "9", author: { kind: "agent", id: "a" }, at: 0, text: say.answer, state: { over: "done" }, files: [], sending: null }]}
 				/>
 			</div>
 		</Section>
@@ -929,6 +929,8 @@ function Conversation() {
 		at: 0,
 		text,
 		state,
+		files: [],
+		sending: null,
 	});
 	return (
 		<Section name="Messages, Thread">

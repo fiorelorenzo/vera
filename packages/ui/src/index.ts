@@ -17,6 +17,7 @@ export {
 	stateWords,
 } from "./Face";
 export { Field, MessageField, type Talk } from "./Field";
+export { FileTile } from "./FileTile";
 export { type Formats, formatsFor, useFormats } from "./formats";
 export { Icon, type IconName } from "./Icon";
 export { List, Row } from "./List";

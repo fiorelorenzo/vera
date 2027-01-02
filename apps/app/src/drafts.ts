@@ -1,7 +1,48 @@
-import { type Asked, type ConversationId, type Draft, dismiss, setDraft } from "@vera/client";
+import {
+	type Asked,
+	attachFile,
+	type ConversationId,
+	type Draft,
+	detachFile,
+	dismiss,
+	type FileRef,
+	type Limits,
+	moveFiles,
+	refillFiles,
+	setDraft,
+} from "@vera/client";
 
 /** The field that starts a new conversation is `null`. */
 export type Field = ConversationId | null;
+
+/** A file in a field. It has no `ref` while the core is taking it in. */
+export type Attached = {
+	key: string;
+	name: string;
+	bytes: number;
+	picture: boolean;
+	pdf: boolean;
+	ref?: FileRef | undefined;
+	/** What its thumbnail is drawn from, when the page has it. */
+	url?: string | undefined;
+};
+
+/** What could not be attached, for the field to say before anything is sent. */
+export type LeftOut = { large: string[]; many: boolean; unread: string[] };
+
+const NONE: readonly Attached[] = [];
+
+const pictured = (media: string) => media !== "pdf" && media !== "other";
+
+const known = (ref: FileRef, url?: string): Attached => ({
+	key: ref.id,
+	name: ref.name,
+	bytes: ref.bytes,
+	picture: pictured(ref.media),
+	pdf: ref.media === "pdf",
+	ref,
+	url,
+});
 
 /**
  * What is in every field, the only place the page keeps it: a field draws from here, so that it is filled at once and
@@ -9,6 +50,10 @@ export type Field = ConversationId | null;
  */
 export class Drafts {
 	private readonly texts: Map<Field, string>;
+	private readonly attached = new Map<Field, readonly Attached[]>();
+	/** Files are taken in one at a time for each field, so that they keep the order they came in. */
+	private readonly taking = new Map<Field, Promise<void>>();
+	private keys = 0;
 	private readonly sending = new Set<Field>();
 	/** Fields whose words are on their way, out or back in: one thing at a time, each over before the next begins. */
 	private readonly moving = new Map<Field, Promise<void>>();
@@ -25,8 +70,103 @@ export class Drafts {
 		kept: readonly Draft[],
 		private readonly changed: (fields: ReadonlySet<Field>) => void,
 	) {
-		this.texts = new Map(kept.map((draft) => [draft.conversation, draft.text]));
-		changed(new Set(this.texts.keys()));
+		this.texts = new Map(kept.filter((draft) => draft.text).map((draft) => [draft.conversation, draft.text]));
+		for (const draft of kept) {
+			if (draft.files.length)
+				this.attached.set(
+					draft.conversation,
+					draft.files.map((ref) => known(ref)),
+				);
+		}
+		changed(this.filled());
+	}
+
+	/** The files of a field, the same list until it changes. */
+	files(field: Field): readonly Attached[] {
+		return this.attached.get(field) ?? NONE;
+	}
+
+	/** Takes files into a field, and says which it does not take. Resolves once each is kept, or is not. */
+	attach(field: Field, files: Iterable<File>, limits: Limits): { out: LeftOut; done: Promise<void> } {
+		const out: LeftOut = { large: [], many: false, unread: [] };
+		let done = this.taking.get(field) ?? Promise.resolve();
+		for (const file of files) {
+			if (file.size > limits.file) {
+				out.large.push(file.name);
+				continue;
+			}
+			if (this.files(field).length >= limits.files) {
+				out.many = true;
+				continue;
+			}
+			const key = `taking-${this.keys++}`;
+			const picture = file.type.startsWith("image/");
+			const url = picture ? URL.createObjectURL(file) : undefined;
+			const name = file.name || "file";
+			const pdf = file.type === "application/pdf";
+			this.show(field, [...this.files(field), { key, name, bytes: file.size, picture, pdf, url }]);
+			done = done.then(async () => {
+				let ref: FileRef;
+				try {
+					ref = await attachFile(field, name, new Uint8Array(await file.arrayBuffer()));
+				} catch {
+					out.unread.push(name);
+					this.drop(field, key);
+					return;
+				}
+				// Taken away while it was being taken in.
+				if (!this.files(field).some((one) => one.key === key)) return detachFile(ref.id).catch(() => {});
+				this.show(
+					field,
+					this.files(field).map((one) => (one.key === key ? { ...known(ref, url), key } : one)),
+				);
+			});
+		}
+		this.taking.set(field, done);
+		return { out, done };
+	}
+
+	/** The cross of a file. */
+	detach(field: Field, key: string): void {
+		const ref = this.files(field).find((one) => one.key === key)?.ref;
+		this.drop(field, key);
+		// One that stays in the core is shown again when the app next starts.
+		if (ref) detachFile(ref.id).catch(() => {});
+	}
+
+	/** The files of one field go to another, after what is there. */
+	async move(from: Field, to: Field): Promise<void> {
+		const files = this.files(from);
+		if (!files.length) return;
+		await moveFiles(from, to);
+		this.show(to, [...this.files(to), ...files]);
+		this.show(from, NONE);
+	}
+
+	private drop(field: Field, key: string) {
+		const gone = this.files(field).find((one) => one.key === key);
+		if (!gone) return;
+		if (gone.url) URL.revokeObjectURL(gone.url);
+		this.show(
+			field,
+			this.files(field).filter((one) => one !== gone),
+		);
+	}
+
+	private show(field: Field, files: readonly Attached[]) {
+		const had = this.holds(field);
+		if (files.length) this.attached.set(field, files);
+		else this.attached.delete(field);
+		if (had !== this.holds(field)) this.changed(this.filled());
+		this.tell();
+	}
+
+	private holds(field: Field): boolean {
+		return this.texts.has(field) || this.attached.has(field);
+	}
+
+	private filled(): Set<Field> {
+		return new Set([...this.texts.keys(), ...this.attached.keys()]);
 	}
 
 	/** Hears every change of what follows. */
@@ -69,24 +209,30 @@ export class Drafts {
 
 	/**
 	 * Sends what is in a field, unless its words are already on their way. They leave the field at the press, so that
-	 * what is typed next starts from nothing, and come back, under it, only if they could not be kept. `action` resolves
-	 * once they are safe in the core.
+	 * what is typed next starts from nothing, and come back, under it, only if they could not be kept. Its files go with
+	 * them: the core takes the ones of the field the words were written in. `action` resolves once all is safe there.
 	 */
-	send(field: Field, action: (text: string) => Promise<void>): Promise<void> {
+	send(field: Field, action: (text: string, files: readonly Attached[]) => Promise<void>): Promise<void> {
 		if (this.moving.has(field)) return Promise.resolve();
 		const text = this.read(field);
+		const files = this.files(field);
+		// Not before each is in the core, or it would stay behind.
+		if (files.some((one) => !one.ref)) return Promise.resolve();
 		this.sending.add(field);
 		this.unkept.delete(field);
 		this.hold(field, "");
-		return this.move(field, async () => {
+		this.show(field, NONE);
+		return this.turn(field, async () => {
 			let kept = false;
 			try {
-				await action(text);
+				await action(text, files);
 				kept = true;
+				for (const one of files) if (one.url) URL.revokeObjectURL(one.url);
 			} finally {
 				if (!kept) {
 					const since = this.read(field);
-					this.hold(field, since ? `${since}\n${text}` : text);
+					this.hold(field, since && text ? `${since}\n${text}` : since || text);
+					this.show(field, [...files, ...this.files(field)]);
 				}
 				this.sending.delete(field);
 				// What cannot be saved of it is said under the field.
@@ -101,22 +247,35 @@ export class Drafts {
 	 * saved; only then is the other place let go, by `letGo` or by dismissing it. One that cannot be saved, or let go,
 	 * stays where it was.
 	 */
-	async reclaim(field: Field, text: string, from?: Asked, letGo?: () => Promise<void>): Promise<void> {
+	async reclaim(
+		field: Field,
+		text: string,
+		from?: Asked,
+		letGo?: () => Promise<void>,
+		/** What came with the words: put in the field with them, as new files. */
+		came?: { conversation: ConversationId; files: FileRef[] },
+	): Promise<void> {
 		// A send from the field holds the words it took until it is over: nothing can be saved there before.
 		// Not through `settled`: between its end and what follows another one could begin.
 		while (this.moving.has(field)) await this.moving.get(field)?.catch(() => {});
 		const key = from && JSON.stringify(from);
 		if (key && this.taken.has(key)) return;
 		if (key) this.taken.add(key);
-		await this.move(field, async () => {
+		await this.turn(field, async () => {
 			const there = this.read(field);
 			const both = there && text ? `${there}\n${text}` : there || text;
+			let again: FileRef[] = [];
 			try {
+				if (came?.files.length) {
+					again = await refillFiles(field, came.conversation, came.files);
+					this.show(field, [...this.files(field), ...again.map((ref) => known(ref))]);
+				}
 				if (text) await this.write(field, both);
 				if (!from) return;
 				await (letGo ? letGo() : dismiss(from));
 			} catch (problem) {
 				if (key) this.taken.delete(key);
+				for (const ref of again) this.detach(field, ref.id);
 				// It is still where it was, so it is taken out of the field again, with what was typed after it left there.
 				const now = this.read(field);
 				if (text && now.startsWith(both)) await this.write(field, there + now.slice(both.length)).catch(() => {});
@@ -137,7 +296,8 @@ export class Drafts {
 		while (this.moving.has(field)) await this.moving.get(field)?.catch(() => {});
 	}
 
-	private move(field: Field, what: () => Promise<void>): Promise<void> {
+	/** One thing at a time for a field. */
+	private turn(field: Field, what: () => Promise<void>): Promise<void> {
 		const done = what().finally(() => {
 			this.moving.delete(field);
 			this.tell();
@@ -149,10 +309,10 @@ export class Drafts {
 	}
 
 	private hold(field: Field, text: string) {
-		const had = this.texts.has(field);
+		const had = this.holds(field);
 		if (text) this.texts.set(field, text);
 		else this.texts.delete(field);
-		if (had !== !!text) this.changed(new Set(this.texts.keys()));
+		if (had !== this.holds(field)) this.changed(this.filled());
 		this.tell();
 	}
 

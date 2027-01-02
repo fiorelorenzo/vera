@@ -1,7 +1,8 @@
-import type { Limits } from "@vera/client";
-import { MessageField, plural, useWords, words } from "@vera/ui";
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import type { Drafts, Field } from "./drafts";
+import { fileContent, type Limits } from "@vera/client";
+import { address } from "@vera/conversation";
+import { FileTile, IconButton, MessageField, plural, useFormats, useWords, words } from "@vera/ui";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { Attached, Drafts, Field, LeftOut } from "./drafts";
 
 const all = words({
 	it: {
@@ -13,6 +14,11 @@ const all = words({
 		}),
 		notSent: "Il messaggio non è stato salvato sul dispositivo. Riprova.",
 		notKept: "La bozza non viene salvata sul dispositivo.",
+		attach: "Allega",
+		drop: "Rilascia per allegare",
+		large: "Non allegato, supera il limite di",
+		many: plural({ one: "Al massimo {n} file per messaggio.", other: "Al massimo {n} file per messaggio." }),
+		unread: "Non è stato possibile allegare",
 	},
 	en: {
 		message: "Message",
@@ -23,10 +29,28 @@ const all = words({
 		}),
 		notSent: "The message was not saved on the device. Try again.",
 		notKept: "The draft is not being saved on the device.",
+		attach: "Attach",
+		drop: "Drop to attach",
+		large: "Not attached, over the limit of",
+		many: plural({ one: "At most {n} file in a message.", other: "At most {n} files in a message." }),
+		unread: "It could not be attached:",
 	},
 });
 
 const bytes = new TextEncoder();
+
+/**
+ * The files a paste carries, when files are what is pasted: an app that copies formatted words carries a picture of them
+ * too, and there the words are meant.
+ */
+function pasted(data: DataTransfer): File[] {
+	const files = [...data.files];
+	const text = data.getData("text/plain").trim();
+	const named = files.map((file) => file.name);
+	return !text || text.split("\n").every((line) => named.includes(line.trim())) ? files : [];
+}
+
+const carries = (event: DragEvent) => !!event.dataTransfer?.types.includes("Files");
 
 /**
  * Where a message is written, filled with what was left there. It says before sending that the text is too long: a
@@ -53,10 +77,15 @@ export function Composer({
 	stop?: Parameters<typeof MessageField>[0]["stop"];
 	/** What goes left of the text. */
 	before?: Parameters<typeof MessageField>[0]["before"];
-	/** Resolves once the text is safe in the core. */
-	onSend(text: string): Promise<void>;
+	/** Resolves once the text and the files of the field are safe in the core. */
+	onSend(text: string, files: readonly Attached[]): Promise<void>;
 }) {
 	const say = useWords(all);
+	const formats = useFormats();
+	const files = useSyncExternalStore(drafts.subscribe, () => drafts.files(field));
+	const [left, setLeft] = useState<LeftOut>();
+	const [dropping, setDropping] = useState(false);
+	const chooser = useRef<HTMLInputElement>(null);
 	const text = useSyncExternalStore(drafts.subscribe, () => drafts.read(field));
 	const busy = useSyncExternalStore(drafts.subscribe, () => drafts.isBusy(field));
 	const unsaved = useSyncExternalStore(drafts.subscribe, () => drafts.unsaved(field));
@@ -70,6 +99,56 @@ export function Composer({
 		// After what was left there, where the person stopped.
 		node.setSelectionRange(node.value.length, node.value.length);
 	}, [focus]);
+
+	const add = (given: Iterable<File>) => {
+		if (disabled) return;
+		setLeft(undefined);
+		const { out, done } = drafts.attach(field, given, limits);
+		const told = () => {
+			if (out.large.length || out.many || out.unread.length) setLeft({ ...out });
+		};
+		told();
+		void done.then(told);
+	};
+	// Dropped anywhere on the screen, files go to the field that is there.
+	const drop = useRef(add);
+	drop.current = add;
+	useEffect(() => {
+		const over = (event: DragEvent) => {
+			if (!carries(event) || disabled) return;
+			event.preventDefault();
+			setDropping(true);
+		};
+		const away = (event: DragEvent) => {
+			if (!event.relatedTarget) setDropping(false);
+		};
+		const let_ = (event: DragEvent) => {
+			setDropping(false);
+			if (!carries(event) || disabled) return;
+			event.preventDefault();
+			drop.current(event.dataTransfer?.files ?? []);
+		};
+		addEventListener("dragover", over);
+		addEventListener("dragleave", away);
+		addEventListener("drop", let_);
+		return () => {
+			removeEventListener("dragover", over);
+			removeEventListener("dragleave", away);
+			removeEventListener("drop", let_);
+		};
+	}, [disabled]);
+
+	const refused = left
+		? [
+				left.large.length ? `${say.large} ${formats.size(limits.file)}: ${left.large.join(", ")}.` : undefined,
+				left.many ? say.many(limits.files) : undefined,
+				left.unread.length ? `${say.unread} ${left.unread.join(", ")}.` : undefined,
+			]
+				.filter(Boolean)
+				.join(" ")
+		: undefined;
+	// Not sent while one is still being taken in: it would stay behind.
+	const taking = files.some((file) => !file.ref);
 
 	// Counted only when it can matter: a character is three bytes at the most.
 	const size = text.length * 3 > limits.message * 0.9 ? bytes.encode(text).length : 0;
@@ -85,25 +164,88 @@ export function Composer({
 				drafts.write(field, next).catch(() => {});
 			}}
 			disabled={disabled}
-			busy={busy}
+			busy={busy || taking}
 			refused={over > 0}
 			stop={stop}
-			before={before}
+			before={
+				<>
+					<IconButton icon="plus" label={say.attach} disabled={disabled} onClick={() => chooser.current?.click()} />
+					{/* Any file: on a phone the system offers its photos and its camera here. */}
+					<input
+						ref={chooser}
+						type="file"
+						multiple
+						hidden
+						onChange={(event) => {
+							add([...(event.target.files ?? [])]);
+							event.target.value = "";
+						}}
+					/>
+					{before}
+				</>
+			}
+			files={
+				files.length
+					? files.map((file) => <Taken key={file.key} drafts={drafts} field={field} file={file} />)
+					: undefined
+			}
+			onPaste={(event) => {
+				const given = pasted(event.clipboardData);
+				if (!given.length) return;
+				event.preventDefault();
+				add(given);
+			}}
 			note={
 				over > 0
 					? say.over(over)
-					: notSent
-						? say.notSent
-						: unsaved
-							? say.notKept
-							: size > limits.message * 0.9
-								? say.near
-								: undefined
+					: dropping
+						? say.drop
+						: notSent
+							? say.notSent
+							: unsaved
+								? say.notKept
+								: (refused ?? (size > limits.message * 0.9 ? say.near : undefined))
 			}
 			onSend={() => {
+				setLeft(undefined);
 				// Said under the field, also to who comes back to it.
 				drafts.send(field, onSend).catch(() => {});
 			}}
+		/>
+	);
+}
+
+/** One file in the field: its name, its picture when it is one, the wait while it is taken in, and a cross. */
+function Taken({ drafts, field, file }: { drafts: Drafts; field: Field; file: Attached }) {
+	const [kept, setKept] = useState<string>();
+	// One attached before the app was closed is drawn from the device's copy.
+	const restored = file.picture && !file.url ? file.ref : undefined;
+	useEffect(() => {
+		if (!restored) return;
+		let url: string | undefined;
+		let gone = false;
+		fileContent(field, restored).then(
+			(content) => {
+				if (gone) return;
+				url = address(content, restored);
+				setKept(url);
+			},
+			() => {},
+		);
+		return () => {
+			gone = true;
+			if (url) URL.revokeObjectURL(url);
+		};
+	}, [field, restored]);
+	return (
+		<FileTile
+			name={file.name}
+			bytes={file.bytes}
+			picture={file.picture}
+			pdf={file.pdf}
+			thumbnail={file.url ?? kept}
+			wait={file.ref ? undefined : ""}
+			onRemove={() => drafts.detach(field, file.key)}
 		/>
 	);
 }

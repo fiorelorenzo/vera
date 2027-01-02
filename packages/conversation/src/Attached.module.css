@@ -1,0 +1,21 @@
+.mine,
+.theirs {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--space-2);
+	min-width: 0;
+}
+.mine {
+	justify-content: flex-end;
+}
+.one {
+	min-width: 0;
+	max-width: 100%;
+}
+.whole {
+	max-width: 100%;
+	max-height: var(--sheet-height);
+	justify-self: center;
+	object-fit: contain;
+}

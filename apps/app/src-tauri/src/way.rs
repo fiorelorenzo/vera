@@ -217,8 +217,9 @@ pub async fn cancel_sign_in(door: State<'_, Door>) -> Result<(), Failure> {
 }
 
 #[tauri::command]
-pub async fn sign_out(door: State<'_, Door>) -> Result<(), Failure> {
+pub async fn sign_out(app: AppHandle, door: State<'_, Door>) -> Result<(), Failure> {
     door.gate.sign_out().await;
+    crate::files::forget_handed(&app);
     Ok(())
 }
 

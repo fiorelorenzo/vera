@@ -1,0 +1,93 @@
+.tile,
+.large {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	max-width: var(--file-tile);
+	border-radius: var(--radius-item);
+	background: var(--surface-2);
+	color: var(--ink);
+	padding: var(--space-1);
+}
+/* The picture over its name and what can be done with it. */
+.large {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto auto;
+	max-width: var(--file-large);
+}
+.large .open {
+	display: contents;
+}
+.large .picture {
+	grid-column: 1 / -1;
+	grid-row: 1;
+}
+.large .words {
+	grid-column: 1;
+	padding: var(--space-1) var(--space-2);
+}
+.open {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: var(--space-2);
+	min-width: 0;
+	min-height: var(--touch);
+	border: 0;
+	border-radius: var(--radius-chip);
+	background: none;
+	color: inherit;
+	text-align: left;
+	padding: 0 var(--space-1) 0 0;
+}
+button.open {
+	cursor: pointer;
+}
+.thumbnail,
+.icon {
+	flex: none;
+	width: var(--touch);
+	height: var(--touch);
+	border-radius: var(--radius-chip);
+}
+.thumbnail {
+	object-fit: cover;
+}
+.icon {
+	display: grid;
+	place-items: center;
+	background: var(--surface);
+	color: var(--muted);
+}
+.picture {
+	width: 100%;
+	max-height: var(--file-high);
+	border-radius: var(--radius-chip);
+	object-fit: contain;
+	background: var(--surface);
+	cursor: pointer;
+}
+.words {
+	display: grid;
+	min-width: 0;
+}
+.name,
+.detail,
+.failed {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.name {
+	font: var(--text-small);
+	font-weight: var(--weight-medium);
+}
+.detail,
+.failed {
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.failed {
+	color: var(--danger);
+	white-space: normal;
+}
