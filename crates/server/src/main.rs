@@ -13,7 +13,7 @@ mod words;
 use anyhow::{Context, bail};
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use clap::{Parser, Subcommand};
-use std::{net::SocketAddr, str::FromStr, sync::Arc, time::Duration};
+use std::{net::SocketAddr, path::PathBuf, str::FromStr, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::mpsc, task::JoinSet, time};
 use vera_database::{Database, Passwords, PgConnectOptions};
 use vera_protocol::{About, AccountId, DeviceKind, Look};
@@ -25,7 +25,8 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 ///
 /// `serve` and `invite` take VERA_URL, the address people reach, and VERA_SMTP with VERA_MAIL_FROM for mails. When
 /// that address is not this machine, `serve` needs the mails and VERA_BEHIND_PROXY, true behind a proxy that writes
-/// X-Forwarded-For. It takes for signing in with outside
+/// X-Forwarded-For. With VERA_OWNER_SOCKET, of a server that only this machine reaches, whoever runs it is let in with
+/// no account to make (`accounts::owner`), with the address of VERA_OWNER_EMAIL on their account when one is there. It takes for signing in with outside
 /// accounts VERA_OIDC_ISSUER, VERA_OIDC_CLIENT_ID, VERA_OIDC_CLIENT_SECRET and VERA_OIDC_NAME. For model accounts,
 /// VERA_ACCOUNTS_URL with VERA_ACCOUNTS_SECRET and VERA_MASTER_KEYS, and VERA_PROVIDERS_OFF to switch providers off.
 #[derive(Parser)]
@@ -53,7 +54,7 @@ enum Command {
     Invite {
         #[arg(long)]
         email: String,
-        /// Of the mail, `it` or `en`.
+        /// Of the mail and of the page it opens, `it` or `en`.
         #[arg(long, default_value = "en")]
         language: String,
         /// Prints the link of the invitation instead of mailing it. For a server on this machine only, whose person
@@ -143,12 +144,19 @@ async fn main() -> anyhow::Result<()> {
             link: false,
         } => invite(&email, &language).await?,
         Command::Invite {
-            email, link: true, ..
+            email,
+            language,
+            link: true,
         } => {
             local("invite --link")?;
+            let language = words::Language::from_code(&language)
+                .context("the language is it or en")?
+                .code();
             let email = mail::address(&email).context("not a mail address")?;
             let (_, token) = database().await?.invite_account(email).await?;
-            println!("{}", config::Public::from_env()?.invitation(&token));
+            let link = config::Public::from_env()?.invitation(&token);
+            // Without it the page would take the browser's language, which may not be the person's.
+            println!("{link}?lang={language}");
         }
         Command::Uninvite { email } => {
             if !database()
@@ -282,6 +290,8 @@ async fn serve(listen: Vec<SocketAddr>) -> anyhow::Result<()> {
         bail!("set VERA_SMTP and VERA_MAIL_FROM: a server that others reach sends mails");
     }
     let outside = accounts::Outside::from_env(&public)?;
+    #[cfg_attr(not(unix), allow(unused_variables))]
+    let owner = owner_socket(&public, &listen)?;
     let update = config::runner_update()?;
     let db = database().await?;
     let models = models::Models::from_env(db.clone()).await?;
@@ -299,6 +309,16 @@ async fn serve(listen: Vec<SocketAddr>) -> anyhow::Result<()> {
         tracing::info!("listening on {}", listener.local_addr()?);
         listeners.push(listener);
     }
+    // After the ports, which another server of the same install would hold. What keeps the door shut stops nothing
+    // else: whoever is signed in goes on.
+    #[cfg(unix)]
+    let owner = owner.and_then(|path| match accounts::owner::listen(&path) {
+        Ok(listener) => Some(listener),
+        Err(error) => {
+            tracing::error!("the owner's socket is not open: {error:#}");
+            None
+        }
+    });
     let (stop, stopping) = tokio::sync::watch::channel(false);
     let app = App {
         db,
@@ -313,8 +333,20 @@ async fn serve(listen: Vec<SocketAddr>) -> anyhow::Result<()> {
         update: update.map(Arc::new),
     };
     tokio::spawn(accounts::send_links(app.clone()));
-    let routes = routes(app).into_make_service_with_connect_info::<SocketAddr>();
     let mut serving = JoinSet::new();
+    #[cfg(unix)]
+    if let Some(listener) = owner {
+        let mut stopping = stopping.clone();
+        let address = std::env::var("VERA_OWNER_EMAIL")
+            .ok()
+            .and_then(|given| mail::address(&given).map(Into::into));
+        let routes = accounts::owner::routes(address).with_state(app.clone());
+        let server = axum::serve(listener, routes).with_graceful_shutdown(async move {
+            let _ = stopping.wait_for(|stop| *stop).await;
+        });
+        serving.spawn(server.into_future());
+    }
+    let routes = routes(app).into_make_service_with_connect_info::<SocketAddr>();
     for listener in listeners {
         let mut stopping = stopping.clone();
         let server = axum::serve(listener, routes.clone()).with_graceful_shutdown(async move {
@@ -343,6 +375,27 @@ async fn serve(listen: Vec<SocketAddr>) -> anyhow::Result<()> {
         models.settle().await;
     }
     Ok(())
+}
+
+/// Where the owner's socket is to be, when one is asked for. Only a server that nothing but this machine reaches has
+/// one: whoever is let in there shows nothing of who they are.
+fn owner_socket(public: &config::Public, listen: &[SocketAddr]) -> anyhow::Result<Option<PathBuf>> {
+    let Some(path) = std::env::var_os("VERA_OWNER_SOCKET").filter(|path| !path.is_empty()) else {
+        return Ok(None);
+    };
+    if !cfg!(unix) {
+        bail!("VERA_OWNER_SOCKET is for macOS and Linux");
+    }
+    let here = public.is_local()
+        && !public.behind_proxy
+        && listen.iter().all(|address| address.ip().is_loopback());
+    if !here {
+        bail!(
+            "VERA_OWNER_SOCKET is for a server that only this machine reaches: VERA_URL, VERA_LISTEN or \
+             VERA_BEHIND_PROXY say others do"
+        );
+    }
+    Ok(Some(path.into()))
 }
 
 fn routes(app: App) -> Router {

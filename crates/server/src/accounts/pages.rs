@@ -2,7 +2,7 @@
 //! terms and of privacy, whose texts are not written yet. They are pages, not a web client. Their look is the one of
 //! the app, from the same tokens, and they load nothing from anywhere else.
 
-use super::{Fail, is_challenge, is_token, owner, proven};
+use super::{Fail, is_challenge, is_token, owner, proven, waiting};
 use crate::{
     App,
     config::{self, Public},
@@ -25,6 +25,9 @@ use webauthn_rs::prelude::Url;
 const TOKENS: &str = include_str!("../../../../packages/ui/src/tokens.css");
 const STYLE: &str = include_str!("../../assets/page.css");
 const SCRIPT: &str = include_str!("../../assets/page.js");
+const LOOKING: &str = include_str!("../../assets/greeter.js");
+/// The one who greets, the same as in the app: drawn by `packages/ui/src/greeter.test.tsx`.
+const GREETER: &str = include_str!("../../assets/greeter.svg");
 const LATIN: &[u8] = include_bytes!(
     "../../../../third_party/instrument-sans/instrument-sans-latin-wght-normal.woff2"
 );
@@ -51,7 +54,7 @@ impl Said {
 }
 
 /// The refusals a page can be told of, with what to do about each.
-fn problems(words: &Words) -> [(&'static str, &'static str); 25] {
+fn problems(words: &Words) -> [(&'static str, &'static str); 26] {
     [
         ("gone", words.gone),
         ("taken", words.taken),
@@ -59,6 +62,7 @@ fn problems(words: &Words) -> [(&'static str, &'static str); 25] {
         ("cancelled", words.cancelled),
         ("unsupported", words.unsupported),
         ("passkey_refused", words.passkey_refused),
+        ("passkey_unknown", words.passkey_unknown),
         ("name_needed", words.name_needed),
         ("later", words.later),
         ("again", words.again),
@@ -128,7 +132,7 @@ fn page(language: Language, status: StatusCode, title: &str, data: &str, main: &
          <meta name=\"color-scheme\" content=\"light dark\">\n<title>{title} · Vera</title>\n\
          <link rel=\"icon\" href=\"data:,\">\n\
          <link rel=\"stylesheet\" href=\"/assets/tokens.css\">\n<link rel=\"stylesheet\" href=\"/assets/page.css\">\n\
-         <script src=\"/assets/page.js\"></script>\n</head>\n<body>\n<main{data}>\n{main}\
+         <script src=\"/assets/page.js\"></script>\n<script src=\"/assets/greeter.js\"></script>\n</head>\n<body>\n<main{data}>\n{GREETER}{main}\
          <noscript><p class=\"sub\">{script}</p></noscript>\n</main>\n\
          <footer><a href=\"/terms\">{terms}</a><a href=\"/privacy\">{privacy}</a></footer>\n</body>\n</html>\n",
         lang = language.code(),
@@ -158,7 +162,12 @@ fn open_app(into: &mut String, words: &Words, link: &str) {
 
 /// What the script of a page shows when it is done, and what went wrong until then.
 fn outcomes(into: &mut String, words: &Words, said: Said) {
-    into.push_str("<section id=\"done\" hidden>\n");
+    // `signed` is said instead when the way into the app carries the sign-in with it.
+    add!(
+        into,
+        "<section id=\"done\" data-signed=\"{}\" hidden>\n",
+        escape(words.back_to_app)
+    );
     heading(into, words.done_title, Some(said.text(words)));
     open_app(into, words, &format!("{APP_SCHEME}://signin"));
     into.push_str("</section>\n");
@@ -245,9 +254,11 @@ pub fn failed(language: Language, fail: Fail) -> Response {
     let words = language.words();
     let detail = problem(words, fail.code);
     let status = fail.status;
-    // Logs what was ours.
-    let _ = fail.into_response();
-    notice(language, status, words.refused_title, detail, None)
+    // Logs what was ours, and says beside the page why it was refused, for the log.
+    let refused = fail.into_response();
+    let mut page = notice(language, status, words.refused_title, detail, None);
+    page.extensions_mut().extend(refused.extensions().clone());
+    page
 }
 
 fn broken(language: Language, error: vera_database::Error) -> Response {
@@ -278,50 +289,24 @@ pub async fn invitation(
     page(language, StatusCode::OK, &title, &data, &main)
 }
 
-/// The card says what the team sees and what stays private, before anything is accepted.
+/// What the team sees and what stays private is one tap away, before anything is accepted.
 fn invited(words: &Words, invitation: &Invitation, outside: Option<&str>) -> (String, String) {
     let email = invitation.email.as_str();
-    let (title, sub, lines) = match &invitation.team {
-        Some(team) => {
-            let people = match team.people {
-                1 => words.one_person.into(),
-                n => words.people.replace("{n}", &n.to_string()),
-            };
-            let role = match team.role {
-                Role::Admin => words.as_admin,
-                Role::Guest => words.as_guest,
-                Role::Owner | Role::Member => words.as_member,
-            };
-            let sees = match team.role {
-                Role::Guest => words.guest_sees,
-                _ => words.team_sees,
-            };
-            (
-                words.invited_team.replace("{space}", &team.name),
-                words
-                    .invited_by
-                    .replace("{by}", &team.by)
-                    .replace("{email}", email),
-                vec![(people, Some(role)), (sees.into(), Some(words.stays_yours))],
-            )
-        }
+    let (title, sub) = match &invitation.team {
+        Some(team) => (
+            words.invited_team.replace("{space}", &team.name),
+            words
+                .invited_by
+                .replace("{by}", &team.by)
+                .replace("{email}", email),
+        ),
         None => (
             words.invited_account.into(),
             words.invited_address.replace("{email}", email),
-            vec![(words.own_space.into(), Some(words.own_space_detail))],
         ),
     };
     let mut main = String::from("<section id=\"start\">\n");
     heading(&mut main, &title, Some(&sub));
-    main.push_str("<ul class=\"card\">\n");
-    for (line, detail) in lines {
-        add!(main, "<li>{}", escape(&line));
-        if let Some(detail) = detail {
-            add!(main, "<small>{}</small>", escape(detail));
-        }
-        main.push_str("</li>\n");
-    }
-    main.push_str("</ul>\n");
     let accept = if invitation.team.is_some() {
         words.join_space
     } else {
@@ -336,6 +321,13 @@ fn invited(words: &Words, invitation: &Invitation, outside: Option<&str>) -> (St
             escape(words.your_name)
         );
     }
+    if !invitation.known {
+        add!(
+            main,
+            "<p class=\"fine\">{}</p>\n",
+            escape(words.passkey_explained)
+        );
+    }
     main.push_str("<div class=\"actions\">\n");
     if invitation.known {
         button(&mut main, "enter", true, words.with_passkey);
@@ -347,11 +339,28 @@ fn invited(words: &Words, invitation: &Invitation, outside: Option<&str>) -> (St
         button(&mut main, "outside", false, &text);
     }
     main.push_str("</div>\n");
-    if !invitation.known {
+    if let Some(team) = &invitation.team {
+        let people = match team.people {
+            1 => words.one_person.into(),
+            n => words.people.replace("{n}", &n.to_string()),
+        };
+        let role = match team.role {
+            Role::Admin => words.as_admin,
+            Role::Guest => words.as_guest,
+            Role::Owner | Role::Member => words.as_member,
+        };
+        let sees = match team.role {
+            Role::Guest => words.guest_sees,
+            _ => words.team_sees,
+        };
         add!(
             main,
-            "<p class=\"fine\">{}</p>\n",
-            escape(words.passkey_explained)
+            "<p class=\"fine\">{}</p>\n<details>\n<summary>{}</summary>\n<p>{} · {}</p>\n<p>{}</p>\n</details>\n",
+            escape(words.stays_yours),
+            escape(words.team_view),
+            escape(&people),
+            escape(role),
+            escape(sees)
         );
     }
     main.push_str("</section>\n");
@@ -425,10 +434,15 @@ pub async fn sign_in(
     main.push_str("</section>\n");
     outcomes(&mut main, words, Said::BackToApp);
     let mut data = attribute("challenge", &challenge);
-    if let Some((back, _)) = program {
+    if let Some((back, _)) = &program {
         data.push_str(&attribute("back", back.as_str()));
     }
-    page(language, StatusCode::OK, words.sign_in_title, &data, &main)
+    let shown = page(language, StatusCode::OK, words.sign_in_title, &data, &main);
+    // A program asks for its own code: only the app is waited for in the other tabs of this browser.
+    match program {
+        Some(_) => shown,
+        None => ([waiting(&app.public, &challenge)], shown).into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -510,11 +524,6 @@ fn unproven(words: &Words, outside: Option<&str>) -> String {
         button(&mut main, "prove-outside", false, &text);
     }
     main.push_str("</div>\n");
-    add!(
-        main,
-        "<p class=\"fine\">{}</p>\n",
-        escape(words.confirm_lost)
-    );
     way_back_way(&mut main, words, None);
     main.push_str("</section>\n");
     main
@@ -712,7 +721,6 @@ pub async fn way_back(
         words.new_passkey_title
     } else {
         heading(&mut main, words.back_title, Some(words.back_detail));
-        add!(main, "<h2>{}</h2>\n", escape(words.back_with_code));
         add!(
             main,
             "<label class=\"field\">{}<input id=\"email\" type=\"email\" autocomplete=\"email\" maxlength=\"254\"></label>\n\
@@ -723,12 +731,12 @@ pub async fn way_back(
         button(&mut main, "use-code", true, words.use_code);
         add!(
             main,
-            "</div>\n<h2>{}</h2>\n<p class=\"fine\">{}</p>\n<div class=\"actions\">\n",
+            "</div>\n<details>\n<summary>{}</summary>\n<p class=\"fine\">{}</p>\n<div class=\"actions\">\n",
             escape(words.back_with_mail),
             escape(words.back_with_mail_detail)
         );
         button(&mut main, "ask-mail", false, words.ask_mail);
-        main.push_str("</div>\n</section>\n<section id=\"asked\" hidden>\n");
+        main.push_str("</div>\n</details>\n</section>\n<section id=\"asked\" hidden>\n");
         heading(&mut main, words.asked_title, Some(words.asked_detail));
         main.push_str("</section>\n");
         words.back_title
@@ -835,6 +843,7 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         "tokens.css" => ("text/css; charset=utf-8", TOKENS.as_bytes()),
         "page.css" => ("text/css; charset=utf-8", STYLE.as_bytes()),
         "page.js" => ("text/javascript; charset=utf-8", SCRIPT.as_bytes()),
+        "greeter.js" => ("text/javascript; charset=utf-8", LOOKING.as_bytes()),
         "instrument-sans-latin.woff2" => ("font/woff2", LATIN),
         "instrument-sans-latin-ext.woff2" => ("font/woff2", LATIN_EXT),
         _ => return StatusCode::NOT_FOUND.into_response(),

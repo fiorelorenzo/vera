@@ -2,14 +2,14 @@
 
 use super::{
     AGAIN, Ceremony, Client, Fail, GONE, Happened, NAME_NEEDED, NOT_THIS_ACCOUNT, PASSKEY_REFUSED,
-    TAKEN, back_to_app, begin, entering, is_challenge, is_token, owner, pages, prove, proven,
-    resume, tell,
+    PASSKEY_UNKNOWN, TAKEN, back_to_app, begin, entering, is_challenge, is_token, owner, pages,
+    prove, proven, resume, tell, waiting_app,
 };
 use crate::App;
 use axum::{
     Json,
     extract::State,
-    http::{HeaderMap, HeaderName},
+    http::HeaderMap,
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
@@ -21,7 +21,21 @@ use webauthn_rs::prelude::{
     CreationChallengeResponse, Passkey, PublicKeyCredential, RegisterPublicKeyCredential, Uuid,
 };
 
-pub(super) type Started = Result<([(HeaderName, String); 1], Json<Value>), Fail>;
+/// The options of a ceremony for the browser, with the name its page answers it under.
+pub(super) type Started = Result<Json<Value>, Fail>;
+
+/// Keeps what was asked and hands it to the page that asked.
+pub(super) async fn started(app: &App, ceremony: &Ceremony, mut options: Value) -> Started {
+    options["ceremony"] = begin(app, ceremony).await?.into();
+    Ok(Json(options))
+}
+
+/// What a page answers a ceremony with.
+#[derive(Deserialize)]
+pub struct Answer<T> {
+    ceremony: String,
+    answer: T,
+}
 
 #[derive(Deserialize)]
 pub struct Create {
@@ -99,7 +113,7 @@ pub async fn create(
         }
         _ => return Err(AGAIN),
     };
-    Ok((begin(&app, &ceremony).await?, Json(discoverable(options)?)))
+    started(&app, &ceremony, discoverable(options)?).await
 }
 
 /// The library leaves this to the browser, and without it a key may need the address typed first: then it is no passkey.
@@ -124,18 +138,18 @@ pub async fn created(
     State(app): State<App>,
     client: Client,
     headers: HeaderMap,
-    Json(answer): Json<RegisterPublicKeyCredential>,
+    Json(body): Json<Answer<RegisterPublicKeyCredential>>,
 ) -> Result<Json<Done>, Fail> {
     entering(&app, &client)?;
     let finish = |registration| {
         let key: Passkey = app
             .webauthn
-            .finish_passkey_registration(&answer, &registration)
-            .map_err(|_| PASSKEY_REFUSED)?;
+            .finish_passkey_registration(&body.answer, &registration)
+            .map_err(|error| PASSKEY_REFUSED.because(error))?;
         let written = serde_json::to_string(&key).map_err(Fail::fault)?;
         Ok::<_, Fail>((key.cred_id().to_vec(), written))
     };
-    let go = match resume(&app, &headers).await? {
+    let go = match resume(&app, &body.ceremony).await? {
         Ceremony::Create {
             account,
             name,
@@ -148,7 +162,8 @@ pub async fn created(
             app.db
                 .accept_new(&invite, account, &name, language, None, way)
                 .await?;
-            format!("{APP_SCHEME}://signin")
+            // With the app waiting, this was the sign-in too.
+            back_to_app(&app, account, waiting_app(&app, &headers)).await?
         }
         Ceremony::Add {
             account,
@@ -217,14 +232,14 @@ pub async fn enter(State(app): State<App>, client: Client, Json(body): Json<Ente
     if let Some(options) = options.as_object_mut() {
         options.remove("mediation");
     }
-    Ok((begin(&app, &ceremony).await?, Json(options)))
+    started(&app, &ceremony, options).await
 }
 
 pub async fn entered(
     State(app): State<App>,
     client: Client,
     headers: HeaderMap,
-    Json(answer): Json<PublicKeyCredential>,
+    Json(body): Json<Answer<PublicKeyCredential>>,
 ) -> Result<Response, Fail> {
     entering(&app, &client)?;
     let Ceremony::Enter {
@@ -232,22 +247,23 @@ pub async fn entered(
         challenge,
         page,
         authentication,
-    } = resume(&app, &headers).await?
+    } = resume(&app, &body.ceremony).await?
     else {
         return Err(AGAIN);
     };
+    let answer = body.answer;
     let (account, credential): (Uuid, &[u8]) = app
         .webauthn
         .identify_discoverable_authentication(&answer)
-        .map_err(|_| PASSKEY_REFUSED)?;
+        .map_err(|error| PASSKEY_REFUSED.because(error))?;
     let account = AccountId(account);
     let kept = app.db.passkey(account, credential).await?;
-    let mut key: Passkey =
-        serde_json::from_str(&kept.ok_or(PASSKEY_REFUSED)?).map_err(Fail::fault)?;
+    let kept = kept.ok_or_else(|| PASSKEY_UNKNOWN.because("no account has this passkey"))?;
+    let mut key: Passkey = serde_json::from_str(&kept).map_err(Fail::fault)?;
     let result = app
         .webauthn
         .finish_discoverable_authentication_v2(&answer, authentication, &key)
-        .map_err(|_| PASSKEY_REFUSED)?;
+        .map_err(|error| PASSKEY_REFUSED.because(error))?;
     if key.update_credential(&result) == Some(true) {
         let key = serde_json::to_string(&key).map_err(Fail::fault)?;
         app.db.update_passkey(credential, &key).await?;
@@ -262,6 +278,8 @@ pub async fn entered(
         let cookie = prove(&app, account, &page, Some(credential.to_vec())).await?;
         return Ok(([cookie], Json(json!({ "reload": true }))).into_response());
     }
+    // On an invitation's page the app that waits opened another tab.
+    let challenge = challenge.or_else(|| invite.as_ref().and_then(|_| waiting_app(&app, &headers)));
     if let Some(invite) = invite {
         app.db.accept(&invite, account).await?;
     }

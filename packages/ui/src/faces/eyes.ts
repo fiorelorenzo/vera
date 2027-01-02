@@ -8,9 +8,12 @@
  *   the compositor does that, and nothing is drawn again. Blinks are handed out one at a time, whatever the number of
  *   faces, and stop when the window is not in front or the battery is low.
  */
-import type { Detail, Drawing, Eyes } from "./drawings";
+import { type Detail, type Drawing, type Eyes, radial } from "./drawings";
 
 export type FaceState = "ready" | "working" | "waiting" | "done" | "stopped" | "asleep" | "listening";
+
+/** What the one in front of the person is about, beside its state: only a lively face has moods. */
+export type Mood = "curious" | "busy" | "sorry" | "glad";
 
 type Pose = {
 	/** How much of the eye each lid covers. */
@@ -48,6 +51,16 @@ const READING: [x: number, y: number, ms: number][] = [
 	[0.65, -0.75, 1100],
 	[-0.1, 0.55, 520],
 ];
+/* Laid over the pose of the state. `glad` smiles, `sorry` has its lids fallen at the outer corners. */
+const MOODS: Record<Mood, Partial<Pose>> = {
+	curious: { wide: 1.07, pupil: 1.2, tilt: 8, gaze: [0.85, -0.15] },
+	busy: { upper: 0.1, lower: 0.12, pupil: 0.96, gaze: [-0.7, 0.55] },
+	sorry: { upper: 0.2, lower: 0.04, slant: 0.17, pupil: 1.22, tilt: -6, gaze: [0.1, 0.4] },
+	glad: { upper: 0.55, lower: 0.55, wide: 1.06, shut: -1, gaze: [0, 0] },
+};
+/* How near the pointer has to come for a lively face to look at it, and for how long after it stops. */
+const NEAR = 420;
+const INTEREST = 1600;
 const POINTS = 22;
 /** The iris, as a share of the smaller side of the eye. */
 const IRIS = 0.74;
@@ -151,12 +164,23 @@ export function eyeMarkup(drawing: Drawing, spec: Spec, lod: Detail, id: string)
 	);
 }
 
-/** Both eyes shut, drawn over the face and shown for the length of a blink. */
-export function lidMarkup(drawing: Drawing, lod: Detail): string {
+/**
+ * Both eyes shut, drawn over the face and shown for the length of a blink. Over a body that is lit, each lid takes the
+ * body's own light where it lies, so that no patch shows on the skin.
+ */
+export function lidMarkup(drawing: Drawing, lod: Detail, id: string): string {
 	const eyes = specs(drawing, lod)
-		.map((spec) => {
+		.map((spec, i) => {
 			const cover = opening({ ...spec, rx: spec.rx * 1.12, ry: spec.ry * 1.16 }, 0, 0, 0, 1).d;
-			return `<g transform="translate(${f(spec.x)} ${f(spec.y)})"><path d="${cover}" class="${drawing.lid ?? "fa"}"/><path d="${closedLine(spec, 1)}" class="lash"/></g>`;
+			let lit = "";
+			let paint = `class="${drawing.lid ?? "fa"}"`;
+			if (drawing.light && lod) {
+				/* The same light as the body's, seen from where this lid is. */
+				const [x, y, r] = drawing.light;
+				lit = radial(`${id}l${i}`, f(x - spec.x), f(y - spec.y), r);
+				paint = `fill="url(#${id}l${i})"`;
+			}
+			return `<g transform="translate(${f(spec.x)} ${f(spec.y)})">${lit}<path d="${cover}" ${paint}/><path d="${closedLine(spec, 1)}" class="lash"/></g>`;
 		})
 		.join("");
 	return `<g>${eyes}</g>`;
@@ -230,6 +254,17 @@ type Alive = Record<Moved, Spring> & {
 	nodAt: number;
 	reading: number;
 	covered: string;
+	/** The one in front of the person: it wakes, looks around and has small gestures of its own. */
+	lively: boolean;
+	mood: Mood | undefined;
+	/** Where it is asked to look, before anything it would look at by itself. */
+	held: readonly [number, number] | undefined;
+	wakeAt: number;
+	gestureAt: number;
+	/** When a gesture that holds a pose lets it go. */
+	restAt: number;
+	/** Until when the pointer holds its eyes. */
+	pointedAt: number;
 };
 
 function made(root: Element, drawing: Drawing, lod: Detail): Alive {
@@ -260,6 +295,13 @@ function made(root: Element, drawing: Drawing, lod: Detail): Alive {
 		nodAt: 0,
 		reading: 0,
 		covered: "",
+		lively: root.hasAttribute("data-lively"),
+		mood: undefined,
+		held: undefined,
+		wakeAt: 0,
+		gestureAt: 0,
+		restAt: 0,
+		pointedAt: 0,
 	};
 }
 
@@ -275,8 +317,25 @@ let observer: IntersectionObserver | undefined;
 let listening = false;
 
 const eyesOpen = (face: Alive) => face.state !== "done" && face.state !== "asleep";
-/** The window is in front of somebody who would see a blink, and there is power to spend on it. */
-const mayBlink = () => !still && !low && !document.hidden && document.hasFocus();
+/** The window is in front of somebody: what a face does by itself is worth doing. */
+const watched = () => !still && !low && !document.hidden && document.hasFocus();
+
+function posed(face: Alive): Pose {
+	const pose = STATES[face.state ?? "ready"];
+	return face.mood ? { ...pose, ...MOODS[face.mood] } : pose;
+}
+
+/** Sets the springs towards the pose. */
+function take(face: Alive) {
+	const pose = posed(face);
+	face.upper.to = pose.upper;
+	face.lower.to = pose.lower;
+	face.wide.to = pose.wide;
+	face.pupil.to = pose.pupil;
+	face.slant.to = pose.slant;
+	face.tilt.to = pose.tilt;
+	aim(face, ...(face.held ?? pose.gaze));
+}
 
 function lids(face: Alive, now: number): number {
 	if (!face.blinking) return 0;
@@ -316,7 +375,7 @@ function eyePlace(face: Alive, spec: Spec, side: number) {
 
 function draw(face: Alive, now: number) {
 	const b = lids(face, now);
-	const pose = STATES[face.state ?? "ready"];
+	const pose = posed(face);
 	const upper = face.upper.x + (1 - face.upper.x) * b;
 	const lower = face.lower.x + Math.max(0, 0.22 - face.lower.x) * b;
 	const gx = face.gx.x;
@@ -333,7 +392,7 @@ function draw(face: Alive, now: number) {
 		const open = opening(spec, upper, lower, face.slant.x, side);
 		eye.clip.setAttribute("d", open.d);
 		eye.sclera.setAttribute("d", open.d);
-		eye.rim.setAttribute("d", opening(spec, 0, 0, 0, side).d);
+		eye.rim.setAttribute("d", open.d);
 		const ir = Math.min(spec.rx, spec.ry) * IRIS;
 		const ix = gx * (spec.rx - ir) * 0.95;
 		const iy =
@@ -398,7 +457,7 @@ function wake(face: Alive) {
 
 function blink(face: Alive, now: number) {
 	const twice = Math.random() < 0.16;
-	face.rested = now + between(3500, 8000);
+	face.rested = now + (face.lively ? between(1800, 5500) : between(3500, 8000));
 	if (!face.small) {
 		face.blinking = now;
 		face.again = twice;
@@ -427,8 +486,10 @@ function blink(face: Alive, now: number) {
 function plan(face: Alive) {
 	const now = performance.now();
 	const alive = !still && face.seen;
-	if (!alive || face.state !== "working") face.glanceAt = 0;
-	else if (!face.glanceAt) face.glanceAt = now + between(200, 900);
+	if (!alive || (face.state !== "working" && !face.lively)) face.glanceAt = 0;
+	else if (!face.glanceAt) face.glanceAt = now + between(200, 900) + (face.lively ? 1200 : 0);
+	if (!alive || !face.lively) face.gestureAt = 0;
+	else if (!face.gestureAt) face.gestureAt = now + between(3200, 6000);
 	if (!alive || face.state !== "waiting") face.nodAt = 0;
 	else if (!face.nodAt) face.nodAt = now + between(700, 2400);
 }
@@ -439,20 +500,91 @@ function blinker(now: number): Alive | undefined {
 	return ready[Math.floor(Math.random() * ready.length)];
 }
 
+/** One step of the eyes: reading at work, peeking while it waits, wandering when there is nothing to do. */
+function glance(face: Alive, now: number) {
+	if (face.state === "working" || face.mood === "busy") {
+		const [x, y, wait] = READING[face.reading++ % READING.length] ?? [0, 0, 500];
+		aim(face, x, y);
+		/* Small ones read at half the pace. */
+		face.glanceAt = now + wait * between(0.85, 1.25) * (face.small ? 2 : 1);
+		if (y < 0 && !face.small) face.squash.v += 0.5;
+		return;
+	}
+	if (face.held || face.pointedAt > now || face.mood === "glad") {
+		face.glanceAt = now + 600;
+		return;
+	}
+	if (face.mood === "curious") {
+		/* Mostly towards where the person went, with a look back to see whether they are coming. */
+		const back = face.reading++ % 2 === 1;
+		aim(face, back ? 0 : between(0.7, 0.95), back ? 0 : between(-0.35, 0.1));
+		face.glanceAt = now + (back ? between(500, 900) : between(1300, 2800));
+		return;
+	}
+	const [hx, hy] = posed(face).gaze;
+	const roll = Math.random();
+	if (roll < 0.34) aim(face, hx, hy);
+	else aim(face, between(-0.95, 0.95), between(-0.6, 0.55));
+	/* Now and then two quick looks, otherwise a pause of its own length. */
+	face.glanceAt = now + (roll > 0.86 ? between(260, 420) : between(900, 3800));
+}
+
+/* Small things of its own, one at a time. */
+const GESTURES: ((face: Alive, now: number) => void)[] = [
+	/* A little hop. */
+	(face) => {
+		face.by.v -= 10;
+		face.squash.v += 1.5;
+	},
+	/* It tips its head. */
+	(face, now) => {
+		face.tilt.to += Math.random() < 0.5 ? -10 : 10;
+		face.restAt = now + 1100;
+	},
+	/* A stretch. */
+	(face) => {
+		face.squash.v -= 2.6;
+	},
+	/* A shake. */
+	(face) => {
+		face.bx.v += Math.random() < 0.5 ? -9 : 9;
+		face.squash.v += 0.8;
+	},
+];
+
 function due(now: number) {
 	if (blinkAt && blinkAt <= now) {
 		blinkAt = 0;
-		const face = mayBlink() ? blinker(now) : undefined;
+		const face = watched() ? blinker(now) : undefined;
 		if (face) blink(face, now);
 	}
 	for (const face of faces.values()) {
-		if (face.glanceAt && face.glanceAt <= now) {
-			const [x, y, wait] = READING[face.reading++ % READING.length] ?? [0, 0, 500];
-			aim(face, x, y);
-			/* Small ones read at half the pace. */
-			face.glanceAt = now + wait * between(0.85, 1.25) * (face.small ? 2 : 1);
-			if (y < 0 && !face.small) face.squash.v += 0.5;
+		if (face.wakeAt && face.wakeAt <= now) {
+			/* It wakes: the eyes open and it stretches, once. */
+			face.wakeAt = 0;
+			take(face);
+			face.squash.v -= 3.4;
+			face.by.v -= 5;
+			face.rested = now + 500;
 			wake(face);
+		}
+		if (face.restAt && face.restAt <= now) {
+			face.restAt = 0;
+			take(face);
+			wake(face);
+		}
+		if (face.gestureAt && face.gestureAt <= now) {
+			face.gestureAt = now + between(5000, 11000);
+			if (watched() && !face.mood && !face.held) {
+				GESTURES[Math.floor(Math.random() * GESTURES.length)]?.(face, now);
+				wake(face);
+			}
+		}
+		if (face.glanceAt && face.glanceAt <= now) {
+			glance(face, now);
+			/* In a window nobody is looking at, a face with nothing to do stays where it is. */
+			if (face.state !== "working" && !watched()) face.glanceAt = now + 4000;
+			else wake(face);
 		}
 		if (face.nodAt && face.nodAt <= now) {
 			/* It asks for the person: a small hop where it stands. */
@@ -474,10 +606,11 @@ function schedule() {
 	for (const face of faces.values()) {
 		if (!face.seen) continue;
 		open ||= eyesOpen(face);
-		for (const at of [face.glanceAt, face.nodAt]) if (at && at < next) next = at;
+		for (const at of [face.glanceAt, face.nodAt, face.wakeAt, face.restAt, face.gestureAt])
+			if (at && at < next) next = at;
 	}
 	/* A few at a time, whatever the number: one clock for all, with long uneven pauses. */
-	if (!open || !mayBlink()) blinkAt = 0;
+	if (!open || !watched()) blinkAt = 0;
 	else blinkAt ||= now + between(500, 2200);
 	if (blinkAt) next = Math.min(next, blinkAt);
 	if (next === Number.POSITIVE_INFINITY) return;
@@ -502,6 +635,36 @@ function aim(face: Alive, x: number, y: number) {
 		}
 }
 
+/** Nothing breathes in a window that is not in front. */
+function rest() {
+	const paused = document.hidden || !document.hasFocus();
+	for (const root of faces.keys()) root.toggleAttribute("data-paused", paused);
+	schedule();
+}
+
+/** A lively face looks at a pointer that comes near, and goes back to itself a moment after. */
+let pointed: { x: number; y: number } | undefined;
+function point() {
+	const at = pointed;
+	pointed = undefined;
+	if (!at || !watched()) return;
+	const now = performance.now();
+	for (const face of faces.values()) {
+		if (!face.lively || !face.seen || face.held || face.wakeAt || !eyesOpen(face)) continue;
+		const box = face.root.getBoundingClientRect();
+		const dx = at.x - (box.left + box.width / 2);
+		const dy = at.y - (box.top + box.height * 0.55);
+		const far = Math.hypot(dx, dy) || 1;
+		if (far > NEAR) continue;
+		const much = Math.min(1, far / (box.width * 1.4 + 40));
+		aim(face, (dx / far) * much, (dy / far) * much * 0.9);
+		face.pointedAt = now + INTEREST;
+		face.glanceAt = face.pointedAt;
+		wake(face);
+	}
+	schedule();
+}
+
 /** What the page says about motion, the window and the battery: listened to once, while there is a face. */
 function listen() {
 	if (listening) return;
@@ -514,6 +677,12 @@ function listen() {
 		for (const face of faces.values()) {
 			face.glanceAt = 0;
 			face.nodAt = 0;
+			face.gestureAt = 0;
+			face.restAt = 0;
+			if (face.wakeAt) {
+				face.wakeAt = 0;
+				take(face);
+			}
 			settle(face);
 			plan(face);
 		}
@@ -521,9 +690,20 @@ function listen() {
 	};
 	still = reduced.matches;
 	reduced.addEventListener("change", again);
-	document.addEventListener("visibilitychange", again);
-	addEventListener("focus", schedule);
-	addEventListener("blur", schedule);
+	document.addEventListener("visibilitychange", () => {
+		again();
+		rest();
+	});
+	addEventListener("focus", rest);
+	addEventListener("blur", rest);
+	addEventListener(
+		"pointermove",
+		(event) => {
+			if (!pointed) requestAnimationFrame(point);
+			pointed = { x: event.clientX, y: event.clientY };
+		},
+		{ passive: true },
+	);
 	/* Only some systems say how the battery stands. */
 	type Battery = EventTarget & { level: number; charging: boolean };
 	const system: Navigator & { getBattery?: () => Promise<Battery> } = navigator;
@@ -566,6 +746,8 @@ export function attach(root: Element, drawing: Drawing, lod: Detail): () => void
 	listen();
 	const face = made(root, drawing, lod);
 	faces.set(root, face);
+	/* Born in a window that is not in front, it waits for it like the others. */
+	root.toggleAttribute("data-paused", document.hidden || !document.hasFocus());
 	watch(root);
 	return () => {
 		observer?.unobserve(root);
@@ -575,27 +757,40 @@ export function attach(root: Element, drawing: Drawing, lod: Detail): () => void
 	};
 }
 
-/** What the face says. The first time it is just drawn so; a change is one movement. */
-export function show(root: Element, state: FaceState) {
+/** What the face says. The first time it is just drawn so, and a lively one wakes; a change is one movement. */
+export function show(root: Element, state: FaceState, mood?: Mood, held?: readonly [number, number]) {
 	const face = faces.get(root);
 	if (!face) return;
 	const before = face.state;
-	const pose = STATES[state];
+	const mooded = face.mood;
 	face.state = state;
-	face.upper.to = pose.upper;
-	face.lower.to = pose.lower;
-	face.wide.to = pose.wide;
-	face.pupil.to = pose.pupil;
-	face.slant.to = pose.slant;
-	face.tilt.to = pose.tilt;
-	face.reading = 0;
-	aim(face, ...pose.gaze);
+	face.mood = mood;
+	face.held = held;
 	face.covered = "";
-	if (before === undefined) settle(face);
-	else if (before !== state) {
-		/* It crouches at a change, and one that finished hops. */
-		face.squash.v += state === "done" || state === "waiting" ? 1.5 : 0.7;
-		if (state === "done") face.by.v -= 9;
+	if (before === undefined && face.lively && !still) {
+		/* Shut as in sleep, and opened a moment later. */
+		face.upper.to = STATES.asleep.upper;
+		face.lower.to = STATES.asleep.lower;
+		aim(face, ...STATES.asleep.gaze);
+		settle(face);
+		face.wakeAt = performance.now() + 420;
+	} else if (before === undefined) {
+		take(face);
+		settle(face);
+	} else if (!face.wakeAt) {
+		face.restAt = 0;
+		take(face);
+		if (before !== state) {
+			/* It crouches at a change, and one that finished hops. */
+			face.squash.v += state === "done" || state === "waiting" ? 1.5 : 0.7;
+			if (state === "done") face.by.v -= 9;
+		}
+		if (mooded !== mood) {
+			face.reading = 0;
+			face.glanceAt = 0;
+			face.squash.v += mood === "sorry" ? -0.4 : 1.2;
+			if (mood === "glad") face.by.v -= 16;
+		}
 		wake(face);
 	}
 	plan(face);

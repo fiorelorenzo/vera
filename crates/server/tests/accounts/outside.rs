@@ -285,7 +285,8 @@ async fn the_return_from_the_provider_has_to_carry_the_state_that_was_sent() {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap();
-    for (changed, expected) in [(true, 401), (false, 200)] {
+    // Another state is no journey of this browser: nothing waits for it.
+    for (changed, expected) in [(true, 400), (false, 200)] {
         let body = json!({ "invite": token });
         let (status, headers, said) = world
             .request("POST", "/outside/start", &[("origin", &origin)], Some(body))

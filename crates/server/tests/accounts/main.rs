@@ -12,9 +12,12 @@ mod devices;
 mod invitations;
 mod line;
 mod outside;
+#[cfg(unix)]
+mod owner;
 mod pictures;
 mod provider;
 mod smtp;
+mod tabs;
 mod ways;
 mod world;
 

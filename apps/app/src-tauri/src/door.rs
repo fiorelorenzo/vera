@@ -32,6 +32,7 @@ impl Door {
                 DeviceKind::Desktop
             },
             development: development(),
+            owner: owner_socket(),
         };
         Self {
             // The core starts its tasks on the runtime of the app.
@@ -67,6 +68,18 @@ fn server() -> Option<String> {
         .then(|| std::env::var("VERA_SERVER").ok())
         .flatten();
     told.or_else(|| option_env!("VERA_SERVER").map(Into::into))
+}
+
+/// The owner socket of the server of this computer, where this build keeps everything in the folder of an install that
+/// has one: see the server's `accounts::owner`. A development build can be told another by its environment.
+fn owner_socket() -> Option<PathBuf> {
+    let told = cfg!(debug_assertions)
+        .then(|| std::env::var_os("VERA_OWNER_SOCKET"))
+        .flatten();
+    told.map(PathBuf::from).or_else(|| {
+        let folder = crate::home()?.join("owner");
+        folder.is_dir().then(|| folder.join("sock"))
+    })
 }
 
 /// A development build can be given a session, made with `vera-server dev-session`, without signing in.

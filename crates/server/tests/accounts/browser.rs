@@ -163,6 +163,10 @@ impl Browser {
             .call("Target.createBrowserContext", json!({}), None)
             .await;
         let context = context["browserContextId"].as_str().unwrap().to_string();
+        self.open_tab(context).await
+    }
+
+    async fn open_tab(&mut self, context: String) -> Tab {
         let target = self
             .call(
                 "Target.createTarget",
@@ -190,6 +194,18 @@ impl Browser {
         // Whatever the machine speaks: a test that means Italian says so.
         self.look(&tab, "en", false, 1280).await;
         tab
+    }
+
+    /// Another tab of the same browser as `tab`, with the same cookies, and an authenticator of its own: Chrome keeps
+    /// them to a tab.
+    pub async fn another(&mut self, tab: &Tab) -> Tab {
+        self.open_tab(tab.context.clone()).await
+    }
+
+    /// The person looks at this tab: a passkey is asked only of the page in front of them.
+    pub async fn front(&mut self, tab: &Tab) {
+        self.call("Page.bringToFront", json!({}), Some(&tab.session))
+            .await;
     }
 
     async fn authenticator(&mut self, session: &str) -> String {
@@ -264,7 +280,11 @@ impl Browser {
         let theme = if dark { "dark" } else { "light" };
         self.call(
             "Emulation.setEmulatedMedia",
-            json!({ "features": [{ "name": "prefers-color-scheme", "value": theme }] }),
+            json!({ "features": [
+                { "name": "prefers-color-scheme", "value": theme },
+                // A page is looked at as it stands, not on its way in.
+                { "name": "prefers-reduced-motion", "value": "reduce" },
+            ] }),
             Some(&tab.session),
         )
         .await;
@@ -390,6 +410,9 @@ impl Browser {
     /// The whole page as a picture.
     pub async fn picture(&mut self, tab: &Tab) -> Vec<u8> {
         self.run(tab, "await document.fonts.ready;").await;
+        // A tab behind the others draws no frame of what moves.
+        self.call("Page.bringToFront", json!({}), Some(&tab.session))
+            .await;
         let shot = self
             .call(
                 "Page.captureScreenshot",

@@ -5,6 +5,7 @@
 import { type Account, openWays, stopWayBack } from "@vera/client";
 import { announce, Button, Dialog, IconButton, Notice, useFormats, useWords, words } from "@vera/ui";
 import { useState } from "react";
+import { accountless } from "./account";
 import { failureOf, failures } from "./failures";
 import look from "./Recovery.module.css";
 import { useShown } from "./shown";
@@ -138,8 +139,8 @@ export function CodesReminder({ me }: { me: Account }) {
 	const [put, setPut] = useState(() => kept("codes-later", me));
 	const [opening, setOpening] = useState(false);
 	const [failed, setFailed] = useState<string>();
-	// A closed vault takes no new codes.
-	if (me.codes_left || me.held_until !== null || Date.now() - put < LATER_MS) return null;
+	// A closed vault takes no new codes, and without an account there is no passkey to lose.
+	if (accountless(me) || me.codes_left || me.held_until !== null || Date.now() - put < LATER_MS) return null;
 	return (
 		<div className={look.codes}>
 			<p>{failed ?? (me.codes_left === 0 ? say.spent : say.codes)}</p>

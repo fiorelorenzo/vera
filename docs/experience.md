@@ -212,7 +212,7 @@ Changes are grouped by subject with one sentence of explanation, and by file wit
 
 ## First run
 
-**Today** an invitation opens in the browser, the person makes a passkey there, and the app signs in through the browser. **Decided on 2 January, not built yet:** making an account inside the app with Google or six numbers by mail, or trying without one on a Mac (see the table above).
+**Today, on a Mac where Vera runs whole,** nobody makes an account: the first opening asks the name, filled in as the Mac knows it, with one line on what is missed and one button. The same press connects the computer. A small mark says Vera is only on this Mac, and signed out there one button with the name lets the person back in. **On a server others reach,** an invitation opens in the browser, the person makes a passkey there, and the app signs in through the browser; an account made while the app waits signs it in too. **Decided on 2 January, not built yet:** making an account inside the app with Google or six numbers by mail, "Try without an account" beside it, and proposing the account again later (see the table above).
 
 **The design.** The person picks the first job, and the app asks only for what that job needs. The agent wakes up during the setup, and its name and look are chosen while it does the first job, so the wait is used. Someone who is not technical is not asked about models. On a computer that already has omp, the app offers to import accounts, skills, rules, the reviewer and conversations without changing the original. An invited person sees who pays, what the team can see and what stays private.
 
