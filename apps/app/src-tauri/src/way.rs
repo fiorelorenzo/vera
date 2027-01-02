@@ -319,3 +319,29 @@ pub async fn approve_computer(
 pub async fn refuse_computer(door: State<'_, Door>, request: uuid::Uuid) -> Result<(), Failure> {
     door.gate.refuse_computer(request).await
 }
+
+/// Starts Vera's one background item again, and with it everything it runs, this app too: for the door of one's own
+/// computer that stays shut. Only a Mac has such an item.
+#[tauri::command]
+pub async fn restart_vera(app: tauri::AppHandle) -> Result<(), Failure> {
+    #[cfg(target_os = "macos")]
+    {
+        let item = format!(
+            "gui/{}/{}",
+            rustix::process::getuid().as_raw(),
+            app.config().identifier
+        );
+        let asked = tauri::async_runtime::spawn_blocking(move || {
+            std::process::Command::new("/bin/launchctl")
+                .args(["kickstart", "-k", &item])
+                .status()
+        })
+        .await;
+        if matches!(asked, Ok(Ok(status)) if status.success()) {
+            return Ok(());
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    Err(Failure::Failed)
+}

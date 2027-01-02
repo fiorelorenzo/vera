@@ -161,6 +161,7 @@ pub fn run() {
             way::watch_access,
             way::owner,
             way::enter_as_owner,
+            way::restart_vera,
             way::entrance,
             way::invitation,
             way::accept_invitation,

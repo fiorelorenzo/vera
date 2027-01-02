@@ -34,6 +34,7 @@ import {
 } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import { AccountOffer } from "./account";
+import { ComputerQuestion } from "./ComputerQuestion";
 import look from "./Devices.module.css";
 import { failureOf, failures } from "./failures";
 import { named } from "./folders";
@@ -79,11 +80,6 @@ const all = words({
 		removing: "Rimuovo",
 		notRemoved: "non è stato rimosso.",
 		letBe: "Lascia stare",
-		computerTitle: "Rimuovere anche il computer?",
-		computerFrom: "Era stato fatto entrare dal dispositivo scollegato:",
-		computerMore: "Se non è tuo o non lo riconosci, rimuovilo: non potrà più lavorare per te.",
-		computerKeep: "Tienilo",
-		computerRemove: "Rimuovilo",
 		computers: "I tuoi computer",
 		on: "Raggiungibile",
 		off: "Non raggiungibile dal",
@@ -148,11 +144,6 @@ const all = words({
 		removing: "Removing",
 		notRemoved: "was not removed.",
 		letBe: "Let it be",
-		computerTitle: "Remove the computer too?",
-		computerFrom: "It was let in from the device you signed out:",
-		computerMore: "If it is not yours or you do not know it, remove it: it will not work for you any more.",
-		computerKeep: "Keep it",
-		computerRemove: "Remove it",
 		computers: "Your computers",
 		on: "Reachable",
 		off: "Not reachable since",
@@ -282,13 +273,8 @@ export function Devices({
 		load();
 	};
 
-	/** The computers to decide about are asked one by one; what runs or failed is each said. */
-	const decide = standing.pending.find((p) => p.todo.what === "decide" && !p.running && !p.failed);
+	/** What runs or failed is each said; the computers to decide about are asked by `ComputerQuestion`. */
 	const undone = standing.pending.filter((p) => p.running || p.failed);
-	const question = decide?.todo.what === "decide" ? decide.todo : undefined;
-	useEffect(() => {
-		if (question) announce(`${say.computerTitle} ${question.name}`);
-	}, [question, say]);
 
 	const unsent = list.conversations.reduce((n, c) => n + c.unsent, list.returned.length);
 	const others = devices?.filter((device) => !device.current) ?? [];
@@ -331,25 +317,7 @@ export function Devices({
 
 	return (
 		<div className={look.devices}>
-			{question && (
-				<section key={question.computer} className={look.question} aria-labelledby="decide">
-					<h3 id="decide">{say.computerTitle}</h3>
-					<p>{say.computerFrom}</p>
-					<p className={look.name}>{question.name}</p>
-					<p>{say.computerMore}</p>
-					<div className={look.choice}>
-						<Button onClick={(event) => event.detail < 2 && void giveUp(question)}>{say.computerKeep}</Button>
-						<Button
-							kind="main"
-							onClick={(event) =>
-								event.detail < 2 && void removeComputer(question.computer, question.name).then(removed)
-							}
-						>
-							{say.computerRemove}
-						</Button>
-					</div>
-				</section>
-			)}
+			<ComputerQuestion pending={standing.pending} />
 			{undone.map((pending) => (
 				<Undone key={key(pending)} pending={pending} then={load} />
 			))}
@@ -399,7 +367,7 @@ export function Devices({
 			)}
 			{/* Without the list, this device can still be left: offline, or with the server gone. */}
 			{!devices && failed && <Button onClick={() => setConfirm({ what: "this" })}>{say.leaveOne}</Button>}
-			{others.length > 1 && held === null && (
+			{others.length > 0 && held === null && (
 				<Button aria-label={say.others} tip={say.others} onClick={() => setConfirm({ what: "others" })}>
 					<Icon name="unlink" />
 					{say.othersShort}

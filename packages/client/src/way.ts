@@ -71,6 +71,8 @@ export const signInOutside = (shown: Shown) => invoke<void>("sign_in_outside", s
 export const comeBack = (shown: Shown) => invoke<void>("come_back", shown);
 /** Opens the browser to sign in with a fingerprint; called again while waiting, it opens it again. */
 export const signIn = (shown: Shown) => invoke<void>("sign_in", shown);
+/** Starts Vera's background item again, which closes and opens the app too. Fails where it cannot. */
+export const restartVera = () => invoke<void>("restart_vera");
 /** Opens the browser to keep a fingerprint on this device. */
 export const saveFinger = (shown: Shown) => invoke<void>("save_finger", shown);
 export const passkeys = () => invoke<Passkey[]>("passkeys");
