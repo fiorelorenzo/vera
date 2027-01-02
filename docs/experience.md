@@ -152,7 +152,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2026-12-30 | Deleting the account | Everything stops at once, the data is erased after 14 days |
 | 2026-12-31 | What the browser learns from other people | One setting, reciprocal: using what others' browsers learned also shares one's own. Off until the person turns it on, and turning it off stops both |
 | 2026-12-31 | Name | Vera for now. It is decided before the first test groups, because the app's identifier cannot change after the stores |
-| 2027-01-01 | Lost every way in | Codes to keep, and a mail with a wait of 24 hours, during which every device can say it was not them. By mail alone, every device is signed out and the vault and the earlier model accounts stay closed for 7 days. A key from before wins over the mail. This is what is built; changed on 2 January (below) |
+| 2027-01-01 | Lost every way in | Codes to keep, and a mail with a wait of 24 hours, during which every device can say it was not them. By mail alone, every device is signed out and the vault and the earlier model accounts stay closed for 7 days. A key from before wins over the mail. Replaced on 2 January (below) |
 | 2027-01-01 | Faces of the agents | Two eyes. Sixteen characters, small things of the world and invented animals, each in one of the colours; or a letter, or a picture of one's own. An agent nobody chose for takes one from its id. Replaces the shape with one eye |
 | 2027-01-01 | Motion of the faces | A face at rest blinks now and then, also in a list, never all together. It reads while it works and hops when it waits. No blink when the window is not in front, on a low battery where the system says so, or with reduced motion |
 | 2026-12-31 | A sign-in that needs something switched on elsewhere | It says so before it starts, and never fails without the reason |
@@ -213,7 +213,15 @@ Changes are grouped by subject with one sentence of explanation, and by file wit
 
 ## First run
 
-**Today, on a Mac where Vera runs whole,** nobody makes an account: the first opening asks the name, filled in as the Mac knows it, with one line on what is missed and one button. The same press connects the computer. A small mark says Vera is only on this Mac, and signed out there one button with the name lets the person back in. **On a server others reach,** an invitation opens in the browser, the person makes a passkey there, and the app signs in through the browser; an account made while the app waits signs it in too. **Decided on 2 January, not built yet:** making an account inside the app with Google or six numbers by mail, "Try without an account" beside it, and proposing the account again later (see the table above).
+**Getting in, on a server others reach.** It is done inside the app: with Google, or with six numbers sent by mail. The numbers are typed, pasted or filled by the system, and are checked at the sixth; refused ones stay on screen, and typing again replaces them. A name is asked only of somebody new. Only an invited person can make an account: the link of the invitation opens a page that opens the app, which says who invites and to what. After the first job, each device offers the fingerprint once, so that the next time is one press. The browser opens only where a window of the system is needed, and brings the person straight back.
+
+**A new device.** For a person who is there already it is in at once, reads and writes, and waits with the rest closed: connected accounts, computers, devices and the ways of getting in. It opens when a device from before says yes, or after seven days. The devices from before see one line, the account's mailbox gets a mail, and the question opens only when asked for, so no key typed for something else answers it. Everything lost, with the mail, is the same case. Without the mail too, one of the recovery codes kept before gets a person in, through the browser.
+
+No question about the account opens by itself: an invitation and the offer of the fingerprint are a line too.
+
+**On a Mac where Vera runs whole,** the first opening asks the name, filled in as the Mac knows it, with one line on what is missed and one button, and the same press connects the computer. Where that server can also send mail or has Google, the account comes first, with "Try without an account" under it. A small mark says Vera is only on this Mac.
+
+**Decided on 2 January, not built yet:** a code shown by the old phone and framed by the new one, which opens everything at once; and proposing an account later to whoever has none, keeping what is on the Mac.
 
 **The design.** The person picks the first job, and the app asks only for what that job needs. The agent wakes up during the setup, and its name and look are chosen while it does the first job, so the wait is used. Someone who is not technical is not asked about models. On a computer that already has omp, the app offers to import accounts, skills, rules, the reviewer and conversations without changing the original. An invited person sees who pays, what the team can see and what stays private.
 
