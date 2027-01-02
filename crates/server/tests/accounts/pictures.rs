@@ -152,6 +152,8 @@ async fn every_page_in_both_languages_themes_and_widths() {
                     .await;
                 camera.take(&mut world, &visitor, "outside-refused").await;
 
+                // A passkey is asked for in the tab in front.
+                world.browser.front(&luca).await;
                 let ways = world.page(&me.token).await;
                 world.browser.look(&luca, language, dark, width).await;
                 world.confirmed(&luca, &ways).await;
@@ -162,6 +164,7 @@ async fn every_page_in_both_languages_themes_and_widths() {
                     .until(&luca, "!document.getElementById('codes').hidden")
                     .await;
                 camera.take(&mut world, &luca, "codes").await;
+                world.browser.front(&sara).await;
                 world.visit(&sara, &links[1]).await;
                 camera.take(&mut world, &sara, "invite-known").await;
                 world.visit(&sara, &signin).await;
