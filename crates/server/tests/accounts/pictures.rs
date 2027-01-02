@@ -98,10 +98,8 @@ async fn every_page_in_both_languages_themes_and_widths() {
     world
         .provider
         .is(Persona::new("x", "nobody@example.com", "Nobody"));
-    // Somebody whose passkey no account has any more, with a copy of it to put back each time the browser forgets it.
+    // Somebody whose passkey no account has any more.
     let anna = world.newcomer("Anna").await;
-    let kept = world.browser.another(&anna).await;
-    world.browser.sync(&anna, &kept).await;
     let mut db = world.t.place.connect().await.unwrap();
     sqlx::query(
         "delete from passkey where account_id = (select id from account where name = 'Anna')",
@@ -145,7 +143,6 @@ async fn every_page_in_both_languages_themes_and_widths() {
                 world.browser.press(&anna, "enter").await;
                 world.browser.problem(&anna).await;
                 camera.take(&mut world, &anna, "passkey-unknown").await;
-                world.browser.sync(&kept, &anna).await;
                 world.browser.front(&visitor).await;
                 world.visit(&visitor, &signin).await;
                 world.browser.press(&visitor, "outside").await;

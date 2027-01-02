@@ -41,6 +41,10 @@ describe("on one's own machine", () => {
 		expect(await text(page)).not.toMatch(/Accedi|passkey|browser/);
 		await press(page, "Entra");
 		await page.waitForSelector("nav");
+		// The one who greeted hops as its screen leaves, though the press went from signed out straight to in.
+		const leaving = "main[aria-hidden] [data-lively]";
+		expect(await page.$eval(leaving, (face) => face.getAttribute("data-mood"))).toBe("glad");
+		await page.waitForFunction((selector) => !document.querySelector(selector), {}, leaving);
 		expect(await calls(page, "enter_as_owner")).toEqual([{ name: "Luca Ferri", language: "it" }]);
 		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "connect_computer"));
 		expect(await calls(page, "connect_computer")).toHaveLength(1);
@@ -158,7 +162,11 @@ test.runIf(process.env.VERA_PICTURES)(
 				for (const width of [390, 1280])
 					for (const [name, seed] of Object.entries(screens)) {
 						const page = await open(seed, { lang, theme, width });
-						if (name === "own-today") await has(page, lang === "it" ? "Solo su questo Mac" : "Only on this Mac");
+						// As narrow as a phone the line has no room for the mark.
+						if (name === "own-today") {
+							await page.waitForSelector("nav li");
+							if (width > 390) await has(page, lang === "it" ? "Solo su questo Mac" : "Only on this Mac");
+						}
 						if (name === "own-settings") {
 							await page.waitForSelector("nav li");
 							await press(page, lang === "it" ? "Il tuo menu" : "Your menu");

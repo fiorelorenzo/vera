@@ -27,6 +27,10 @@ struct Install {
 
 impl Install {
     async fn new() -> Self {
+        Self::told(&[]).await
+    }
+
+    async fn told(more: &[(&str, &str)]) -> Self {
         let name = format!(
             "vera-own-{}",
             &uuid::Uuid::new_v4().simple().to_string()[..8]
@@ -39,7 +43,8 @@ impl Install {
         std::fs::set_permissions(folder.join("owner"), std::fs::Permissions::from_mode(0o700))
             .unwrap();
         drop(UnixListener::bind(&socket).unwrap());
-        let told = [("VERA_OWNER_SOCKET", socket.to_str().unwrap())];
+        let mut told = vec![("VERA_OWNER_SOCKET", socket.to_str().unwrap())];
+        told.extend(more);
         let world = World::with(&told).await;
         Self { folder, world }
     }
@@ -124,6 +129,8 @@ async fn a_name_gets_the_person_in_and_back_in_after_everything() {
     let install = Install::new().await;
     let copies = Folder::new();
     let kept = Kept::default();
+    // An install told no address takes none from an invitation to somebody else.
+    install.world.invitation("sara@example.com").await;
     let mode = |path: PathBuf| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(install.folder.join("owner")), 0o700);
     assert_eq!(mode(install.socket()), 0o600);
@@ -204,14 +211,64 @@ async fn a_name_gets_the_person_in_and_back_in_after_everything() {
     let fresh = Folder::new();
     let settings = install.settings(fresh.path());
     assert_eq!(press(settings, Kept::default(), out).await.id, first);
+    assert_eq!(install.count("account where email = ''").await, 1);
     assert_eq!(install.count("account").await, 1);
+    assert_eq!(install.count("invite").await, 1);
     install.end().await;
+}
+
+/// A data folder put back by a copy, or anything else gone wrong with the door, keeps at most the door shut.
+#[tokio::test]
+async fn whatever_is_wrong_with_the_door_the_server_starts() {
+    // Short, as the system wants the path of a socket.
+    let name = format!("vera-d-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let folder = std::env::temp_dir().join(name);
+    std::fs::create_dir(&folder).unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let open_to_others = |path: &Path| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let shut = async |socket: &Path| {
+        // `World` is there once the server answers.
+        let world = World::with(&[("VERA_OWNER_SOCKET", socket.to_str().unwrap())]).await;
+        world.end().await;
+    };
+    let made = |name: &str| {
+        let made = folder.join(name);
+        std::fs::create_dir(&made).unwrap();
+        made
+    };
+
+    // The socket's own folder, brought back with looser modes, is closed again.
+    let own = made("o");
+    open_to_others(&own);
+    shut(&own.join("s")).await;
+    assert_eq!(mode(&own), 0o700);
+
+    // A folder with other things in it is somebody's: it is left as it is, with no door.
+    let theirs = made("t");
+    std::fs::write(theirs.join("notes"), "x").unwrap();
+    open_to_others(&theirs);
+    shut(&theirs.join("s")).await;
+    assert_eq!(mode(&theirs), 0o755);
+    assert!(!theirs.join("s").exists());
+
+    // Something else where the socket is to be, which is left alone.
+    let taken = made("k");
+    std::fs::set_permissions(&taken, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(taken.join("s"), "x").unwrap();
+    shut(&taken.join("s")).await;
+    assert_eq!(std::fs::read_to_string(taken.join("s")).unwrap(), "x");
+
+    // Longer than the system takes for a socket.
+    shut(&made("l").join("s".repeat(120))).await;
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_install_told_an_address_gives_it_to_the_person_who_gets_in() {
-    let install = Install::new().await;
-    // As the installer does, and a week goes by before the app is opened.
+    let install = Install::told(&[("VERA_OWNER_EMAIL", "luca@example.com")]).await;
+    // As an installer before this one did, and a week goes by before the app is opened.
     let arguments = [
         "invite",
         "--link",
@@ -229,6 +286,8 @@ async fn an_install_told_an_address_gives_it_to_the_person_who_gets_in() {
     install
         .run_out("update invite set expires_at = now()")
         .await;
+    // Somebody else is invited before the person gets in: theirs is not the person's.
+    install.world.invitation("sara@example.com").await;
 
     // Two openings at once make one person.
     let (here, there) = (Folder::new(), Folder::new());
@@ -243,8 +302,14 @@ async fn an_install_told_an_address_gives_it_to_the_person_who_gets_in() {
     assert_eq!(me(&one).await.id, me(&two).await.id);
     assert_eq!(me(&one).await.email, "luca@example.com");
     assert_eq!(install.count("account").await, 1);
-    // The invitation is spent: its link makes nothing more.
-    assert_eq!(install.count("invite").await, 0);
+    // The person's invitation is spent, and its link makes nothing more; the other one waits for whom it was sent to.
+    assert_eq!(
+        install
+            .count("invite where email = 'sara@example.com'")
+            .await,
+        1
+    );
+    assert_eq!(install.count("invite").await, 1);
     drop((one, two));
     install.end().await;
 }
@@ -311,10 +376,5 @@ async fn a_server_that_others_reach_has_no_owners_socket() {
         assert!(said.contains("only this machine reaches"), "{said}");
         assert!(!socket.exists());
     }
-    // A folder that others open is no proof of anything.
-    std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let said = refused(served("http://localhost:8740", "127.0.0.1:0", "false"));
-    assert!(said.contains("is open to others"), "{said}");
-    assert!(!socket.exists());
     t.end().await;
 }

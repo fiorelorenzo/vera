@@ -25,7 +25,7 @@ The app asks your name, filled in as your Mac knows it: press the button and you
 
 Without an account Vera lives on this Mac only: no phone, no team, and no copy if the Mac breaks. Making an account, inside the app with Google or a code by mail, is decided and not built yet.
 
-The app is let in through a socket in a folder of the data that only you open (`owner/sock`). No web page, no other user of the Mac, nothing on the network and no job behind the wall reaches it, and a server that others reach never has one.
+The app is let in through a socket in a folder of the data that only you open (`owner/sock`). No web page, no other user of the Mac, nothing on the network and no job behind the wall reaches it, and a server that others reach never has one. If something keeps it shut, the server runs all the same, and `pnpm mac status` says so.
 
 ## Commands
 

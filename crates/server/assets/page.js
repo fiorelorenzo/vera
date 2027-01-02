@@ -78,12 +78,13 @@ addEventListener("DOMContentLoaded", () => {
 		try {
 			return await post(`${path}/done`, { ceremony, answer: credential.toJSON() });
 		} catch (error) {
-			// A passkey that opens no account only gets in the way: one just made and refused, or one nobody knows. Where
-			// the browser can, it is told to forget it. Not on a fault, which may have come after it was kept.
-			const dead = make ? error.status < 500 : error.message === "passkey_unknown";
-			if (dead)
+			// A passkey this page just made and the server refused only gets in the way: where the browser can, it is told
+			// to forget it. Not on a fault, which may have come after it was kept. One that was there before is never
+			// forgotten: every server on `localhost` shares its passkeys' name, and a database restored from an older copy
+			// does not know good ones.
+			if (make && error.status < 500)
 				await PublicKeyCredential.signalUnknownCredential?.({
-					rpId: make ? publicKey.rp.id : publicKey.rpId,
+					rpId: publicKey.rp.id,
 					credentialId: credential.id,
 				}).catch(() => {});
 			throw error;

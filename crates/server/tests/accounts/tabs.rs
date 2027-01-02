@@ -150,7 +150,7 @@ async fn two_journeys_to_the_provider_each_come_back() {
 }
 
 #[tokio::test]
-async fn a_passkey_nobody_knows_is_said_written_down_and_forgotten() {
+async fn a_passkey_nobody_knows_is_said_written_down_and_kept() {
     let mut world = World::new().await;
     let luca = world.newcomer("Luca").await;
     assert_eq!(world.browser.passkeys(&luca).await, 1);
@@ -170,7 +170,8 @@ async fn a_passkey_nobody_knows_is_said_written_down_and_forgotten() {
         "/passkey/enter/done was refused, passkey_unknown: no account has this passkey",
     )
     .await;
-    assert_eq!(world.browser.passkeys(&luca).await, 0);
+    // It may be another server's on this machine, or newer than the copy the database came from.
+    assert_eq!(world.browser.passkeys(&luca).await, 1);
     world.end().await;
 }
 

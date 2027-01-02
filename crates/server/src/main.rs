@@ -26,7 +26,7 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 /// `serve` and `invite` take VERA_URL, the address people reach, and VERA_SMTP with VERA_MAIL_FROM for mails. When
 /// that address is not this machine, `serve` needs the mails and VERA_BEHIND_PROXY, true behind a proxy that writes
 /// X-Forwarded-For. With VERA_OWNER_SOCKET, of a server that only this machine reaches, whoever runs it is let in with
-/// no account to make (`accounts::owner`). It takes for signing in with outside
+/// no account to make (`accounts::owner`), with the address of VERA_OWNER_EMAIL on their account when one is there. It takes for signing in with outside
 /// accounts VERA_OIDC_ISSUER, VERA_OIDC_CLIENT_ID, VERA_OIDC_CLIENT_SECRET and VERA_OIDC_NAME. For model accounts,
 /// VERA_ACCOUNTS_URL with VERA_ACCOUNTS_SECRET and VERA_MASTER_KEYS, and VERA_PROVIDERS_OFF to switch providers off.
 #[derive(Parser)]
@@ -309,11 +309,16 @@ async fn serve(listen: Vec<SocketAddr>) -> anyhow::Result<()> {
         tracing::info!("listening on {}", listener.local_addr()?);
         listeners.push(listener);
     }
-    // After the ports, which another server of the same install would hold.
+    // After the ports, which another server of the same install would hold. What keeps the door shut stops nothing
+    // else: whoever is signed in goes on.
     #[cfg(unix)]
-    let owner = owner
-        .map(|path| accounts::owner::listen(&path))
-        .transpose()?;
+    let owner = owner.and_then(|path| match accounts::owner::listen(&path) {
+        Ok(listener) => Some(listener),
+        Err(error) => {
+            tracing::error!("the owner's socket is not open: {error:#}");
+            None
+        }
+    });
     let (stop, stopping) = tokio::sync::watch::channel(false);
     let app = App {
         db,
@@ -332,7 +337,10 @@ async fn serve(listen: Vec<SocketAddr>) -> anyhow::Result<()> {
     #[cfg(unix)]
     if let Some(listener) = owner {
         let mut stopping = stopping.clone();
-        let routes = accounts::owner::routes().with_state(app.clone());
+        let address = std::env::var("VERA_OWNER_EMAIL")
+            .ok()
+            .and_then(|given| mail::address(&given).map(Into::into));
+        let routes = accounts::owner::routes(address).with_state(app.clone());
         let server = axum::serve(listener, routes).with_graceful_shutdown(async move {
             let _ = stopping.wait_for(|stop| *stop).await;
         });

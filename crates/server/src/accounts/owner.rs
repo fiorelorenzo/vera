@@ -12,18 +12,20 @@ use super::{Fail, NAME_NEEDED};
 use crate::{App, words::Language};
 use anyhow::{Context, bail};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::State,
     routing::{get, post},
 };
 use std::fs::{self, DirBuilder, Permissions};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
 use std::path::Path;
+use std::sync::Arc;
 use tokio::net::UnixListener;
 use vera_domain::person;
 use vera_protocol::{DeviceKind, EnterAsOwner, NewSession, Owner};
 
-/// Listens at `path`, in a folder that only the person of this process opens.
+/// Listens at `path`, in a folder that only the person of this process opens. What cannot be made so keeps the door
+/// shut, and nothing else of the server.
 pub fn listen(path: &Path) -> anyhow::Result<UnixListener> {
     let folder = path
         .parent()
@@ -34,13 +36,23 @@ pub fn listen(path: &Path) -> anyhow::Result<UnixListener> {
         .mode(0o700)
         .create(folder)
         .with_context(|| format!("{} cannot be made", folder.display()))?;
-    // A folder that was there is not changed, and one that others open is not used.
-    if fs::metadata(folder)?.permissions().mode() & 0o077 != 0 {
-        bail!("{} is open to others: chmod 700 it", folder.display());
+    let found = fs::symlink_metadata(folder)?;
+    if !found.is_dir() {
+        bail!("{} is no folder", folder.display());
     }
-    // What a server that ended left behind; the ports are taken by now, so no other serves it.
+    // One that others open is no proof. Made so again, as a copied data folder may need, only when it is evidently
+    // this socket's own: a path given by mistake, as one in a home folder, changes nothing there.
+    if found.permissions().mode() & 0o077 != 0 {
+        if !only(folder, path)? {
+            bail!("{} is open to others: chmod 700 it", folder.display());
+        }
+        fs::set_permissions(folder, Permissions::from_mode(0o700))
+            .with_context(|| format!("{} is open to others", folder.display()))?;
+    }
+    // What a server that ended left behind, or a link put in its place; the ports are taken by now, so no other
+    // serves it.
     match fs::symlink_metadata(path) {
-        Ok(found) if found.file_type().is_socket() => fs::remove_file(path)?,
+        Ok(found) if found.file_type().is_socket() || found.is_symlink() => fs::remove_file(path)?,
         Ok(_) => bail!("{} is there and is no socket", path.display()),
         Err(_) => {}
     }
@@ -50,10 +62,26 @@ pub fn listen(path: &Path) -> anyhow::Result<UnixListener> {
     Ok(listener)
 }
 
-pub fn routes() -> Router<App> {
+/// Whether `folder` holds nothing but what is at `path`, and what the system's own file browser leaves.
+fn only(folder: &Path, path: &Path) -> std::io::Result<bool> {
+    for entry in fs::read_dir(folder)? {
+        let name = entry?.file_name();
+        if Some(name.as_os_str()) != path.file_name() && name != ".DS_Store" {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The address the server was told is the person's, as an installer is; empty when it was told none.
+#[derive(Clone)]
+struct Address(Arc<str>);
+
+pub fn routes(address: Option<String>) -> Router<App> {
     Router::new()
         .route("/owner", get(who))
         .route("/owner/session", post(enter))
+        .layer(Extension(Address(address.unwrap_or_default().into())))
 }
 
 async fn who(State(app): State<App>) -> Result<Json<Owner>, Fail> {
@@ -63,6 +91,7 @@ async fn who(State(app): State<App>) -> Result<Json<Owner>, Fail> {
 
 async fn enter(
     State(app): State<App>,
+    Extension(Address(address)): Extension<Address>,
     Json(body): Json<EnterAsOwner>,
 ) -> Result<Json<NewSession>, Fail> {
     let device = person::name(&body.device).ok_or(NAME_NEEDED)?;
@@ -72,7 +101,7 @@ async fn enter(
             let name = body.name.as_deref().and_then(person::name);
             let language = Language::from_code(&body.language).unwrap_or(Language::English);
             app.db
-                .open_owner(name.ok_or(NAME_NEEDED)?, language.code())
+                .open_owner(name.ok_or(NAME_NEEDED)?, language.code(), &address)
                 .await?
         }
     };
