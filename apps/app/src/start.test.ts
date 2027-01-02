@@ -2,7 +2,7 @@
 // biome-ignore-all lint/performance/useDomNodeTextContent: what is on the screen is what is asked for
 /// <reference types="node" />
 /* What is still missing before a first answer: this computer, a model account and a first agent. And a new agent,
-   from the top on a desktop and from the list of agents on a phone. */
+   from the top on a desktop and from the list of agents on a phone. It comes ready, with a name and a look. */
 import axe from "axe-core";
 import { describe, expect, test } from "vitest";
 import { ADA, calls, ELIA, has, open, PORTATILE, press, serveApp, text, violations, world } from "../test/harness";
@@ -83,27 +83,115 @@ describe("before a first answer", () => {
 		await page.done();
 	}, 30_000);
 
-	test("a first agent is made with its name and look, and its chat opens", async () => {
+	test("the first agent comes ready, and one press makes it and greets from its chat", async () => {
 		const page = await open({ state: world(bare) });
 		await has(page, "Il tuo primo agente");
 		await press(page, "Nuovo agente", "header button");
 		await page.waitForSelector("input[maxlength='12']");
 		await page.evaluate(axe.source);
 		expect(await violations(page)).toEqual([]);
-		await press(page, "Crea");
-		// Without a name there is nobody to make.
-		expect(await calls(page, "create_agent")).toEqual([]);
-		await page.type("input[maxlength='12']", "Nina");
+		await press(page, "Crea Vera");
+		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Vera");
+		await has(page, "Ciao, sono Vera.");
+		expect(await calls(page, "create_agent")).toEqual([
+			{ name: "Vera", look: { colour: "yellow", character: "pebble" } },
+		]);
+		expect(await violations(page)).toEqual([]);
+		// Something to try is one press: the words leave, and the greeting has done its part.
+		await press(page, "Scrivi una mail");
+		await page.waitForFunction(() => !document.body.innerText.includes("Ciao, sono Vera."));
+		expect(await calls(page, "retry")).toMatchObject([{ text: expect.stringContaining("preventivo") }]);
+		// Back goes to Today, not to the form.
+		await page.goBack();
+		await page.waitForFunction(() => document.querySelector("header [aria-current=page]")?.textContent === "Oggi");
+		expect(await text(page)).not.toContain("Il tuo primo agente");
+		await page.done();
+	}, 30_000);
+
+	test("writing over the name or touching a look changes the suggestion", async () => {
+		const page = await open({ state: world(bare) });
+		await press(page, "Nuovo agente", "header button");
+		// The name is selected: what is typed takes its place.
+		await page.waitForFunction(() => document.activeElement?.getAttribute("maxlength") === "12");
+		await page.keyboard.type("Nina");
+		await page.click("input[aria-label='Gufetto']");
+		await page.click("input[aria-label='Verde']");
+		// Another look is asked: what was written stays. So does the focus coming back to it.
+		await press(page, "Un altro");
+		await page.focus("input[maxlength='12']");
+		await page.keyboard.press("End");
+		await page.$eval("input[maxlength='12']", (field) => {
+			field.blur();
+			field.focus();
+		});
+		await page.keyboard.type("!");
+		await page.keyboard.press("Backspace");
 		await page.click("input[aria-label='Gufetto']");
 		await page.click("input[aria-label='Verde']");
 		await press(page, "Crea Nina");
 		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Nina");
 		expect(await calls(page, "create_agent")).toEqual([{ name: "Nina", look: { colour: "green", character: "owl" } }]);
-		expect(await calls(page, "chat")).toHaveLength(1);
-		// Back goes to Today, not to the form.
-		await page.goBack();
-		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Vera");
-		expect(await text(page)).not.toContain("Il tuo primo agente");
+		await page.done();
+	}, 30_000);
+
+	test("on a phone a tap on the suggested name selects it, and the essential needs no scrolling", async () => {
+		const page = await open({ state: world(bare) }, { width: 390, height: 780 });
+		await page.click("header button[aria-haspopup='dialog']");
+		await press(page, "Nuovo agente", "dialog button");
+		const name = await page.waitForSelector("input[maxlength='12']");
+		const bottom = await page.$eval("form button[type=submit]", (button) => button.getBoundingClientRect().bottom);
+		expect(bottom).toBeLessThan(780);
+		await name?.tap();
+		await page.keyboard.type("Marta");
+		expect(await name?.evaluate((field) => (field as HTMLInputElement).value)).toBe("Marta");
+		await page.done();
+	}, 30_000);
+
+	test("a try that was taken back can be pressed again", async () => {
+		const page = await open({ state: world(bare) });
+		await press(page, "Nuovo agente", "header button");
+		await press(page, "Crea Vera");
+		await has(page, "Ciao, sono Vera.");
+		await page.evaluate(() => window.core.connection("offline"));
+		await press(page, "Fai la lista della settimana");
+		await page.waitForFunction(() => !document.body.innerText.includes("Ciao, sono Vera."));
+		// Taken back while it waits, as a person does with a message that has not left.
+		await page.evaluate(() => {
+			const [conversation, [message]] = Object.entries(window.core.state.messages).find(([id]) =>
+				id.startsWith("chat-"),
+			) as [string, { id: string }[]];
+			const core = (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: object): Promise<unknown> } })
+				.__TAURI_INTERNALS__;
+			return core.invoke("dismiss", {
+				asked: { kind: "message", conversation, message: (message as { id: string }).id },
+			});
+		});
+		await has(page, "Ciao, sono Vera.");
+		await press(page, "Fai la lista della settimana");
+		expect(await calls(page, "retry")).toHaveLength(2);
+		await page.done();
+	}, 30_000);
+
+	test("a further agent comes with a name and a look nobody has, and another pair on asking", async () => {
+		const page = await open({ state: world({ team: { agents: [ELIA, ADA], computers: [PORTATILE] } }) });
+		await press(page, "Nuovo agente", "header button");
+		const shown = () =>
+			page.evaluate(() => ({
+				name: (document.querySelector("input[maxlength='12']") as HTMLInputElement).value,
+				look: [...document.querySelectorAll<HTMLInputElement>("fieldset input:checked")].map((one) =>
+					one.getAttribute("aria-label"),
+				),
+			}));
+		await page.waitForSelector("input[maxlength='12']");
+		const first = await shown();
+		expect(["Ada", "Elia", "Vera"]).not.toContain(first.name);
+		// Ada is a yellow pebble and Elia a coral shell.
+		for (const taken of ["Giallo", "Corallo", "Ciottolo", "Conchiglia"]) expect(first.look).not.toContain(taken);
+		await press(page, "Un altro");
+		const second = await shown();
+		expect(second.name).not.toBe(first.name);
+		expect(second.look).not.toEqual(first.look);
+		expect(["Ada", "Elia", "Vera"]).not.toContain(second.name);
 		await page.done();
 	}, 30_000);
 

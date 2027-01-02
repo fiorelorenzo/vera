@@ -17,6 +17,7 @@ import {
 	Field,
 	Fold,
 	Folded,
+	Greeting,
 	HeldButton,
 	IconButton,
 	List,
@@ -178,6 +179,9 @@ const all = words({
 		stoppedText: "Here are the first three drafts",
 		failedText: "I could not reach the calendar",
 		next: "Next state",
+		hello: "Hello, I am Ada. I can write documents.",
+		tryOne: "Write an email",
+		tryTwo: "Make this week's list",
 	},
 	it: {
 		send: "Invia via mail",
@@ -312,6 +316,9 @@ const all = words({
 		stoppedText: "Ecco le prime tre bozze",
 		failedText: "Non sono riuscito ad aprire il calendario",
 		next: "Stato successivo",
+		hello: "Ciao, sono Ada. Posso scrivere documenti.",
+		tryOne: "Scrivi una mail",
+		tryTwo: "Fai la lista della settimana",
 	},
 });
 
@@ -941,7 +948,15 @@ function Faces() {
 					<Face look={{ colour: "green", mark: "L" }} state="done" />
 					<Face look={{ colour: "green", picture }} state="stopped" />
 				</div>
-				<LookChooser look={chosen} onChange={setChosen} name="Ada" states />
+				<LookChooser look={chosen} onChange={setChosen} name="Ada" />
+				<Greeting
+					look={ADA}
+					text={say.hello}
+					tries={[
+						{ label: say.tryOne, onTry: () => {} },
+						{ label: say.tryTwo, onTry: () => {} },
+					]}
+				/>
 			</div>
 		</Section>
 	);
