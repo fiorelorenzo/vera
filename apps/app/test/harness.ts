@@ -367,12 +367,12 @@ export const frames = (page: Page, n = 3) =>
 		for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
 	}, n);
 
-/** What a screen reader is told, which is not what is on the screen. */
+/** What a screen reader is told, which is not what is on the screen. A wait that begins with it is said after it. */
 export const announced = (page: Page, text: string) =>
 	page.waitForFunction(
 		(text) =>
 			[...document.querySelectorAll('body > [role="status"], dialog > [role="status"]')].some(
-				(region) => region.textContent === text,
+				(region) => region.textContent === text || region.textContent?.startsWith(`${text} `),
 			),
 		{},
 		text,
