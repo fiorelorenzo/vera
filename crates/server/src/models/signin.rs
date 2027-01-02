@@ -334,6 +334,9 @@ impl Driver {
                     }
                     SignInStatus::Connected => {
                         let done = state.done.context("no credential came")?;
+                        if self.is_somebody_else(done.facts.who.as_deref()).await? {
+                            return Ok(Some(View::failed("other_account")));
+                        }
                         view.account = Some(self.connect(done).await?.0);
                         return Ok(Some(view));
                     }
@@ -346,6 +349,20 @@ impl Driver {
                 heard = Instant::now();
             }
         }
+    }
+
+    /// Whether signing in again came back with another mail than the account's: it would take its place unsaid. Only
+    /// two mails are compared, since a provider may name the same person by an id once and by mail another time.
+    async fn is_somebody_else(&self, who: Option<&str>) -> anyhow::Result<bool> {
+        let (Some(replaces), Some(who)) = (self.replaces, who) else {
+            return Ok(false);
+        };
+        let before = self.db.provider_account(self.actor, replaces).await?;
+        Ok(before
+            .and_then(|account| account.who)
+            .is_some_and(|before| {
+                before.contains('@') && who.contains('@') && !before.eq_ignore_ascii_case(who)
+            }))
     }
 
     /// Seals what the sign-in gave, as the account of whoever signed in.

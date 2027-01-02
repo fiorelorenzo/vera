@@ -86,6 +86,15 @@ const onAccount = (page: Page, id: string, name: string) =>
 
 const dialog = (page: Page) => page.$eval("dialog[open]", (e) => (e as HTMLElement).innerText);
 
+/** The id of the one sign-in the page shows, once it started one. */
+const begun = async (page: Page) => {
+	await page.waitForSelector("[data-status=working] h4");
+	return page.$eval("[data-status] h4", (e) => e.id.replace("sign-in-", ""));
+};
+
+/** What the core shows of a page that comes back to this device. */
+const HEARD = SIGN_INS.browser.sign_in;
+
 describe("connecting", () => {
 	test("offers every provider the server lists, subscriptions apart, and says why one cannot be connected", async () => {
 		const page = await onModels();
@@ -127,19 +136,63 @@ describe("connecting", () => {
 		await page.done();
 	}, 60_000);
 
-	test("says what ChatGPT's code needs switched on, and where, before it starts", async () => {
+	test("opens the provider's page by itself at the press, once, and offers to open it again", async () => {
 		const page = await onModels();
 		await holding(page, "ChatGPT");
-		await page.waitForSelector("dialog[open]");
-		expect(await dialog(page)).toContain("Sicurezza e accesso");
-		expect(await calls(page, "start_model_sign_in")).toEqual([]);
-		await press(page, "Apri le impostazioni di ChatGPT");
-		expect(await calls(page, "open_link")).toEqual([{ address: "https://chatgpt.com/settings/security" }]);
-		await holding(page, "Con un codice");
-		await page.waitForSelector("[data-status=working]");
+		const id = await begun(page);
 		expect(await calls(page, "start_model_sign_in")).toEqual([
-			{ way: "openai-codex-device", replaces: null, acceptRisk: false },
+			{ way: "openai-codex", replaces: null, acceptRisk: false },
 		]);
+		const show = signing({ ...HEARD, id, way: "openai-codex", provider: "openai-codex" }, { listening: true });
+		await page.evaluate((s) => window.core.signIns([s]), show);
+		await has(page, "Continua nel browser");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "open_link"));
+		// Heard here, it comes back by itself: there is nothing to paste and nothing to press.
+		expect(await page.$("[data-status] input")).toBeNull();
+		await page.evaluate((s) => window.core.signIns([s]), { ...show, sign_in: { ...show.sign_in, version: 2 } });
+		await settle(page);
+		expect(await calls(page, "open_link")).toEqual([{ address: PAGE }]);
+		await press(page, "Apri di nuovo il browser");
+		expect(await calls(page, "open_link")).toEqual([{ address: PAGE }, { address: PAGE }]);
+		await page.done();
+	}, 60_000);
+
+	test("takes a code by itself where the browser cannot answer, after one yes to what it needs", async () => {
+		const page = await onModels();
+		await holding(page, "ChatGPT");
+		const id = await begun(page);
+		const deaf = signing({ ...HEARD, id, way: "openai-codex", provider: "openai-codex" });
+		await page.evaluate((s) => window.core.signIns([s]), deaf);
+		await page.waitForSelector("dialog[open]");
+		expect(await dialog(page)).toContain("si entra con un codice");
+		expect(await dialog(page)).toContain("Sicurezza e accesso");
+		await settle(page);
+		await press(page, "Apri le impostazioni di ChatGPT");
+		// The page that could not answer was never opened.
+		expect(await calls(page, "open_link")).toEqual([{ address: "https://chatgpt.com/settings/security" }]);
+		await press(page, "Continua", "dialog button");
+		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		expect((await calls(page, "start_model_sign_in")).at(-1)).toEqual({
+			way: "openai-codex-device",
+			replaces: null,
+			acceptRisk: false,
+		});
+		await page.done();
+	}, 60_000);
+
+	test("leaves nothing going after a no to what has to be done first", async () => {
+		const page = await onModels();
+		await holding(page, "ChatGPT");
+		const id = await begun(page);
+		const deaf = signing({ ...HEARD, id, way: "openai-codex", provider: "openai-codex" });
+		await page.evaluate((s) => window.core.signIns([s]), deaf);
+		await page.waitForSelector("dialog[open]");
+		// Pressed while the sheet still rises, a press lands beside what it aims at.
+		await settle(page);
+		await press(page, "Annulla", "dialog button");
+		await page.waitForFunction(() => !document.querySelector("[data-status]"));
+		expect(await calls(page, "cancel_model_sign_in")).toEqual([{ id }]);
+		expect(await calls(page, "start_model_sign_in")).toHaveLength(1);
 		await page.done();
 	}, 60_000);
 
@@ -158,11 +211,10 @@ describe("connecting", () => {
 		await page.done();
 	}, 60_000);
 
-	test("opens the page, says it comes back by itself, takes the address pasted instead, and cancels", async () => {
-		const page = await onModels({ state: models({ signIns: [SIGN_INS.browser] }) });
-		await has(page, "il collegamento si completa da solo");
-		await press(page, "Apri la pagina di accesso");
-		expect(await calls(page, "open_link")).toEqual([{ address: PAGE }]);
+	test("opens no page of one it did not start, takes the address pasted where it hears nothing, and cancels", async () => {
+		const page = await onModels({ state: models({ signIns: [SIGN_INS["browser-not-listening"]] }) });
+		await has(page, "copia il suo indirizzo");
+		expect(await calls(page, "open_link")).toEqual([]);
 		await page.type("[data-status] input", "http://localhost:54545/callback?code=c&state=s1");
 		await press(page, "Conferma");
 		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "tell_model_sign_in"));
@@ -649,10 +701,13 @@ const STATES: Record<string, State> = {
 			await has(page, "DeepSeek");
 		},
 	},
-	ways: {
+	"before-a-code": {
 		seed: { state: models({ accounts: [] }) },
 		async go(page) {
 			await holding(page, "ChatGPT");
+			const id = await begun(page);
+			const deaf = signing({ ...HEARD, id, way: "openai-codex", provider: "openai-codex" });
+			await page.evaluate((s) => window.core.signIns([s]), deaf);
 			await page.waitForSelector("dialog[open]");
 		},
 	},

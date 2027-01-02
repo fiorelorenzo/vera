@@ -14,7 +14,7 @@ import type { OAuthController, OAuthCredentials } from "@oh-my-pi/pi-ai/registry
 import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry/registry";
 import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
 import { setLogForwarder } from "@oh-my-pi/pi-utils/logger";
-import { keyOnly } from "./providers";
+import { keyOnly, SETTLED } from "./providers";
 import { hide, short } from "./secrets";
 
 export type Question = { message: string; placeholder?: string | undefined; allowEmpty?: boolean | undefined };
@@ -72,6 +72,8 @@ export async function signIn(way: string): Promise<void> {
 	})();
 
 	const ask = (message: Question) => {
+		const settled = SETTLED[way];
+		if (settled?.asks.test(message.message)) return Promise.resolve(settled.answer);
 		const { promise, resolve, reject } = Promise.withResolvers<string>();
 		waiting.answer = (answer) => (namesAnAddress(message, answer) ? reject(new Error(NOT_YET)) : resolve(answer));
 		say({ ask: message });

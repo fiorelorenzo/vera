@@ -45,7 +45,7 @@ export type Provider = {
 	name: string;
 	/** Paid by a plan that has a limit of its own, and not by use. */
 	plan: boolean;
-	/** The first is the one to offer; one that needs a setting comes last. Empty when unavailable. */
+	/** The first is the one used; another takes its place only where it cannot work. Empty when unavailable. */
 	ways: Way[];
 	unavailable?: Unavailable | undefined;
 };
@@ -95,6 +95,29 @@ export const STOPPED: Record<string, Unavailable["code"]> = {
 /** ChatGPT's code works only for who switched it on in its security settings, and most have not. */
 export const SETTINGS: Record<string, string> = { "openai-codex-device": "chatgpt_device_code" };
 
+/**
+ * Where omp has several sign-ins for one account, the one we use, followed by those that take its place only where it
+ * cannot work. The person never chooses; why each is chosen is in the README. An account connected with a way that is
+ * not here goes on working: it is renewed by its provider, not by its way.
+ */
+export const CHOSEN: Record<string, readonly string[]> = {
+	anthropic: ["anthropic"],
+	// The page needs this device to hear the browser come back; the code does not, and needs a setting of ChatGPT.
+	"openai-codex": ["openai-codex", "openai-codex-device"],
+	devin: ["devin"],
+	zai: ["zai"],
+};
+
+/**
+ * Questions of a sign-in that the person is not asked: a choice of method that we make, or one with a single answer
+ * here. `pi-ai` asks it in these words, and the sign-in then runs as a code typed on a page.
+ */
+export const SETTLED: Record<string, { asks: RegExp; answer: string }> = {
+	// A company's own GitHub is an address the service refuses anyway.
+	"github-copilot": { asks: /^GitHub Enterprise URL/, answer: "" },
+	kiro: { asks: /^Select Kiro login method/, answer: "google" },
+};
+
 const models = (id: string) => (getBundledModels(id as never) ?? []) as { baseUrl: string }[];
 
 /** omp takes a key for it from the environment and has no sign-in of it: the key is asked for here. */
@@ -131,7 +154,8 @@ function way(policy: CompiledAuthProvider): Way {
 	if (login?.kind === "oauth-code") {
 		const back = login.callback.redirectUri?.value;
 		kind = back && !/^https?:/.test(back) ? "paste" : "browser";
-	} else if (login?.kind === "device-code" || policy.id === "openai-codex-device") kind = "device";
+	} else if (login?.kind === "device-code" || policy.id === "openai-codex-device" || policy.id in SETTLED)
+		kind = "device";
 	else if (login?.kind === "custom") kind = "steps";
 	return {
 		id: policy.id,
@@ -152,14 +176,15 @@ export function providers(): Provider[] {
 	return [...grouped].map(([provider, policies]) => {
 		const primary = policies.find((policy) => policy.id === provider) ?? policies[0]!;
 		const usable = policies.filter((policy) => !unavailable(policy));
-		usable.sort(
-			(a, b) => Number(a.id in SETTINGS) - Number(b.id in SETTINGS) || Number(a !== primary) - Number(b !== primary),
-		);
+		// One way, also where omp gains a second before a choice is written: a test then asks for it.
+		const chosen = CHOSEN[provider]?.map((id) => usable.find((policy) => policy.id === id)!) ?? [
+			...(usable.includes(primary) ? [primary] : usable.slice(0, 1)),
+		];
 		return {
 			provider,
 			name: primary.name,
 			plan: PLANS[provider] ?? !!primary.loginSubscription,
-			ways: usable.map(way),
+			ways: chosen.map(way),
 			unavailable: usable.length ? undefined : unavailable(primary),
 		};
 	});

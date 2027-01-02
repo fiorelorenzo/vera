@@ -99,7 +99,7 @@ async fn every_kind_of_sign_in_from_a_desktop_and_a_phone() {
         ("gitlab-duo-agent", &[]),
         ("deepseek", &[]),
         ("cloudflare-workers-ai", &[]),
-        ("kiro", &["2"]),
+        ("kiro", &[]),
     ];
     for (way, answers) in kinds {
         let view = world.walk(&sara, "sara", way, answers, json!({})).await;
@@ -149,6 +149,38 @@ async fn every_kind_of_sign_in_from_a_desktop_and_a_phone() {
         .find(|p| p["provider"] == "amazon-bedrock")
         .unwrap();
     assert_eq!(bedrock["unavailable"]["code"], "cloud_credentials");
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signing_in_again_keeps_to_the_same_person_also_where_the_way_is_no_longer_offered() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    let claude = world.connect(&sara, "sara", "anthropic").await;
+    sqlx::query("update provider_account set way = 'anthropic-long-lived'")
+        .execute(&mut world.t.place.connect().await.unwrap())
+        .await
+        .unwrap();
+    // It goes on working, and its way cannot be started again.
+    assert_eq!(world.accounts(&sara).await[0]["state"], "ok");
+    let old = Some(json!({ "way": "anthropic-long-lived" }));
+    let (status, _) = world
+        .api(&sara.session, "POST", "/api/models/sign-ins", old)
+        .await;
+    assert_eq!(status, 404);
+
+    let replaces = json!({ "replaces": claude });
+    let view = world
+        .walk(&sara, "giulia", "anthropic", &[], replaces.clone())
+        .await;
+    assert_eq!(view["error"], "other_account", "{view}");
+    let accounts = world.accounts(&sara).await;
+    assert_eq!(accounts.len(), 1, "{accounts:#?}");
+    assert_eq!(accounts[0]["who"], "sara@example.com");
+
+    let view = world.walk(&sara, "sara", "anthropic", &[], replaces).await;
+    assert_eq!(view["status"], "connected", "{view}");
+    assert_eq!(world.accounts(&sara).await[0]["way"], "anthropic");
     world.end().await;
 }
 
@@ -952,7 +984,7 @@ async fn a_person_has_two_sign_ins_open_at_most() {
     world
         .start_sign_in(&sara, json!({ "way": "openai-codex" }))
         .await;
-    let third = json!({ "way": "zai-coding-plan" });
+    let third = json!({ "way": "zai" });
     let (status, refused) = world
         .api(
             &sara.session,
