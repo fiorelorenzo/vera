@@ -101,6 +101,19 @@ describe("the way in", () => {
 		await page.done();
 	}, 30_000);
 
+	test("before an account is made on a server, its privacy and its terms can be read", async () => {
+		const page = await open({ state: out }, { theme: "dark" });
+		await press(page, "Privacy");
+		await press(page, "Termini");
+		expect(await calls(page, "read_page")).toEqual([
+			{ page: "privacy", language: "it", theme: "dark" },
+			{ page: "terms", language: "it", theme: "dark" },
+		]);
+		// Reading them is not getting in: the way in stays as it was.
+		await title(page, "Crea il tuo account");
+		await page.done();
+	}, 30_000);
+
 	test.each([
 		["offline", "Il server non risponde"],
 		["no_server", "non sa a quale server collegarsi"],

@@ -82,5 +82,7 @@ VERA_README_PICTURES="$PWD/docs/images" pnpm vitest run apps/app/src/pictures.te
 |`packages/conversation`|A conversation on the screen|
 |`apps/app`|The app, one for desktop and phone|
 |`apps/gallery`|Every component in every state: `pnpm --filter @vera/gallery dev`|
+|`brand`|Vera's mark: the masters, and `node brand/render.mjs`, which draws every icon of the app, the site and the server's pages from them (it needs Chrome)|
+|`site`|The public pages of vera.letsrebase.com: plain files, no build, with the privacy policy and the terms. The same command copies into it the typeface, the greeting pebble and the screens of `docs/images`|
 
 The risky parts were tried one at a time before starting: see [the trials](../spikes/README.md).

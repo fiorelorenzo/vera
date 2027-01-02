@@ -375,6 +375,7 @@
 		sign_in: () => access({ is: "waiting", note: null }),
 		sign_in_outside: () => access({ is: "waiting", note: null }),
 		come_back: () => access({ is: "waiting", note: null }),
+		read_page: () => null,
 		cancel_sign_in: () => access({ is: "signed_out", note: null, invited: false }),
 		sign_out: () => access({ is: "signed_out", note: null, invited: false }),
 		account: () => state.account_of,

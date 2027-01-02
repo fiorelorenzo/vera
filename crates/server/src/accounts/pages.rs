@@ -23,6 +23,8 @@ const SCRIPT: &str = include_str!("../../assets/page.js");
 const LOOKING: &str = include_str!("../../assets/greeter.js");
 /// The one who greets, the same as in the app: drawn by `packages/ui/src/greeter.test.tsx`.
 const GREETER: &str = include_str!("../../assets/greeter.svg");
+/// The mark in the browser's tab: written by `brand/render.mjs`.
+const ICON: &str = include_str!("../../assets/icon.svg");
 const LATIN: &[u8] = include_bytes!(
     "../../../../third_party/instrument-sans/instrument-sans-latin-wght-normal.woff2"
 );
@@ -89,7 +91,7 @@ fn page(language: Language, status: StatusCode, title: &str, data: &str, main: &
         "<!doctype html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta name=\"color-scheme\" content=\"light dark\">\n<title>{title} · Vera</title>\n\
-         <link rel=\"icon\" href=\"data:,\">\n\
+         <link rel=\"icon\" href=\"/assets/icon.svg\" type=\"image/svg+xml\">\n\
          <link rel=\"stylesheet\" href=\"/assets/tokens.css\">\n<link rel=\"stylesheet\" href=\"/assets/page.css\">\n\
          <script src=\"/assets/page.js\"></script>\n<script src=\"/assets/greeter.js\"></script>\n</head>\n<body>\n<main{data}>\n{GREETER}{main}\
          <noscript><p class=\"sub\">{script}</p></noscript>\n</main>\n\
@@ -361,6 +363,7 @@ pub async fn asset(Path(name): Path<String>) -> Response {
     let (kind, body): (&str, &[u8]) = match name.as_str() {
         "tokens.css" => ("text/css; charset=utf-8", TOKENS.as_bytes()),
         "page.css" => ("text/css; charset=utf-8", STYLE.as_bytes()),
+        "icon.svg" => ("image/svg+xml", ICON.as_bytes()),
         "page.js" => ("text/javascript; charset=utf-8", SCRIPT.as_bytes()),
         "greeter.js" => ("text/javascript; charset=utf-8", LOOKING.as_bytes()),
         "instrument-sans-latin.woff2" => ("font/woff2", LATIN),
