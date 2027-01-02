@@ -81,6 +81,7 @@ const all = words({
 		cancel: "Annulla",
 		back: "Indietro",
 		leave: "Lascia l'invito",
+		left: "Hai lasciato l'invito. Se cambi idea, riapri il link nella mail.",
 		entering: "Accesso in corso…",
 		retry: "Riprova",
 		asking: "Chiedo al server come si entra",
@@ -130,6 +131,7 @@ const all = words({
 		cancel: "Cancel",
 		back: "Back",
 		leave: "Leave the invitation",
+		left: "You left the invitation. If you change your mind, open the link in the mail again.",
 		entering: "Signing in…",
 		retry: "Retry",
 		asking: "Asking the server how to get in",
@@ -182,6 +184,8 @@ export function SignIn({
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<Failure>();
 	const [byMail, setByMail] = useState(false);
+	/** An invitation was left here: where it is found again is said. */
+	const [left, setLeft] = useState(false);
 	const [wait, setWait] = useState(0);
 	const opened = useRef<Opened>(undefined);
 
@@ -454,7 +458,16 @@ export function SignIn({
 				/>
 			)}
 			{step === "start" && invite && (
-				<IconButton icon="back" label={say.leave} className={look.back ?? ""} onClick={() => void forgetInvitation()} />
+				<IconButton
+					icon="back"
+					label={say.leave}
+					className={look.back ?? ""}
+					onClick={() => {
+						setLeft(true);
+						announce(say.left);
+						void forgetInvitation();
+					}}
+				/>
 			)}
 			{step === "start" && !invite && byMail && door?.finger && (
 				<IconButton icon="back" label={say.back} className={look.back ?? ""} onClick={() => setByMail(false)} />
@@ -480,6 +493,7 @@ export function SignIn({
 				</p>
 			)}
 			{step === "name" && <p>{say.askMore}</p>}
+			{step === "start" && left && !invited && <p>{say.left}</p>}
 			{step === "start" && asking && <Waiting className={look.said ?? ""}>{say.asking}</Waiting>}
 			{why && !codeError && <Notice tone="warning">{why}</Notice>}
 			{under}

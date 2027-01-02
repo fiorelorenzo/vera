@@ -124,17 +124,37 @@ describe("on one's own machine", () => {
 		const before = async (page: Page) => {
 			await page.evaluateOnNewDocument(() => {
 				const real = window.setTimeout;
-				window.setTimeout = ((run: () => void, ms?: number) => real(run, ms === 30_000 ? 50 : ms)) as never;
+				window.setTimeout = ((run: () => void, ms?: number) =>
+					real(run, ms === 30_000 || ms === 130_000 ? 50 : ms)) as never;
 			});
 		};
 		const page = await open(out({ is: "starting" }), { before });
 		await title(page, "Vera non si apre");
+		// Vera is started again first, and only past that the Mac.
+		expect(await text(page)).not.toContain("Riavvia il Mac");
+		await press(page, "Riavvia Vera");
 		await has(page, "Riavvia il Mac per farla ripartire.");
+		expect(await calls(page, "restart_vera")).toHaveLength(1);
 		await page.evaluate(() => {
 			Object.assign(window.core.state, { owner: { is: "known", name: "Luca Ferri" } });
 		});
 		await title(page, "Rieccoti");
 		expect(await text(page)).not.toContain("Riavvia il Mac");
+		await page.done();
+	}, 30_000);
+
+	test("where Vera cannot be started again the Mac is all that is left", async () => {
+		const before = async (page: Page) => {
+			await page.evaluateOnNewDocument(() => {
+				const real = window.setTimeout;
+				window.setTimeout = ((run: () => void, ms?: number) =>
+					real(run, ms === 30_000 || ms === 130_000 ? 50 : ms)) as never;
+			});
+		};
+		const page = await open({ ...out({ is: "starting" }), fails: { restart_vera: "failed" } }, { before });
+		await press(page, "Riavvia Vera");
+		await has(page, "Riavvia il Mac per farla ripartire.");
+		expect(await page.$("main button")).toBeNull();
 		await page.done();
 	}, 30_000);
 

@@ -12,6 +12,8 @@ use vera_protocol::{AccountId, DeviceKind, SessionId, System};
 
 /// How long a new device waits with the delicate things closed, and how long a code guards what it was used on.
 pub const HELD_DAYS: i32 = 7;
+/// How long the word of a device that signed itself out brings it back.
+pub const KNOWN_DAYS: i32 = 90;
 /// Wrong numbers that may be typed before the ones mailed are gone.
 const TRIES: i32 = 5;
 /// Sets of numbers one address is sent in a day, whoever asks and whichever server is asked: the most mails a
@@ -226,10 +228,12 @@ impl Database {
             Some(known) => {
                 sqlx::query_as(
                     "delete from known_device where token = $1 and account_id = $2
+                         and made_at > now() - make_interval(days => $3)
                      returning (extract(epoch from held_until) * 1000000)::bigint",
                 )
                 .bind(secret::hash(known).as_slice())
                 .bind(account.0)
+                .bind(KNOWN_DAYS)
                 .fetch_optional(&mut *tx)
                 .await?
             }
@@ -278,6 +282,10 @@ impl Database {
     pub async fn leave(&self, account: AccountId, session: SessionId) -> Result<String> {
         let token = secret::new();
         let mut tx = self.gate.begin().await?;
+        sqlx::query("delete from known_device where made_at <= now() - make_interval(days => $1)")
+            .bind(KNOWN_DAYS)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "insert into known_device (token, account_id, held_until)
              select $1, account_id, held_until from session

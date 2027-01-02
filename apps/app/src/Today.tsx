@@ -7,12 +7,14 @@ import {
 	type ProgramDevice,
 	type SpaceId,
 	signOutDevice,
+	type Unfinished,
 	type Upkeep,
 	upkeep,
 } from "@vera/client";
 import { announce, Button, Face, IconButton, List, Notice, plural, Row, useWords, words } from "@vera/ui";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Asked } from "./Asked";
+import { ComputerQuestion } from "./ComputerQuestion";
 import { FACE } from "./Jobs";
 import look from "./Today.module.css";
 
@@ -130,6 +132,7 @@ export function Today({
 	first: setup,
 	offer,
 	programs = [],
+	pending = [],
 }: {
 	list: Listing;
 	agents: readonly Agent[];
@@ -144,6 +147,8 @@ export function Today({
 	offer?: ReactNode;
 	/** Signed in as the person and not the app: they are told at once, and stay told until they say. */
 	programs?: readonly ProgramDevice[];
+	/** What was asked about devices and is not done: the computers of one sent away are asked about here too. */
+	pending?: readonly Unfinished[];
 }) {
 	const say = useWords(all);
 	const wrong = useUpkeep();
@@ -213,6 +218,7 @@ export function Today({
 						{wrong}
 					</Notice>
 				))}
+				<ComputerQuestion pending={pending} />
 				<Programs programs={programs} account={list.account ?? ""} />
 				{unsent && (
 					<p className={look.unsent}>
