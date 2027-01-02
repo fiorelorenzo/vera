@@ -339,6 +339,9 @@ The second trial was repeated on 31 December 2026 between a Mac and a Linux serv
 | omp reopening a real conversation | 1 to 1.3 s, about 200 MB | server, 0.4 to 4 MB sessions |
 | omp starting empty | 0.6 to 0.8 s | server, warm |
 | Assistant profile, fixed prompt | about 300 to 900 tokens, against 9,000 for coding | estimate, stub model |
+| A screen with a job at work, window in front | about 3% of one core after half a minute without input, 6% before; 23% before the rules below | Apple M4, macOS 26, the built app in the system's web view, invented data |
+
+A screen left at work keeps three rules, and a test counts what wakes the page: nothing listens for the events of animations (with one listener WebKit wakes the page at every turn of every animation), what moves without end is an element of the page moved or faded, never a drawing painted again, and an empty field does not keep a blinking caret for ever.
 
 Not measured: waking an Azure sandbox, a mid-range phone, an iPhone in the hand.
 

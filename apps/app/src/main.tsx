@@ -24,6 +24,13 @@ if (view) {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("the page has no root");
+// React listens for every kind of event, also for those of animations, which no part of the app asks it for. With
+// somebody listening, a movement the compositor draws alone wakes the main thread at each of its turns: the dots of a job
+// at work, on the screen for an hour, cost the battery as much again as everything else.
+const listen = root.addEventListener.bind(root);
+root.addEventListener = (...asked: Parameters<typeof listen>) => {
+	if (!/animation(start|iteration|end)/i.test(asked[0])) listen(...asked);
+};
 createRoot(root).render(
 	<StrictMode>
 		<LanguageContext value={language}>

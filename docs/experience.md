@@ -174,6 +174,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2027-01-02 | An invitation | The same page, with Google or the mail, and the person is in the team. Their chats and passwords stay their own |
 | 2027-01-02 | The whole experience | Fluid and intuitive. Waiting is always shown by motion, in one way everywhere |
 | 2027-01-02 | The repository | It presents itself well, and its documents follow every product choice |
+| 2027-01-02 | What a screen at work costs | Under 4% of a processor core with the window in front. To get there an empty field lets go of its caret after half a minute of nothing, and has it back at the first key or movement. Chosen while building, easy to take back |
 
 ## Mini apps
 
@@ -622,6 +623,7 @@ No wait is a still screen, a still word or a greyed button. There are three ways
 * Words say what is being done, and change only when that is true. There is no made-up percentage: a bar only where the size of the whole is known.
 * A wait that goes on says that it is taking longer than usual, and offers the way out that is there: try again, cancel or stop.
 * Only position and opacity move, and nothing of a screen that is not shown. With reduced motion a wait changes its strength, softly, and moves nothing.
+* A screen left with a job at work takes little of the computer, or it would empty a battery in an afternoon. After half a minute with no key and no pointer an empty field lets go of the caret, and the first key or movement gives it back: a blinking caret costs as much as the rest of the screen.
 
 ## Rules that already hold
 

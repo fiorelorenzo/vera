@@ -373,6 +373,11 @@ function eyePlace(face: Alive, spec: Spec, side: number) {
 	return `translate(${f(spec.x + gx * spec.rx * 0.3)} ${f(spec.y + gy * spec.ry * 0.24)})${travel} scale(${f(sx)} ${f(sy)})`;
 }
 
+/* Writing an attribute as it already is has the browser draw what it draws again all the same. */
+function put(element: Element, name: string, value: string) {
+	if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+}
+
 function draw(face: Alive, now: number) {
 	const b = lids(face, now);
 	const pose = posed(face);
@@ -382,28 +387,28 @@ function draw(face: Alive, now: number) {
 	const gy = face.gy.x;
 	for (const eye of face.eyes) {
 		const { spec, side } = eye;
-		eye.g.setAttribute("transform", eyePlace(face, spec, side));
+		put(eye.g, "transform", eyePlace(face, spec, side));
 		const closed = upper + lower > 0.93;
 		eye.g.toggleAttribute("data-shut", closed);
 		if (closed) {
-			eye.lash.setAttribute("d", closedLine(spec, b > 0.5 ? 1 : pose.shut));
+			put(eye.lash, "d", closedLine(spec, b > 0.5 ? 1 : pose.shut));
 			continue;
 		}
 		const open = opening(spec, upper, lower, face.slant.x, side);
-		eye.clip.setAttribute("d", open.d);
-		eye.sclera.setAttribute("d", open.d);
-		eye.rim.setAttribute("d", open.d);
+		put(eye.clip, "d", open.d);
+		put(eye.sclera, "d", open.d);
+		put(eye.rim, "d", open.d);
 		const ir = Math.min(spec.rx, spec.ry) * IRIS;
 		const ix = gx * (spec.rx - ir) * 0.95;
 		const iy =
 			gy * (spec.ry - ir) * 0.9 +
 			(upper > 0.2 ? (upper - 0.2) * spec.ry * 0.5 : 0) -
 			(lower > 0.3 ? lower * spec.ry * 0.2 : 0);
-		eye.ball.setAttribute("transform", `translate(${f(ix)} ${f(iy)}) scale(${f(face.pupil.x)})`);
+		put(eye.ball, "transform", `translate(${f(ix)} ${f(iy)}) scale(${f(face.pupil.x)})`);
 		/* In a small face a line over an open eye is only noise. */
-		eye.lash.setAttribute("d", upper > 0.08 && face.lod && open.lid.length > 1 ? `M${open.lid.join("L")}` : "");
+		put(eye.lash, "d", upper > 0.08 && face.lod && open.lid.length > 1 ? `M${open.lid.join("L")}` : "");
 	}
-	face.body.setAttribute("transform", bodyTransform(face));
+	put(face.body, "transform", bodyTransform(face));
 }
 
 function advance(face: Alive, now: number, dt: number): boolean {
@@ -490,7 +495,9 @@ function plan(face: Alive) {
 	else if (!face.glanceAt) face.glanceAt = now + between(200, 900) + (face.lively ? 1200 : 0);
 	if (!alive || !face.lively) face.gestureAt = 0;
 	else if (!face.gestureAt) face.gestureAt = now + between(3200, 6000);
-	if (!alive || face.state !== "waiting") face.nodAt = 0;
+	/* Where a face is not large the style hops it: the springs would draw it at every frame for a movement of one part in
+	   a hundred. */
+	if (!alive || face.state !== "waiting" || face.small) face.nodAt = 0;
 	else if (!face.nodAt) face.nodAt = now + between(700, 2400);
 }
 
@@ -596,6 +603,8 @@ function due(now: number) {
 	}
 }
 
+const BEAT_MS = 500;
+
 function schedule() {
 	clearTimeout(timer);
 	timer = undefined;
@@ -614,6 +623,8 @@ function schedule() {
 	else blinkAt ||= now + between(500, 2200);
 	if (blinkAt) next = Math.min(next, blinkAt);
 	if (next === Number.POSITIVE_INFINITY) return;
+	// On a shared beat, so that what falls due close together is drawn in one go and not face by face.
+	next = Math.ceil(next / BEAT_MS) * BEAT_MS;
 	timer = setTimeout(
 		() => {
 			due(performance.now() + 8);

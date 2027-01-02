@@ -51,8 +51,9 @@ export function Permissions() {
 	useEffect(load, [load]);
 	const reading = useWaiting(!settings && !problem);
 
-	// The line that says why is there before it has anything to say, so that it is heard when it does.
-	if (!settings)
+	// The line that says why is there before it has anything to say, so that it is heard when it does. The shape stays
+	// its least time also when the choices arrive a moment after it came up.
+	if (reading || !settings)
 		return (
 			<>
 				{reading && <Skeleton of="lines" label={say.reading} long={{ action: { label: say.retry, onAct: load } }} />}
