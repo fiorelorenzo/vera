@@ -477,10 +477,15 @@ impl Device {
         }
         let asked = asked(&request);
         // A device is held from when it enters, if at all, and a yes lifts it while it is connected.
+        let seen = matches!(request, FromDevice::Seen { .. });
         if self.session.held_until.is_some()
-            && self.works(&request).await?
+            && (seen || self.works(&request).await?)
             && self.db.is_held(self.session.id).await?
         {
+            // What happened stays new on the person's other devices: a device that waits marks nothing as read.
+            if seen {
+                return Ok(());
+            }
             let why = Refusal::Held;
             return self.send(&ToDevice::Refused { asked, why }).await;
         }
@@ -637,11 +642,12 @@ impl Device {
             | FromDevice::Answer { .. }
             | FromDevice::Dismiss { .. }
             | FromDevice::SetMode { .. }
-            | FromDevice::SetFolder { .. } => true,
+            | FromDevice::SetFolder { .. }
+            // Only words that wait for an agent can be taken back: another device of the person wrote them.
+            | FromDevice::TakeBack { .. } => true,
             FromDevice::Hello { .. }
             | FromDevice::Read { .. }
             | FromDevice::Open { .. }
-            | FromDevice::TakeBack { .. }
             | FromDevice::Stop { .. }
             | FromDevice::StopRunning { .. }
             | FromDevice::Seen { .. } => false,

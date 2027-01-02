@@ -24,6 +24,7 @@
 			held_until: null,
 			another: false,
 			waiting: [],
+			finger_added_at: null,
 		},
 		/* What the way in of the server offers, and what this device remembers. */
 		entrance: { mail: true, outside: "Google", finger: null, numbers_sent_to: null },

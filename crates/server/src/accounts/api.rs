@@ -138,6 +138,7 @@ pub async fn account(State(app): State<App>, Signed(me): Signed) -> Result<Json<
         held_until: me.held_until,
         another,
         waiting,
+        finger_added_at: app.db.finger_added_elsewhere(me.account, me.id).await?,
     }))
 }
 

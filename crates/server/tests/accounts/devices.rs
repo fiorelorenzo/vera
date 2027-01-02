@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use sqlx::ConnectOptions;
 use std::time::Duration;
 use tokio::time;
+use vera_protocol::{ActionId, FromDevice, Mode, Reach, Refusal};
 
 /// The status `/live` answers this token with.
 async fn refused_live(world: &World, token: &str) -> Option<u16> {
@@ -94,6 +95,32 @@ async fn a_new_phone_reads_at_once_and_opens_the_rest_after_the_yes_of_the_old_o
     // Conversations are read at once.
     let mut handset = kit::Device::connect(&world.server, &phone.token).await;
     handset.ping("reading").await;
+    // What it writes to others is ordinary writing, and the person's other devices show it.
+    let mut beside = kit::Device::connect(&world.server, &desk.token).await;
+    let own = handset.spaces[0].id;
+    let written = handset.start(own, Reach::Private).await;
+    handset.say(written, "Preventivo per Paolo Greco").await;
+    let mut shown = kit::Held::default();
+    shown.follow(&mut beside, written, |c| c.last() >= 1).await;
+    assert_eq!(shown.texts(), ["Preventivo per Paolo Greco"]);
+    // The line refuses it what only a trusted device does.
+    handset
+        .send(&FromDevice::SetMode {
+            conversation: written,
+            action: ActionId::new(),
+            mode: Mode::Yolo,
+            after: i64::MAX,
+        })
+        .await;
+    assert_eq!(handset.refusal().await, Refusal::Held);
+    // A fingerprint added on the computer is said on the phone, and not on the computer that added it.
+    let browser = world.browser.person().await;
+    world.finger(&desk.token, &browser).await;
+    assert!(account(&world, &phone.token).await["finger_added_at"].is_i64());
+    assert_eq!(
+        account(&world, &desk.token).await["finger_added_at"],
+        Value::Null
+    );
 
     let old = id_of(&world, &phone.token, "Portatile").await;
     let new = id_of(&world, &desk.token, "Telefono di Luca").await;

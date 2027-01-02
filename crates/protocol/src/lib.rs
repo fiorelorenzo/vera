@@ -149,6 +149,9 @@ pub struct Account {
     pub another: bool,
     /// New devices that wait for a yes, when this one may give it.
     pub waiting: Vec<DeviceSession>,
+    /// When a fingerprint was last added from another device, if it was in the last week, in milliseconds since 1970.
+    #[ts(type = "number | null")]
+    pub finger_added_at: Option<i64>,
 }
 
 /// What the app sends to turn the code it got back from the browser into a session. `verifier` is the secret whose

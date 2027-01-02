@@ -295,7 +295,15 @@ describe("settings", () => {
 			held_until: Date.UTC(2027, 0, 9),
 		};
 		const page = await open({ state: world({ account_of: { ...ME, waiting: [phone] } }) });
+		await has(page, "iPhone è entrato con la tua mail");
+		// Nothing opens by itself, and once asked for no button of it has the focus: a key says nothing.
+		expect(await page.$("dialog[open]")).toBeNull();
+		await press(page, "Vedi");
 		await has(page, "È il tuo nuovo telefono?");
+		expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("P");
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("Space");
+		expect(await calls(page, "admit_device")).toEqual([]);
 		await press(page, "Sì, è mio", "dialog[open] button");
 		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
 		expect(await calls(page, "admit_device")).toEqual([{ device: "d2" }]);

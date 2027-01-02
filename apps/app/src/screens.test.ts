@@ -449,7 +449,10 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 				},
 			},
 		},
-		go: (page) => page.waitForSelector("dialog[open]").then(() => {}),
+		async go(page, lang) {
+			await press(page, lang === "it" ? "Vedi" : "See it");
+			await page.waitForSelector("dialog[open]");
+		},
 	},
 	"device-held": {
 		seed: {

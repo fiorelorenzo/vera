@@ -27,13 +27,15 @@ const all = words({
 		closed: "Password e account collegati sono chiusi fino al {date}.",
 		confirm: "Per aprirli subito, dì di sì da un tuo dispositivo.",
 		newTitle: { desktop: "È il tuo nuovo computer?", phone: "È il tuo nuovo telefono?", program: "Sei tu?" },
-		newMore: "{name} è appena entrato con la tua mail. Se è tuo, gli apri password e account.",
+		newMore: "{name} è entrato con la tua mail il {date}. Se è tuo, gli apri password e account.",
+		see: "Vedi",
 		yes: "Sì, è mio",
-		no: "No, scollegalo",
+		no: "No, mandalo via",
 		admitted: "Aperto a {name}.",
 		thrown: "{name} è scollegato. Metti al sicuro la tua mail.",
 		codeUsed: "Il {date} è stato usato un codice di recupero. Se non sei stato tu, controlla i dispositivi.",
 		seen: "Ho visto",
+		finger: "Il {date} è stata aggiunta un'impronta al tuo account. Se non sei stato tu, toglila in Accesso.",
 		codes: "I codici di recupero ti fanno rientrare se perdi la mail.",
 		spent: "Hai usato tutti i codici di recupero. Creane di nuovi.",
 		make: "Crea",
@@ -49,13 +51,15 @@ const all = words({
 		closed: "Passwords and connected accounts are closed until {date}.",
 		confirm: "To open them now, say yes from a device of yours.",
 		newTitle: { desktop: "Is this your new computer?", phone: "Is this your new phone?", program: "Is this you?" },
-		newMore: "{name} just got in with your mail. If it is yours, you open passwords and accounts to it.",
+		newMore: "{name} got in with your mail on {date}. If it is yours, you open passwords and accounts to it.",
+		see: "See it",
 		yes: "Yes, it is mine",
-		no: "No, sign it out",
+		no: "No, send it away",
 		admitted: "Open to {name}.",
 		thrown: "{name} is signed out. Make your mailbox safe.",
 		codeUsed: "A recovery code was used on {date}. If it was not you, check your devices.",
 		seen: "I have seen it",
+		finger: "A fingerprint was added to your account on {date}. If it was not you, remove it under Signing in.",
 		codes: "Recovery codes get you back in if you lose your mailbox.",
 		spent: "You have used all your recovery codes. Make new ones.",
 		make: "Make them",
@@ -82,6 +86,7 @@ export function Warnings({ me, standing, onChanged }: { me: Account; standing: S
 	const say = useWords(all);
 	const format = useFormats();
 	const [seen, setSeen] = useState(() => kept("code-used", me));
+	const [fingerSeen, setFingerSeen] = useState(() => kept("finger-added", me));
 	const on = (at: number, text: string) => text.replace("{date}", format.day(at));
 
 	return (
@@ -116,6 +121,21 @@ export function Warnings({ me, standing, onChanged }: { me: Account; standing: S
 					{on(me.code_used_at, say.codeUsed)}
 				</Notice>
 			)}
+			{!!me.finger_added_at && me.finger_added_at > fingerSeen && (
+				<Notice
+					tone="warning"
+					action={{
+						label: say.seen,
+						icon: "close",
+						onAct: () => {
+							keep("finger-added", me, me.finger_added_at ?? 0);
+							setFingerSeen(me.finger_added_at ?? 0);
+						},
+					}}
+				>
+					{on(me.finger_added_at, say.finger)}
+				</Notice>
+			)}
 			{/* A section of its own: the title of a dialog is a header, which in the one of the app would be a second. */}
 			<section>
 				<NewDevice waiting={me.waiting} onChanged={onChanged} />
@@ -125,14 +145,21 @@ export function Warnings({ me, standing, onChanged }: { me: Account; standing: S
 	);
 }
 
-/** One device that waits at a time. Closed without an answer it is asked again at the next start; the list keeps it. */
+/**
+ * One device that waits at a time, said in a line. The question opens only when the person asks to see it, and no
+ * button of it has the focus: no key typed for something else says yes.
+ */
 function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; onChanged(): void }) {
 	const say = useWords(all);
 	const said = useWords(failures);
-	const [put, setPut] = useState<readonly string[]>([]);
+	const format = useFormats();
+	const [asked, setAsked] = useState<string>();
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string>();
-	const device = waiting.find((one) => !put.includes(one.id));
+	const device = waiting[0];
+	const more = device
+		? say.newMore.replace("{name}", device.name).replace("{date}", format.dateTime(device.made_at))
+		: "";
 	useEffect(() => {
 		if (device) announce(say.newTitle[device.kind]);
 	}, [device, say]);
@@ -145,7 +172,7 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 			const done = await what();
 			if (done) {
 				announce(done);
-				setPut((put) => [...put, device.id]);
+				setAsked(undefined);
 			}
 		} catch (error) {
 			setFailed(said[failureOf(error)]);
@@ -155,44 +182,58 @@ function NewDevice({ waiting, onChanged }: { waiting: readonly DeviceSession[]; 
 	};
 
 	return (
-		<Dialog
-			open={!!device}
-			onClose={() => device && setPut((put) => [...put, device.id])}
-			title={device ? say.newTitle[device.kind] : ""}
-		>
+		<>
 			{device && (
-				<>
-					<p>{say.newMore.replace("{name}", device.name)}</p>
-					{failed && <Notice tone="warning">{failed}</Notice>}
-					<div className={look.choice}>
-						<Button
-							kind="quiet"
-							busy={busy}
-							onClick={() =>
-								void answer(async () =>
-									(await signOutDevice(device.id, device.name)) ? say.thrown.replace("{name}", device.name) : undefined,
-								)
-							}
-						>
-							{say.no}
-						</Button>
-						<Button
-							kind="main"
-							data-autofocus
-							busy={busy}
-							onClick={() =>
-								void answer(async () => {
-									await admitDevice(device.id);
-									return say.admitted.replace("{name}", device.name);
-								})
-							}
-						>
-							{say.yes}
-						</Button>
-					</div>
-				</>
+				<Notice
+					tone="warning"
+					icon="lock"
+					action={{ label: say.see, icon: "chevron", onAct: () => setAsked(device.id) }}
+				>
+					{more}
+				</Notice>
 			)}
-		</Dialog>
+			<Dialog
+				open={!!device && asked === device.id}
+				onClose={() => setAsked(undefined)}
+				title={device ? say.newTitle[device.kind] : ""}
+			>
+				{device && asked === device.id && (
+					<>
+						<p tabIndex={-1} data-autofocus>
+							{more}
+						</p>
+						{failed && <Notice tone="warning">{failed}</Notice>}
+						<div className={look.choice}>
+							<Button
+								kind="quiet"
+								busy={busy}
+								onClick={() =>
+									void answer(async () =>
+										(await signOutDevice(device.id, device.name))
+											? say.thrown.replace("{name}", device.name)
+											: undefined,
+									)
+								}
+							>
+								{say.no}
+							</Button>
+							<Button
+								kind="main"
+								busy={busy}
+								onClick={() =>
+									void answer(async () => {
+										await admitDevice(device.id);
+										return say.admitted.replace("{name}", device.name);
+									})
+								}
+							>
+								{say.yes}
+							</Button>
+						</div>
+					</>
+				)}
+			</Dialog>
+		</>
 	);
 }
 
@@ -221,13 +262,15 @@ function Invited({ shown }: { shown: boolean }) {
 	};
 	return (
 		<Dialog open={open} onClose={() => void forgetInvitation()} title={fill(say.invitedTitle)}>
-			<p>{fill(say.invitedMore)}</p>
+			<p tabIndex={-1} data-autofocus>
+				{fill(say.invitedMore)}
+			</p>
 			{failed && <Notice tone="warning">{failed}</Notice>}
 			<div className={look.choice}>
 				<Button kind="quiet" onClick={() => void forgetInvitation()}>
 					{say.notNow}
 				</Button>
-				<Button kind="main" data-autofocus busy={busy} onClick={join}>
+				<Button kind="main" busy={busy} onClick={join}>
 					{say.join}
 				</Button>
 			</div>

@@ -50,12 +50,14 @@ export function FingerOffer({ me, done }: { me: Account; done: boolean }) {
 	return (
 		<section>
 			<Dialog open={open} onClose={() => answer("not_now")} title={say.title}>
-				<p>{say.more}</p>
+				<p tabIndex={-1} data-autofocus>
+					{say.more}
+				</p>
 				<div className={look.choice}>
 					<Button kind="quiet" onClick={() => answer("not_now")}>
 						{say.no}
 					</Button>
-					<Button kind="main" data-autofocus onClick={() => answer("kept")}>
+					<Button kind="main" onClick={() => answer("kept")}>
 						{say.yes}
 					</Button>
 				</div>

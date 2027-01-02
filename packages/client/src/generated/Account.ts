@@ -29,4 +29,8 @@ another: boolean,
 /**
  * New devices that wait for a yes, when this one may give it.
  */
-waiting: Array<DeviceSession>, };
+waiting: Array<DeviceSession>, 
+/**
+ * When a fingerprint was last added from another device, if it was in the last week, in milliseconds since 1970.
+ */
+finger_added_at: number | null, };

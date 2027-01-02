@@ -56,6 +56,11 @@ create trigger tell_new after insert on session for each row when (new.held_unti
 create trigger tell_lifted after update of held_until on session for each row
 	when (old.held_until is distinct from new.held_until) execute function tell_held();
 
+-- A fingerprint added to an account is said on its other devices, and which device added it is not told to that one.
+alter table passkey add column added_on uuid references session on delete set null;
+create index passkey_added_on on passkey (added_on);
+create trigger tell_finger after insert on passkey for each row execute function tell_held();
+
 -- Coming back by mail with a wait is gone, and the hold it put on the account with it.
 drop table way_back;
 alter table account drop column held_since, drop column held_ways_since, drop column held_until;

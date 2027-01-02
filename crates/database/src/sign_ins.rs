@@ -128,8 +128,8 @@ impl Database {
         key: &str,
     ) -> Result<bool> {
         let added = sqlx::query(
-            "insert into passkey (id, account_id, key)
-             select $1, account_id, $2 from session
+            "insert into passkey (id, account_id, key, added_on)
+             select $1, account_id, $2, id from session
              where id = $3 and account_id = $4 and expires_at > now() and coalesce(held_until <= now(), true)
              for share",
         )
@@ -140,6 +140,23 @@ impl Database {
         .execute(&self.gate)
         .await?;
         Ok(added.rows_affected() == 1)
+    }
+
+    /// When a fingerprint was last added to the account from somewhere else than the device of `session`, if it was in
+    /// the last week, in milliseconds since 1970.
+    pub async fn finger_added_elsewhere(
+        &self,
+        account: AccountId,
+        session: SessionId,
+    ) -> Result<Option<i64>> {
+        Ok(sqlx::query_scalar(
+            "select (extract(epoch from max(made_at)) * 1000)::bigint from passkey
+             where account_id = $1 and added_on is distinct from $2 and made_at > now() - interval '7 days'",
+        )
+        .bind(account.0)
+        .bind(session.0)
+        .fetch_one(&self.gate)
+        .await?)
     }
 
     /// The passkeys of an account, the first made first.
