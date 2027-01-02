@@ -56,6 +56,8 @@ export function useFirstUse({
 	}, []);
 	const joining = computer.now !== undefined && !(computer.now.is === "done" && computers.length > 0);
 	const here = (computer.here === "not_connected" && computers.length === 0) || joining;
+	/** Connecting waits for the person only before it starts, at its question and after it did not work. */
+	const waits = [undefined, "asking", "failed", "refused"].includes(computer.now?.is);
 	const step = (id: string, title: string, more: string, action: ReactNode) => (
 		<section key={id} className={look.card} aria-label={title}>
 			<div className={look.step}>
@@ -68,7 +70,7 @@ export function useFirstUse({
 		</section>
 	);
 	return {
-		requests: here && computer.now?.is !== "done" ? 1 : 0,
+		requests: here && waits ? 1 : 0,
 		cards: (here || noAccount || agents.length === 0) && (
 			<>
 				{here && <ThisComputer computer={computer} level={3} />}

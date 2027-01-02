@@ -1,4 +1,6 @@
 //! Whether the person is signed in on this device, and the way in and out: the same on the desktop and on the phone.
+//! In an install of everything on the person's own machine they are let in with no account, through the server's
+//! owner socket. Otherwise:
 //!
 //! Signing in happens in the system's browser. The app opens the server's page with the hash of a secret of its own,
 //! and takes the code that comes back through its link only while it has asked for one: the code opens nothing without
@@ -20,6 +22,8 @@ use vera_protocol::{
     DeviceSession, Exchange, JoinAsking, JoinCode, Look, Made, NewAgent, NewLook, NewSession, Page,
     Permissions, Unshare,
 };
+#[cfg(unix)]
+use vera_protocol::{EnterAsOwner, Owner as Person};
 
 use crate::account::{Api, Failure};
 use crate::models::Following;
@@ -55,6 +59,21 @@ pub enum Access {
     Stopped {
         problem: Problem,
     },
+}
+
+/// Whether the person is let in on this device with no account, as in an install of everything on their own machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "is", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Owner {
+    /// Not that kind of device: they sign in with their account.
+    Absent,
+    /// It is, and the server of this machine does not answer yet.
+    Starting,
+    /// Nobody was let in yet: they say their name, filled in as the system knows it.
+    New { suggested: String },
+    /// One press lets them back in.
+    Known { name: String },
 }
 
 /// Why the person is signed out, or still waiting, when it is not that they asked to be.
@@ -117,6 +136,8 @@ pub struct Settings {
     pub kind: DeviceKind,
     /// A development build can be given a session by its environment: server and token.
     pub development: Option<(String, String)>,
+    /// The owner socket of the server of this machine, in an install of everything on it: see `Owner`.
+    pub owner: Option<PathBuf>,
 }
 
 pub struct Gate {
@@ -362,6 +383,72 @@ impl Gate {
         Ok(url.into())
     }
 
+    /// Whether the person is let in here with no account. `suggested` is their full name as the system knows it, asked
+    /// for only the first time.
+    pub async fn owner(&self, suggested: impl FnOnce() -> String) -> Owner {
+        #[cfg(unix)]
+        if let Some(socket) = &self.settings.owner {
+            let asked = async {
+                let api = Api::owner(socket)?;
+                api.ask::<Person>(Method::GET, "/owner", None, None::<&()>)
+                    .await
+            };
+            return match asked.await {
+                Ok(Person { name: Some(name) }) => Owner::Known { name },
+                Ok(Person { name: None }) => Owner::New {
+                    suggested: suggested(),
+                },
+                Err(_) => Owner::Starting,
+            };
+        }
+        Owner::Absent
+    }
+
+    /// Lets the person of this machine in with no account, with `name` the first time: see `Owner`.
+    #[cfg(unix)]
+    pub async fn enter_as_owner(
+        self: &Arc<Self>,
+        name: Option<&str>,
+        language: &str,
+    ) -> Result<(), Failure> {
+        let _turn = self.turn.lock().await;
+        if matches!(*self.state.borrow(), Access::SignedIn | Access::Entering) {
+            return Ok(());
+        }
+        let (Some(socket), Some(server)) = (&self.settings.owner, &self.settings.server) else {
+            return Err(Failure::NoServer);
+        };
+        let body = EnterAsOwner {
+            name: name.map(Into::into),
+            device: self.settings.name.clone(),
+            language: language.into(),
+        };
+        let given: NewSession = Api::owner(socket)?
+            .ask(Method::POST, "/owner/session", None, Some(&body))
+            .await?;
+        let session = Session {
+            server: server.clone(),
+            token: given.token,
+            account: account_name(given.account),
+        };
+        self.write(SESSION, &session)?;
+        // A sign-in in the browser asked for before is not waited for any more.
+        self.forget(ASKED);
+        self.enter(session).await;
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    pub async fn enter_as_owner(self: &Arc<Self>, _: Option<&str>, _: &str) -> Result<(), Failure> {
+        Err(Failure::NoServer)
+    }
+
+    /// Whether this device is the machine the person's server runs on, as `Owner` says: there their press to enter is
+    /// also their yes to this computer working for them.
+    pub(crate) fn own_machine(&self) -> bool {
+        self.settings.owner.is_some()
+    }
+
     /// The address of a sign-in whose answer the page brings to `back`, for a program on the server's own machine.
     /// Nothing when the page does not take it, as that of a server not started for development.
     pub async fn sign_in_back(&self, address: &str, back: &str) -> Result<Option<String>, Failure> {
@@ -538,6 +625,10 @@ impl Gate {
         if let Some(secret) = self.vault.read(name)? {
             let bytes = secret.as_slice().try_into().map_err(|_| "not a key")?;
             return Ok(Key::new(bytes));
+        }
+        // A copy whose key is gone is read by nobody again: it begins anew, from the server.
+        if !self.erase_files(name) {
+            return Err("the copy that lost its key was not erased".into());
         }
         let key = Key::generate().map_err(|error| error.to_string())?;
         self.vault.write(name, key.as_bytes())?;

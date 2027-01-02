@@ -146,6 +146,8 @@ pub fn run() {
             #[cfg(desktop)]
             here::upkeep,
             way::watch_access,
+            way::owner,
+            way::enter_as_owner,
             way::sign_in,
             way::cancel_sign_in,
             way::sign_out,

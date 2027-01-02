@@ -57,7 +57,7 @@ const WORDS = {
 		notMac: "Questa installazione è per il Mac.",
 		need: (what, how) => `Serve ${what}, e non l'ho trovato nel PATH né nei posti soliti. ${how}`,
 		nobody: "Nessuno è entrato allo schermo di questo Mac: entra con il tuo utente, poi riprova.",
-		unasked: "Qui non c'è nessuno a cui chiedere: usa --yes e --email tu@example.com.",
+		unasked: "Qui non c'è nessuno a cui chiedere: usa --yes.",
 		disk: (free, need) => `Il disco è quasi pieno: liberi ${free} GB, ne servono ${need}.`,
 		port: (port) => `La porta ${port} è già usata da un altro programma: scegline un'altra con --port.`,
 		installed: "Vera è già installata: per aggiornarla usa `update`.",
@@ -68,7 +68,6 @@ const WORDS = {
 			`Installo Vera per te sola/o, senza password di amministratore.\n  Dati:      ${data}\n  Programmi: ${programs}\nLa prima volta compilo tutto: ci vogliono diversi minuti.`,
 		proceed: "Procedo? [s/N] ",
 		yes: /^s(i|ì)?$/i,
-		email: "Il tuo indirizzo email, per il tuo account: ",
 		step: (what) => `\n▸ ${what}`,
 		build: "Compilo Vera",
 		sign: "Firmo Vera con il tuo certificato",
@@ -76,10 +75,9 @@ const WORDS = {
 		unsigned: (why) => `La firma non è riuscita: ${why}`,
 		postgres: "Preparo il database",
 		start: "Avvio Vera",
-		invite: "Apro l'app e l'invito nel browser. Crea lì la tua passkey, poi nell'app premi Accedi.",
-		unopened: (file) =>
-			`L'invito è in ${file}, leggibile solo da te: aprilo sullo schermo di questo Mac con \`open "$(cat "${file}")"\`.`,
-		back: "Ci sono già i tuoi dati: apri l'app e accedi con la tua passkey.",
+		first: "Si apre Vera: scrivi il tuo nome e premi Entra.",
+		email: (given) => `"${given}" non è un indirizzo email.`,
+		back: "Ci sono già i tuoi dati: apri Vera e premi il pulsante con il tuo nome.",
 		done: (programs) => `Fatto. Per stato, log e rimozione: "${programs}/vera" status | logs | remove`,
 		updating: "Aggiorno Vera",
 		updated: "Vera è aggiornata.",
@@ -108,7 +106,7 @@ const WORDS = {
 		notMac: "This install is for the Mac.",
 		need: (what, how) => `${what} is needed, and is neither in PATH nor in the usual places. ${how}`,
 		nobody: "Nobody is signed in at the screen of this Mac: sign in with your user, then try again.",
-		unasked: "There is nobody to ask here: use --yes and --email you@example.com.",
+		unasked: "There is nobody to ask here: use --yes.",
 		disk: (free, need) => `The disk is almost full: ${free} GB free, ${need} needed.`,
 		port: (port) => `Port ${port} is used by another program: choose another with --port.`,
 		installed: "Vera is installed already: update it with `update`.",
@@ -119,7 +117,6 @@ const WORDS = {
 			`I install Vera for you alone, with no administrator password.\n  Data:     ${data}\n  Programs: ${programs}\nThe first time everything is compiled: it takes several minutes.`,
 		proceed: "Go on? [y/N] ",
 		yes: /^y(es)?$/i,
-		email: "Your email address, for your account: ",
 		step: (what) => `\n▸ ${what}`,
 		build: "Building Vera",
 		sign: "Signing Vera with your certificate",
@@ -127,11 +124,9 @@ const WORDS = {
 		unsigned: (why) => `The signature did not work: ${why}`,
 		postgres: "Getting the database ready",
 		start: "Starting Vera",
-		invite:
-			"Opening the app and the invitation in the browser. Make your passkey there, then press Sign in in the app.",
-		unopened: (file) =>
-			`The invitation is in ${file}, readable by you alone: open it on the screen of this Mac with \`open "$(cat "${file}")"\`.`,
-		back: "Your data is here already: open the app and sign in with your passkey.",
+		first: "Vera opens: type your name and press Enter.",
+		email: (given) => `"${given}" is not an email address.`,
+		back: "Your data is here already: open Vera and press the button with your name.",
 		done: (programs) => `Done. For status, logs and removal: "${programs}/vera" status | logs | remove`,
 		updating: "Updating Vera",
 		updated: "Vera is up to date.",
@@ -217,6 +212,8 @@ const runnerProgram = (cfg) => path.join(appBundle(cfg), "Contents/MacOS/vera-ru
 const runnerData = (cfg) => path.join(cfg.data, "runner");
 /** Where the supervisor, the runner and the app speak: what runs, what is wrong, whether the runner is held. */
 const control = (cfg) => path.join(cfg.data, "supervisor");
+/** Where the app is let in with no account, in a folder that only its person opens: the app is built to look here. */
+const ownerSocket = (cfg) => path.join(cfg.data, "owner/sock");
 /** What runs a command of the runner, which then makes no service of its own. */
 const runnerEnv = (cfg) => ({ ...process.env, VERA_SUPERVISOR: control(cfg) });
 const secretsFile = (cfg) => path.join(cfg.data, "secrets/secrets.json");
@@ -245,6 +242,10 @@ function config(options) {
 		developmentSignIn: options["no-development-sign-in"]
 			? false
 			: (options["development-sign-in"] ?? kept?.developmentSignIn ?? false),
+		// The address of the person of this Mac, for their account, when they gave one.
+		ownerEmail: kept?.ownerEmail,
+		// Made since an install lets its person in with no account.
+		door: !!kept?.door,
 		installed: !!kept && !kept.removed,
 		// An install that stopped half way is finished by running it again.
 		unfinished: !!kept?.unfinished,
@@ -252,11 +253,9 @@ function config(options) {
 }
 
 function keepConfig(cfg, more = {}) {
-	const { data, programs, id, port, source, lang, sign, developmentSignIn } = cfg;
-	write(
-		path.join(data, "install.json"),
-		`${JSON.stringify({ data, programs, id, port, source, lang, sign, developmentSignIn, ...more }, null, "\t")}\n`,
-	);
+	const { data, programs, id, port, source, lang, sign, developmentSignIn, door, ownerEmail } = cfg;
+	const kept = { data, programs, id, port, source, lang, sign, developmentSignIn, door, ownerEmail };
+	write(path.join(data, "install.json"), `${JSON.stringify({ ...kept, ...more }, null, "\t")}\n`);
 }
 
 function secrets(cfg) {
@@ -281,6 +280,8 @@ function serverEnv(cfg) {
 		VERA_ACCOUNTS_URL: `http://127.0.0.1:${cfg.ports.accounts}`,
 		VERA_ACCOUNTS_SECRET: held.accounts,
 		VERA_MASTER_KEYS: path.join(cfg.data, "secrets/master.keys"),
+		VERA_OWNER_SOCKET: ownerSocket(cfg),
+		...(cfg.ownerEmail && { VERA_OWNER_EMAIL: cfg.ownerEmail }),
 		...(cfg.developmentSignIn && { VERA_DEVELOPMENT_SIGN_IN: "true" }),
 	};
 }
@@ -310,6 +311,12 @@ function writeServices(cfg) {
 	const runner = runnerData(cfg);
 	const speaks = (file) => path.join(control(cfg), file);
 	fs.mkdirSync(control(cfg), { recursive: true, mode: 0o700 });
+	// There before the server is: by it the app knows that it is let in this way. Put back by a copy, or with something
+	// else in its place, it is made the person's alone again.
+	const door = path.dirname(ownerSocket(cfg));
+	if (exists(door) && !fs.lstatSync(door).isDirectory()) fs.rmSync(door);
+	fs.mkdirSync(door, { recursive: true, mode: 0o700 });
+	fs.chmodSync(door, 0o700);
 	const spec = {
 		control: control(cfg),
 		services: [
@@ -696,6 +703,16 @@ function preflight(cfg) {
 	if (freeBytes(cfg.source) < BUILD_NEEDS) throw new Stop(say.disk(gb(freeBytes(cfg.source)), gb(BUILD_NEEDS)));
 }
 
+/** Whether something listens on the socket at `file`. */
+const listens = (file) =>
+	new Promise((resolve) => {
+		const socket = net.connect({ path: file }, () => {
+			socket.destroy();
+			resolve(true);
+		});
+		socket.once("error", () => resolve(false));
+	});
+
 const portFree = (port, host) =>
 	new Promise((resolve) => {
 		const server = net.createServer();
@@ -827,23 +844,12 @@ async function ask(question) {
 
 // ---- The commands.
 
-/**
- * Invites the first person, and opens the invitation on the screen. The link is a key to the account, so it is never
- * printed: where it is not opened it is left in a file that only they can read.
- */
-async function invite(cfg, options) {
-	const email = options.email ?? (await ask(say.email));
-	const link = out(serverProgram(cfg), ["invite", "--link", "--email", email], {
-		env: { ...process.env, ...serverEnv(cfg) },
+/** Whether nobody has got in yet: asked before anything starts, since the app opens as soon as it can. */
+const nobodyYet = (cfg) =>
+	withDatabase(cfg, () => {
+		migrate(cfg);
+		return sql(cfg, "vera", "select count(*) from account") === "0";
 	});
-	console.log(say.step(say.invite));
-	const file = path.join(cfg.data, "invitation.url");
-	if (!options["no-open"] && ok("open", [link])) return remove(file);
-	write(file, `${link}\n`);
-	console.log(say.unopened(file));
-}
-
-const nobodyYet = (cfg) => sql(cfg, "vera", "select count(*) from account") === "0";
 
 /** The app is forgotten by the system's list of apps, with the copies of it made on the way. */
 function unregister(cfg) {
@@ -852,12 +858,24 @@ function unregister(cfg) {
 }
 
 async function install(cfg, options) {
+	const email = options.email?.trim();
+	if (email !== undefined && !/^[^\s@]+@[^\s@]+$/.test(email)) throw new Stop(say.email(email));
 	preflight(cfg);
 	if (cfg.installed && !cfg.unfinished) {
-		// Installed, and nobody made the account: run again, it invites again.
+		// Installed, and nobody got in yet: run again, it takes the address again.
+		if (!(await nobodyYet(cfg))) {
+			await startAll(cfg);
+			throw new Stop(say.installed);
+		}
+		if (email) {
+			cfg.ownerEmail = email;
+			keepConfig(cfg);
+			// The server takes it as it starts.
+			await stopAll(cfg);
+			writeServices(cfg);
+		}
 		await startAll(cfg);
-		if (!nobodyYet(cfg)) throw new Stop(say.installed);
-		await invite(cfg, options);
+		console.log(say.step(say.first));
 		console.log(say.done(cfg.programs));
 		return;
 	}
@@ -884,13 +902,15 @@ async function install(cfg, options) {
 
 	console.log(say.step(say.postgres));
 	database(cfg);
+	cfg.door = true;
+	if (email) cfg.ownerEmail = email;
 	writeServices(cfg);
+	const first = await nobodyYet(cfg);
 	console.log(say.step(say.start));
 	await startAll(cfg);
 	keepConfig(cfg);
 
-	if (nobodyYet(cfg)) await invite(cfg, options);
-	else console.log(say.step(say.back));
+	console.log(say.step(first ? say.first : say.back));
 	// A signed app is let read what it wrote, also after an update.
 	if (!cfg.sign) console.log(say.keychain);
 	console.log(say.done(cfg.programs));
@@ -942,7 +962,15 @@ async function update(cfg) {
 	// The copy shares its blocks at first; room for the database once more is kept free all the same.
 	const size = Number(out("du", ["-sk", path.join(cfg.data, "postgres")]).split("\t")[0]) * 1024;
 	if (freeBytes(cfg.data) < size + LOW_DISK) throw new Stop(say.disk(gb(freeBytes(cfg.data)), gb(size + LOW_DISK)));
-	await withDatabase(cfg, () => copyNow(cfg));
+	await withDatabase(cfg, () => {
+		copyNow(cfg);
+		// An install of before the door left its person an invitation, and their address nowhere else: the first one.
+		if (!cfg.door && sql(cfg, "vera", "select count(*) from account") === "0") {
+			const first = "select email from invite where space_id is null order by made_at, id limit 1";
+			cfg.ownerEmail ??= sql(cfg, "vera", first) || undefined;
+		}
+		cfg.door = true;
+	});
 	await stopAll(cfg);
 	remove(before(cfg));
 	fs.mkdirSync(before(cfg), { recursive: true });
@@ -1037,7 +1065,7 @@ async function removeAll(cfg, options) {
 		else console.error(say.foreign(folder));
 	}
 	if (keep) {
-		for (const what of ["runner", "app", "logs", "before-update", "supervisor", "invitation.url", MARKER])
+		for (const what of ["runner", "app", "logs", "before-update", "supervisor", "owner", "invitation.url", MARKER])
 			remove(path.join(cfg.data, what));
 		keepConfig(cfg, { removed: true });
 	} else remove(cfg.data);
@@ -1062,7 +1090,13 @@ async function report(cfg, logs) {
 	);
 	const up = is?.pid ? running(cfg) : {};
 	for (const name of SERVICES) said.push(`${name}: ${up[name] ? `running (pid ${up[name]})` : "not running"}`);
-	said.push(`server /health: ${(await answers(`http://127.0.0.1:${cfg.ports.server}/health`)) ?? "no answer"}`);
+	const health = await answers(`http://127.0.0.1:${cfg.ports.server}/health`);
+	said.push(`server /health: ${health ?? "no answer"}`);
+	// Without it the app cannot let its person in: what keeps it shut is in the server's log.
+	if (health) {
+		const open = await listens(ownerSocket(cfg));
+		said.push(`sign-in with no account: ${open ? "open" : "closed, see logs/server.log"}`);
+	}
 	if (joined(cfg)) {
 		const runner = spawnSync(runnerProgram(cfg), ["status", "--data", runnerData(cfg)], {
 			encoding: "utf8",
@@ -1152,7 +1186,8 @@ async function restore(cfg, file) {
 
 const HELP = `node scripts/mac/vera.mjs <command>
 
-  install [--email you@example.com] [--yes]   builds and installs everything for you on this Mac
+  install [--email you@example.com] [--yes]   builds and installs everything for you on this Mac; the address is kept
+                                              on your person, for the account you may make later
   update                                      builds the sources as they are now; goes back if they do not start
   remove [--keep-conversations | --delete-everything]
   status                                      what runs

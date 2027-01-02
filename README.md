@@ -30,7 +30,7 @@ People who want agents to do real work on their own machines and accounts, witho
 
 ## What is coming
 
-Planned or being built, not in the app today: a simpler way to get in, a model chosen for each kind of work, the phone app, mail and calendar, cloud computers with a browser you can watch, projects, team screens and signed downloads. The whole design is in [the experience](docs/experience.md).
+Planned or being built, not in the app today: an account made inside the app with Google or a code by mail, a model chosen for each kind of work, the phone app, mail and calendar, cloud computers with a browser you can watch, projects, team screens and signed downloads. The whole design is in [the experience](docs/experience.md).
 
 ## Try it on a Mac
 
@@ -42,7 +42,7 @@ cd vera
 pnpm mac install
 ```
 
-Everything runs on that Mac, with no Docker and no administrator password. The installer opens the app and your invitation. [Install on a Mac](docs/install-mac.md) says what it does, how to update it and how to remove it all.
+Everything runs on that Mac, with no Docker and no administrator password. The installer opens the app, which asks your name and lets you in, with no account to make. [Install on a Mac](docs/install-mac.md) says what it does, how to update it and how to remove it all.
 
 ## How it is made
 

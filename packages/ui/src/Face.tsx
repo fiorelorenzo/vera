@@ -2,11 +2,11 @@ import type { Character, Colour, Look } from "@vera/client";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./Face.module.css";
 import { type Detail, DRAWINGS } from "./faces/drawings";
-import { attach, eyeMarkup, type FaceState, lidMarkup, show, specs } from "./faces/eyes";
+import { attach, eyeMarkup, type FaceState, lidMarkup, type Mood, show, specs } from "./faces/eyes";
 import { useWords, words } from "./language";
 
 export type { Character, Look } from "@vera/client";
-export type { FaceState } from "./faces/eyes";
+export type { FaceState, Mood } from "./faces/eyes";
 export type AgentColour = Colour;
 
 export const COLOURS: readonly Colour[] = ["yellow", "blue", "coral", "green", "pink", "cyan", "sand", "olive"];
@@ -57,7 +57,7 @@ function drawn(character: Character, lod: Detail, id: string) {
 		face:
 			(art.defs ? `<defs>${art.defs}</defs>` : "") +
 			`<g class="body">${art.back ?? ""}${art.body ?? ""}${art.front ?? ""}<g>${eyes}</g></g>`,
-		lids: lod < 2 ? lidMarkup(drawing, lod) : "",
+		lids: lod < 2 ? lidMarkup(drawing, lod, id) : "",
 	};
 }
 
@@ -70,12 +70,20 @@ export function Face({
 	state = "ready",
 	size = "medium",
 	name,
+	lively = false,
+	mood,
+	gaze,
 }: {
 	look: Look;
 	state?: FaceState;
 	size?: Size;
 	/** Said with the state. Without it the face is not read, because the text beside it says both. */
 	name?: string;
+	/** The one in front of the person: it wakes, breathes, looks around, follows a near pointer. */
+	lively?: boolean;
+	mood?: Mood | undefined;
+	/** Where a lively face is asked to look, from -1 to 1 across and down. */
+	gaze?: readonly [number, number] | undefined;
 }) {
 	const say = useWords(stateWords);
 	/* Ids that a `url(#…)` takes: React's have marks it does not. */
@@ -88,12 +96,14 @@ export function Face({
 	const character = "character" in chosen ? chosen.character : undefined;
 	const lod = DETAIL[size];
 	const art = useMemo(() => (character ? drawn(character, lod, id) : undefined), [character, lod, id]);
+	const [gx, gy] = gaze ?? [];
 	useLayoutEffect(() => {
 		if (art && character && root.current) return attach(root.current, DRAWINGS[character], lod);
 	}, [art, character, lod]);
 	useLayoutEffect(() => {
-		if (art && root.current) show(root.current, state);
-	}, [art, state]);
+		if (art && root.current)
+			show(root.current, state, mood, gx === undefined || gy === undefined ? undefined : [gx, gy]);
+	}, [art, state, mood, gx, gy]);
 
 	return (
 		<span
@@ -102,6 +112,8 @@ export function Face({
 			data-colour={chosen.colour}
 			data-state={state}
 			data-character={character}
+			data-lively={lively || undefined}
+			data-mood={mood}
 			data-size={size}
 			data-lod={lod}
 			data-moved={changed || undefined}

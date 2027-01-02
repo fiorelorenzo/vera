@@ -170,6 +170,23 @@ pub struct Exchange {
     pub kind: DeviceKind,
 }
 
+/// Who the person of an install of everything on one machine is, as the server says it on the owner's socket: nobody
+/// before the first time they are let in.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Owner {
+    pub name: Option<String>,
+}
+
+/// What the app sends on the owner's socket to be let in, with no account to make first. `name` is the person's, read
+/// only the first time; `device` is how their list of devices calls this one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnterAsOwner {
+    pub name: Option<String>,
+    pub device: String,
+    /// Of the mails, `it` or `en`.
+    pub language: String,
+}
+
 /// A new session, given once.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewSession {

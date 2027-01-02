@@ -1047,6 +1047,7 @@ async fn the_app_connects_the_computer_it_runs_on_only_after_a_yes() {
         name: "Portatile".into(),
         kind: vera_protocol::DeviceKind::Desktop,
         development: Some((address, token)),
+        owner: None,
     };
     let gate = Gate::open(settings, Kept::default()).await;
     let beside = Runner {

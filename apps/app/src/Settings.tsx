@@ -1,4 +1,4 @@
-import type { Agent, Listing, SpaceId, Standing } from "@vera/client";
+import type { Account, Agent, Listing, SpaceId, Standing } from "@vera/client";
 import { Dialog, Field, Icon, type IconName, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
@@ -66,6 +66,7 @@ export function Settings({
 	drafts,
 	standing,
 	computer,
+	me,
 }: {
 	/** Nothing is the list itself, and where there is room for both, the first page. */
 	page: SettingsPage | null;
@@ -78,6 +79,8 @@ export function Settings({
 	drafts: number;
 	standing: Standing;
 	computer: ThisComputerState;
+	/** Who is signed in, once read. */
+	me: Account | undefined;
 }) {
 	const say = useWords(all);
 	const [search, setSearch] = useState("");
@@ -134,7 +137,7 @@ export function Settings({
 				{shown === "models" ? (
 					<Models spaces={list.spaces} agents={agents} team={team} />
 				) : shown === "devices" ? (
-					<Devices list={list} drafts={drafts} standing={standing} computer={computer} />
+					<Devices list={list} drafts={drafts} standing={standing} computer={computer} me={me} />
 				) : shown === "ways" ? (
 					<Ways />
 				) : (

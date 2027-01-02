@@ -4,8 +4,8 @@
 
 use super::{
     AGAIN, Back, Ceremony, Client, Fail, GONE, Happened, NEW_WAY, NOT_PROVEN, OVER, Signed,
-    UNKNOWN, WRONG_CODE, back_to_app, begin, cookie, is_challenge, is_token, may, pages,
-    passkey::{Started, discoverable},
+    UNKNOWN, WRONG_CODE, back_to_app, cookie, is_challenge, is_token, may, pages,
+    passkey::{Started, discoverable, started},
     proved_by, proven, set_cookie, tell,
 };
 use crate::{App, limit::Doing, mail, words::Language};
@@ -74,14 +74,14 @@ pub async fn use_code(
         .ok_or(WRONG_CODE)?;
     let leave = app.db.keep("newway", &leave, None).await?;
     Ok((
-        [set_cookie(&app.public, NEW_WAY, &leave)],
+        [set_cookie(&app.public, NEW_WAY, None, &leave)],
         Json(json!({ "reload": true })),
     ))
 }
 
 /// The account that the leave in this browser is for, while it lasts.
 pub(super) async fn left_to(app: &App, headers: &HeaderMap) -> Result<Option<AccountId>, Fail> {
-    let Some(leave) = cookie(headers, &app.public, NEW_WAY) else {
+    let Some(leave) = cookie(headers, &app.public, NEW_WAY, None) else {
         return Ok(None);
     };
     let kept = app.db.look("newway", leave).await?;
@@ -99,7 +99,7 @@ pub(super) async fn released(
     let lines = mail::removed_lines(pages::language(headers).words(), &removed, str::to_owned);
     tell(app, account, Happened::Released(removed), false);
     let leave = app.db.keep("newway", &account.0.to_string(), None).await?;
-    Ok((lines, set_cookie(&app.public, NEW_WAY, &leave)))
+    Ok((lines, set_cookie(&app.public, NEW_WAY, None, &leave)))
 }
 
 /// With what somebody coming back makes their passkey.
@@ -126,7 +126,7 @@ pub(super) async fn create(
         }
         None if code => {
             let account = left_to(app, headers).await?.ok_or(AGAIN)?;
-            let leave = cookie(headers, &app.public, NEW_WAY).ok_or(AGAIN)?;
+            let leave = cookie(headers, &app.public, NEW_WAY, None).ok_or(AGAIN)?;
             let leave = leave.into();
             (account, Back::Code { leave, only })
         }
@@ -146,7 +146,7 @@ pub(super) async fn create(
         challenge,
         registration,
     };
-    Ok((begin(app, &ceremony).await?, Json(discoverable(options)?)))
+    started(app, &ceremony, discoverable(options)?).await
 }
 
 /// Keeps the new passkey, and says where the person goes with it.

@@ -158,7 +158,7 @@ export function LookChooser({
 	return (
 		<div className={look.chooser}>
 			<div className={look.preview}>
-				<Face look={chosen} size="hero" name={name} state={shown} />
+				<Face look={chosen} size="hero" lively name={name} state={shown} />
 				{states && (
 					<fieldset className={look.states}>
 						<legend className="unseen">{say.state}</legend>

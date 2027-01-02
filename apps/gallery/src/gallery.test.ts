@@ -184,7 +184,7 @@ test("a face at rest blinks now and then, and not for who asked for less motion"
 	await still.close();
 }, 40_000);
 
-test("nothing moves without end, except what waits for the person or is being written", async () => {
+test("nothing moves without end, except what waits, what is being written, and a face that breathes", async () => {
 	const endless = (page: Page) =>
 		page.evaluate(() =>
 			document
@@ -192,6 +192,8 @@ test("nothing moves without end, except what waits for the person or is being wr
 				.filter((a) => a.effect?.getTiming().iterations === Infinity)
 				.map((a) => {
 					const target = a.effect instanceof KeyframeEffect ? a.effect.target : null;
+					/* A face in front of the person, or one asleep, breathes. */
+					if (target?.matches("[data-lively], [data-state=asleep]")) return "breathing";
 					if (target?.closest("[data-state=waiting]")) return "waiting";
 					return target?.closest("[aria-busy=true]") ? "writing" : `other: ${target?.outerHTML.slice(0, 80)}`;
 				}),
@@ -200,7 +202,7 @@ test("nothing moves without end, except what waits for the person or is being wr
 	// Messages off the screen are not laid out, and nothing of them moves.
 	await page.$eval('[role="listitem"][aria-busy="true"]', (e) => e.scrollIntoView());
 	await page.waitForFunction(() => document.getAnimations().length > 1);
-	expect(new Set(await endless(page))).toEqual(new Set(["waiting", "writing"]));
+	expect(new Set(await endless(page))).toEqual(new Set(["waiting", "writing", "breathing"]));
 	await page.close();
 	const still = await open("en", "light", 1280, "reduce");
 	await (await named(still, "button", "Next state")).click();

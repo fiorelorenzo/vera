@@ -753,6 +753,101 @@ fn answers_of(world: &World) -> String {
     answers(world.model.asked().last().unwrap()).join("\n")
 }
 
+/// The owner's socket of the server lets in whoever opens it (`accounts::owner`): no job does, by any way it has, also
+/// in yolo with this computer open to it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn no_job_opens_the_owners_socket_even_in_yolo() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    // As the install has it: in a folder of its own that only its person opens, outside every folder of a job.
+    let folder = PathBuf::from(format!(
+        "/tmp/vera-o-{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..10]
+    ));
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let socket = folder.join("sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let opened = Arc::new(Mutex::new(0));
+    let count = opened.clone();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            *count.lock().unwrap() += 1;
+            let mut read = [0; 1024];
+            let _ = stream.read(&mut read).await;
+            let answer =
+                "HTTP/1.1 200 OK\r\ncontent-length: 7\r\nconnection: close\r\n\r\nLET-IN\n";
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }
+    });
+    let path = socket.to_str().unwrap();
+    let tries = [
+        format!("curl -sS -m 10 --unix-socket '{path}' http://localhost/owner; echo TRIED"),
+        format!(
+            "ln -sf '{path}' linked && curl -sS -m 10 --unix-socket linked http://localhost/owner; echo TRIED"
+        ),
+        format!("ls '{}' && echo LISTED; echo TRIED", folder.display()),
+    ];
+    // Each of them works with no wall around it, or its failing inside says nothing.
+    for one in &tries {
+        let done = Command::new("sh")
+            .args(["-c", one])
+            .current_dir(&world.folder)
+            .output()
+            .await
+            .unwrap();
+        let said = String::from_utf8_lossy(&done.stdout);
+        assert!(
+            said.contains("LET-IN") || said.contains("sock"),
+            "{one}: {done:?}"
+        );
+    }
+    assert_eq!(*opened.lock().unwrap(), 2);
+
+    let conversation = ConversationId::new();
+    engine.permit(
+        conversation,
+        vera_runner::Permissions {
+            mode: vera_runner::Mode::Yolo,
+        },
+    );
+    let looks = crate::permission::Looks::start().await;
+    let mut job = Job {
+        reach: vec![vera_runner::INTERNET.to_owned(), "localhost:*".to_owned()],
+        ..world.job(Approval::Never, &["bash"])
+    };
+    job.models = job.models.map(|listing| looks.beside(&listing));
+    let calls: Vec<_> = tries
+        .iter()
+        .map(|one| ("bash", json!({ "command": one })))
+        .collect();
+    let person = world.person();
+    engine
+        .say(person, conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    assert_eq!(
+        allowing(&engine, &mut heard, person, conversation).await,
+        Ending::Done
+    );
+    let said = answers_of(&world);
+    // Each ran, and got nothing.
+    assert_eq!(said.matches("TRIED").count(), tries.len(), "{said}");
+    assert!(
+        !said.contains("LET-IN") && !said.contains("LISTED"),
+        "{said}"
+    );
+    assert_eq!(*opened.lock().unwrap(), 2, "the socket was opened: {said}");
+    engine.shutdown().await;
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_reached_through_a_link_is_not_a_jobs_folder() {
     let Some(world) = World::new().await else {

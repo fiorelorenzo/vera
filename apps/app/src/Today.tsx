@@ -75,6 +75,7 @@ export function Today({
 	onUnsent,
 	onModels,
 	first: setup,
+	offer,
 }: {
 	list: Listing;
 	agents: readonly Agent[];
@@ -85,6 +86,8 @@ export function Today({
 	onModels(team?: SpaceId): void;
 	/** What is still missing before a first answer, and how many of it wait for the person's yes. */
 	first?: { requests: number; cards: ReactNode };
+	/** What is proposed without asking for anything, under all the rest. */
+	offer?: ReactNode;
 }) {
 	const say = useWords(all);
 	const wrong = useUpkeep();
@@ -174,10 +177,11 @@ export function Today({
 				{asks.length > 1 && <List label={say.asks}>{asks.filter((talk) => talk !== first).map(row)}</List>}
 				{section(say.again, again)}
 				{section(say.finished, finished)}
+				{offer}
 				{asks.length + again.length + finished.length === 0 && !setup?.cards && (
-					<div className={look.asleep}>
+					<div className={look.resting}>
 						{agents.map((agent) => (
-							<Face key={agent.id} look={agent.look} state="asleep" size="large" />
+							<Face key={agent.id} look={agent.look} size="large" lively />
 						))}
 					</div>
 				)}

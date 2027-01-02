@@ -56,7 +56,8 @@ async fn an_answer_an_invitation_and_a_code_work_once() {
          if (status !== 200 || options.publicKey.authenticatorSelection.residentKey !== 'required') return [status]; \
          const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey); \
          const answer = (await navigator.credentials.create({{ publicKey }})).toJSON(); \
-         return [(await post('/passkey/create/done', answer))[0], (await post('/passkey/create/done', answer))[0]];"
+         const done = {{ ceremony: options.ceremony, answer }}; \
+         return [(await post('/passkey/create/done', done))[0], (await post('/passkey/create/done', done))[0]];"
     );
     assert_eq!(world.browser.run(&luca, &script).await, json!([200, 400]));
 
@@ -131,17 +132,11 @@ async fn a_passkey_signed_for_another_site_or_a_request_from_one_is_refused() {
     let origin = world.origin.clone();
     let ask = |path: &'static str| (path, [("origin", origin.clone())]);
     let (path, from) = ask("/passkey/enter");
-    let (status, headers, options) = world
+    let (status, _, options) = world
         .request("POST", path, &[("origin", &from[0].1)], Some(json!({})))
         .await;
     assert_eq!(status, 200);
-    let cookie = headers["set-cookie"]
-        .to_str()
-        .unwrap()
-        .split(';')
-        .next()
-        .unwrap()
-        .to_string();
+    let ceremony = serde_json::from_str::<Value>(&options).unwrap()["ceremony"].clone();
     world
         .browser
         .visit(&luca, &format!("http://localhost:{port}/blank"))
@@ -155,8 +150,8 @@ async fn a_passkey_signed_for_another_site_or_a_request_from_one_is_refused() {
         .request(
             "POST",
             "/passkey/enter/done",
-            &[("origin", &origin), ("cookie", &cookie)],
-            Some(answer),
+            &[("origin", &origin)],
+            Some(json!({ "ceremony": ceremony, "answer": answer })),
         )
         .await;
     assert_eq!(

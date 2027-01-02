@@ -75,6 +75,7 @@ impl App {
             name: "Studio".into(),
             kind: DeviceKind::Desktop,
             development: Some((server.clone(), session.clone())),
+            owner: None,
         };
         let gate = runtime.spawn(Gate::open(settings, kept.clone())).await;
         Self {

@@ -3,7 +3,7 @@
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
-use vera_device::{Access, Failure, Standing, Todo};
+use vera_device::{Access, Failure, Owner, Standing, Todo};
 use vera_protocol::{
     Account, Approved, ComputerId, DeviceSession, JoinAsking, Permissions, SessionId,
 };
@@ -47,6 +47,35 @@ pub(crate) fn browse(app: &AppHandle, address: &str) -> Result<(), Failure> {
         tracing::error!(%error, "the system did not open the browser");
         Failure::Browser
     })
+}
+
+/// The person's full name as the system knows it, to fill in where they are asked; empty where it does not say.
+fn full_name() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        let said = std::process::Command::new("/usr/bin/id").arg("-F").output();
+        if let Ok(said) = said
+            && said.status.success()
+        {
+            return String::from_utf8_lossy(&said.stdout).trim().to_owned();
+        }
+    }
+    String::new()
+}
+
+/// Whether the person is let in on this device with no account.
+#[tauri::command]
+pub async fn owner(door: State<'_, Door>) -> Result<Owner, Failure> {
+    Ok(door.gate.owner(full_name).await)
+}
+
+#[tauri::command]
+pub async fn enter_as_owner(
+    door: State<'_, Door>,
+    name: Option<String>,
+    language: String,
+) -> Result<(), Failure> {
+    door.gate.enter_as_owner(name.as_deref(), &language).await
 }
 
 /// Opens the browser to sign in, again if the app is already waiting.
