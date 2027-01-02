@@ -99,8 +99,22 @@ async function unfold(page: Page, title: string) {
 async function onAccount(page: Page, id: string, name: string) {
 	const row = `article[data-account="${id}"]`;
 	const head = await page.waitForSelector(`${row} button[aria-expanded]`);
-	if ((await head?.evaluate((b) => b.ariaExpanded)) === "false") await head?.click();
-	await press(page, name, `${row} button`);
+	// By the keys: a sign-in drawing itself above moves the rows, and a pointer would land beside what it aims at.
+	if ((await head?.evaluate((b) => b.ariaExpanded)) === "false") {
+		await head?.focus();
+		await page.keyboard.press("Enter");
+	}
+	const button = await page.waitForFunction(
+		(row, name) =>
+			[...document.querySelectorAll<HTMLButtonElement>(`${row} button`)].find(
+				(b) => b.textContent?.trim() === name && b.offsetParent !== null,
+			),
+		{},
+		row,
+		name,
+	);
+	await (button.asElement() as ElementHandle<HTMLButtonElement>).focus();
+	await page.keyboard.press("Enter");
 }
 
 /** What is asked in a row just now. */
