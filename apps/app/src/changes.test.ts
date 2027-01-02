@@ -190,7 +190,7 @@ test("a thousand files open at once, and none of their content is asked for unti
 	const took = Date.now() - from;
 	// biome-ignore lint/suspicious/noConsole: the measure is what this test reports
 	console.info(`a thousand files listed in ${took} ms (CPU slowed ${process.env.VERA_SLOW ?? 1}x)`);
-	await has(page, "Ci sono anche 5.000 altri file, non elencati.");
+	await has(page, "Ci sono altri 5.000 file che non sono in elenco.");
 	expect(await calls(page, "review_file")).toEqual([]);
 	await page.done();
 }, 60_000);

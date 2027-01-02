@@ -1,6 +1,6 @@
 import type { Character, Colour, Look } from "@vera/client";
-import { type ReactNode, useId, useState } from "react";
-import { CHARACTERS, COLOURS, Face, type FaceState, stateWords } from "./Face";
+import { type ReactNode, useEffect, useId, useState } from "react";
+import { CHARACTERS, COLOURS, Face, type Mood } from "./Face";
 import look from "./LookChooser.module.css";
 import { useWords, words } from "./language";
 import { Waiting } from "./Waiting";
@@ -73,7 +73,6 @@ const chooserWords = words({
 		letter: "Solo una lettera",
 		picture: "Una tua immagine",
 		unread: "Questa immagine non si legge: scegline un'altra.",
-		state: "Anteprima dello stato",
 		reading: "Leggo l'immagine",
 	},
 	en: {
@@ -82,7 +81,6 @@ const chooserWords = words({
 		letter: "Just a letter",
 		picture: "A picture of yours",
 		unread: "This picture cannot be read: choose another one.",
-		state: "Preview of a state",
 		reading: "Reading the picture",
 	},
 });
@@ -121,23 +119,44 @@ async function small(file: File): Promise<string> {
 	throw new Error("the picture does not fit");
 }
 
-/** The states a look can be tried in. */
-const STATES = ["listening", "working", "waiting", "done", "stopped", "asleep"] as const satisfies FaceState[];
+/* What the face in front does now and then by itself, how long after the last one and for how long. */
+const MOMENTS: Mood[] = ["glad", "curious"];
+const BETWEEN_MS = 5000;
+const MOMENT_MS = 1600;
+
+/** A mood that comes and goes, so that the one being chosen is seen alive. */
+function useMoments() {
+	const [mood, setMood] = useState<Mood>();
+	useEffect(() => {
+		if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		let turn = 0;
+		let timer: number;
+		const wait = () => {
+			timer = window.setTimeout(() => {
+				setMood(MOMENTS[turn++ % MOMENTS.length]);
+				timer = window.setTimeout(() => {
+					setMood(undefined);
+					wait();
+				}, MOMENT_MS);
+			}, BETWEEN_MS);
+		};
+		wait();
+		return () => window.clearTimeout(timer);
+	}, []);
+	return mood;
+}
 
 /** Chooses how an agent looks: a character or a letter or a picture, and a colour. */
 export function LookChooser({
 	look: chosen,
 	onChange,
 	name,
-	states = false,
 	children,
 }: {
 	look: Look;
 	onChange: (look: Look) => void;
 	/** The agent's name, whose first letter is the mark for who wants something sober. */
 	name: string;
-	/** Lets the person see the face in each state, as while it works. */
-	states?: boolean;
 	/** What is asked between the face and its choices, as its name. */
 	children?: ReactNode;
 }) {
@@ -149,8 +168,7 @@ export function LookChooser({
 	/* A large picture takes a while to be made small. */
 	const [reading, setReading] = useState(false);
 	const waiting = useWaiting(reading);
-	const [shown, setShown] = useState<FaceState>("ready");
-	const stateNames = useWords(stateWords);
+	const mood = useMoments();
 	const { colour } = chosen;
 	const letter = name.trim().charAt(0).toUpperCase() || "A";
 	const figures: { key: string; label: string; of: Look; checked: boolean }[] = [
@@ -165,22 +183,7 @@ export function LookChooser({
 	return (
 		<div className={look.chooser}>
 			<div className={look.preview}>
-				<Face look={chosen} size="hero" lively name={name} state={shown} />
-				{states && (
-					<fieldset className={look.states}>
-						<legend className="unseen">{say.state}</legend>
-						{STATES.map((one) => (
-							<button
-								key={one}
-								type="button"
-								aria-pressed={one === shown}
-								onClick={() => setShown(one === shown ? "ready" : one)}
-							>
-								{stateNames[one]}
-							</button>
-						))}
-					</fieldset>
-				)}
+				<Face look={chosen} size="hero" lively name={name} mood={mood} />
 			</div>
 			{children}
 			<fieldset className={look.figures}>

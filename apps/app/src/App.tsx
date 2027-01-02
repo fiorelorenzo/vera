@@ -81,6 +81,8 @@ const ACCOUNT_MS = 5 * 60 * 1000;
 const SEARCH_KEYS = KEY === "Meta" ? "⌘K" : "Ctrl+K";
 
 const keyboardAtHand = () => matchMedia("(pointer: fine)").matches;
+/** Before the team is told. */
+const NO_TEAM: Team = { agents: [], computers: [], programs: [] };
 
 /** Marks what has more below its cut, so that its edge can show it. */
 function fading(node: HTMLDivElement | null) {
@@ -109,7 +111,7 @@ function fading(node: HTMLDivElement | null) {
 export function App({ connectNow }: { connectNow: boolean }) {
 	const say = useWords(all);
 	const [list, setList] = useState<Listing>();
-	const [team, setTeam] = useState<Team>({ agents: [], computers: [], programs: [] });
+	const [team, setTeam] = useState<Team>(NO_TEAM);
 	const [core, setCore] = useState<{ limits: Limits; drafts: Drafts }>();
 	const [drafted, setDrafted] = useState<ReadonlySet<Field>>(new Set());
 	const [stopped, setStopped] = useState<Why>();
@@ -559,7 +561,13 @@ export function App({ connectNow }: { connectNow: boolean }) {
 								/>
 							) : route.making ? (
 								// Its chat takes the place of the form, and back goes to where it was asked.
-								<NewAgent onMade={(made) => open({ agent: made })} />
+								<NewAgent
+									// What it comes with is chosen beside the agents there are: asked for again once they are told.
+									key={team === NO_TEAM ? "coming" : "told"}
+									agents={team.agents}
+									focus={keyboardAtHand()}
+									onMade={(made) => open({ agent: made })}
+								/>
 							) : route.fresh ? (
 								<div className={look.start}>
 									<Start
