@@ -31,6 +31,7 @@ pub(crate) const MADE: &[&str] = &[
     "probation.json",
     "probation.new",
     "update.json",
+    "update.new",
     "lock",
     "bin",
     "link",
