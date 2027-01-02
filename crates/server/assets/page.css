@@ -260,12 +260,10 @@ p {
 }
 .sub,
 .fine,
-section > p,
-details p {
+section > p {
 	color: var(--muted);
 }
-.fine,
-details p {
+.fine {
 	font: var(--text-small);
 }
 
@@ -273,8 +271,7 @@ details p {
 section > h1,
 section > .sub,
 section > .actions,
-section > .button,
-section > .card {
+section > .button {
 	animation: come var(--move-rise) var(--ease) backwards;
 	animation-delay: var(--come-title);
 }
@@ -282,8 +279,7 @@ section > .sub {
 	animation-delay: var(--come-words);
 }
 section > .actions,
-section > .button,
-section > .card {
+section > .button {
 	animation-delay: var(--come-button);
 }
 @keyframes come {
@@ -293,15 +289,8 @@ section > .card {
 	}
 }
 
-h2 {
-	margin-top: var(--space-6);
-	font: var(--text-body);
-	font-weight: var(--weight-strong);
-}
 .field,
-.actions,
-details,
-.card {
+.actions {
 	width: 100%;
 	max-width: var(--entry);
 }
@@ -368,15 +357,19 @@ button:active:not(:disabled) {
 button:disabled {
 	cursor: progress;
 }
-button[aria-busy="true"]::after {
-	content: "…";
+/* A wait moves. */
+button[aria-busy="true"] {
+	animation: wait var(--move-sway) ease-in-out infinite alternate;
+}
+@keyframes wait {
+	to {
+		opacity: 0.55;
+	}
 }
 :focus-visible {
 	outline: var(--focus-width) solid var(--ink);
 	outline-offset: var(--focus-width);
 }
-.quiet,
-summary,
 footer a {
 	display: inline-flex;
 	align-items: center;
@@ -384,119 +377,6 @@ footer a {
 	min-height: var(--touch);
 	color: var(--muted);
 	font: var(--text-small);
-}
-/* What not everybody wants: closed until it is asked for. */
-details {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	text-align: center;
-}
-summary {
-	display: flex;
-	width: 100%;
-	gap: var(--space-1-5);
-	border-radius: var(--radius-row);
-	list-style: none;
-	cursor: pointer;
-}
-summary::-webkit-details-marker {
-	display: none;
-}
-summary::after {
-	content: "›";
-	rotate: 90deg;
-}
-details[open] summary::after {
-	rotate: -90deg;
-}
-details > * + * {
-	margin-top: var(--space-2);
-}
-details p {
-	margin-inline: auto;
-}
-
-/* Rows as the app's lists. */
-.card {
-	padding: var(--space-2);
-	border-radius: var(--radius-panel);
-	background: var(--surface);
-	list-style: none;
-	text-align: left;
-}
-.card li {
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	min-height: var(--row);
-	padding: var(--space-2) var(--space-3);
-	overflow-wrap: anywhere;
-}
-.card small {
-	display: block;
-	color: var(--muted);
-	font: var(--text-caption);
-}
-.ways li {
-	flex-direction: row;
-	justify-content: space-between;
-	align-items: center;
-	gap: var(--space-3);
-}
-.ways button {
-	border-radius: var(--radius-button);
-	padding-inline: var(--space-4);
-	background: var(--surface-2);
-	color: var(--ink);
-}
-/* Short lines to copy, not rows to press. */
-.codes li {
-	min-height: 0;
-	align-items: center;
-	padding-block: var(--space-1-5);
-	font-variant-numeric: tabular-nums;
-}
-.icons {
-	display: flex;
-	justify-content: center;
-	gap: var(--space-2);
-}
-.icon {
-	position: relative;
-	width: var(--button-tall);
-	min-height: var(--button-tall);
-	padding: 0;
-	background: var(--surface);
-	color: var(--ink);
-	user-select: none;
-	-webkit-touch-callout: none;
-}
-.icon svg {
-	width: var(--space-6);
-	height: var(--space-6);
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 1.5;
-	stroke-linecap: round;
-	stroke-linejoin: round;
-}
-.icon:hover::before,
-.icon:focus-visible::before,
-.icon.tip::before {
-	content: attr(data-tip);
-	position: absolute;
-	bottom: calc(100% + var(--space-1));
-	border-radius: var(--radius-field);
-	padding: var(--space-1) var(--space-2);
-	background: var(--ink);
-	color: var(--surface);
-	font: var(--text-caption);
-	white-space: nowrap;
-	pointer-events: none;
-}
-.icon[aria-busy="true"]::after {
-	content: none;
 }
 .check {
 	display: flex;
@@ -532,21 +412,11 @@ footer {
 	gap: var(--space-4);
 	padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom));
 }
-.quiet,
 footer a {
 	text-decoration: none;
 }
 footer a {
 	min-width: var(--touch);
-}
-@media print {
-	footer,
-	.greeter,
-	#codes .actions,
-	#codes .icons,
-	#codes [role="status"] {
-		display: none;
-	}
 }
 @media (prefers-reduced-motion: reduce) {
 	section > * {

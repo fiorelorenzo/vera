@@ -1,7 +1,9 @@
 //! How often something may be done. Each process counts for itself.
 //!
 //! A limit is on whoever does the thing: an address on the network for who is not signed in, an account for who is.
-//! Never on what they name, such as the address of a mailbox, or anybody could use it up to keep somebody else out.
+//! Never on what they name, or anybody could use it up to keep somebody else out. The one exception is what a mailbox
+//! is sent, or anybody could fill it with mails and guess at their numbers for ever: that one is counted by the
+//! database (`vera_database::SETS_A_DAY`), the same for every process.
 
 use std::{
     collections::HashMap,
@@ -85,15 +87,21 @@ pub enum Doing {
     AskingForPages(AccountId),
     /// Each sign-in to a model provider is a process of the account service.
     SigningIn(AccountId),
-    /// A recovery code typed, or a mail asked for, by somebody who lost every way in.
+    /// A recovery code typed by somebody who has no mailbox any more.
     ComingBack(IpAddr),
+    /// Numbers asked for by mail: each request is a mail to somebody.
+    AskingNumbers(IpAddr),
 }
 
 impl Doing {
     fn by_address(&self) -> bool {
         matches!(
             self,
-            Self::Entering(_) | Self::AskingToJoin(_) | Self::Waiting(_) | Self::ComingBack(_)
+            Self::Entering(_)
+                | Self::AskingToJoin(_)
+                | Self::Waiting(_)
+                | Self::ComingBack(_)
+                | Self::AskingNumbers(_)
         )
     }
 
@@ -108,6 +116,7 @@ impl Doing {
             Self::AskingForPages(_) => (10.0, 2.0),
             Self::SigningIn(_) => (10.0, 2.0),
             Self::ComingBack(_) => (10.0, 1.0),
+            Self::AskingNumbers(_) => (10.0, 0.5),
         };
         Rate {
             burst,
@@ -125,6 +134,27 @@ pub fn network(address: IpAddr) -> IpAddr {
         },
         four => four,
     }
+}
+
+/// The network of an address, when two devices on the same one can be told by it. One of a local network, of a
+/// tunnel or of a proxy says nothing of where a device is: behind a proxy that does not say who asks, every device
+/// would seem to be in the same place.
+pub fn telling_network(address: IpAddr) -> Option<IpAddr> {
+    let network = network(address);
+    let tells = match network {
+        IpAddr::V4(four) => {
+            let [first, second, ..] = four.octets();
+            !(four.is_private()
+                || four.is_loopback()
+                || four.is_link_local()
+                || four.is_unspecified()
+                // Carrier networks and overlays give each device an address of its own here.
+                || (first == 100 && (64..128).contains(&second)))
+        }
+        // Only what is routed on the internet.
+        IpAddr::V6(six) => six.segments()[0] & 0xe000 == 0x2000,
+    };
+    tells.then_some(network)
 }
 
 /// Kept apart, so that a flood of addresses never gives an account its tries back: there are only as many accounts
@@ -224,6 +254,30 @@ mod tests {
             assert!(limits.may(Doing::Entering(address)));
         }
         assert!(!limits.may(Doing::Approving(luca)));
+    }
+
+    #[test]
+    fn only_an_address_of_the_internet_tells_where_a_device_is() {
+        let told = |text: &str| telling_network(text.parse().unwrap()).map(|a| a.to_string());
+        assert_eq!(told("203.0.113.5").as_deref(), Some("203.0.113.5"));
+        assert_eq!(told("::ffff:203.0.113.5").as_deref(), Some("203.0.113.5"));
+        assert_eq!(
+            told("2001:db8:1:2:aaaa::1").as_deref(),
+            Some("2001:db8:1:2::")
+        );
+        for local in [
+            "127.0.0.1",
+            "::1",
+            "192.168.1.4",
+            "10.0.0.2",
+            "172.18.0.2",
+            "100.101.102.103",
+            "169.254.3.4",
+            "fd00::1",
+            "fe80::1",
+        ] {
+            assert_eq!(told(local), None, "{local}");
+        }
     }
 
     #[test]

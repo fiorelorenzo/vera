@@ -11,9 +11,14 @@
 	flex: 1 1 var(--dialog);
 	font: var(--text-small);
 }
+/* The answers of a question, one under the other: the yes first, across the whole width. */
 .choice {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
+	display: grid;
 	gap: var(--space-2);
+}
+.choice button {
+	min-height: var(--button-tall);
+}
+.choice .away {
+	color: var(--danger);
 }

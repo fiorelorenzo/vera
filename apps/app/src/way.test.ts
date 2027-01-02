@@ -1,14 +1,28 @@
 // @vitest-environment node
 // biome-ignore-all lint/performance/useDomNodeTextContent: what is on the screen is what is asked for
 /// <reference types="node" />
-/* Signing in and out, and the settings of devices. */
+/* Getting in and out, the new device and its yes, the fingerprint, and the settings of devices. */
 import type { Page } from "puppeteer-core";
 import { describe, expect, test } from "vitest";
 import { announced, calls, has, open, press, serveApp, text, world } from "../test/harness";
 
 serveApp();
 
-const out = { access: { is: "signed_out", note: null } };
+const out = { access: { is: "signed_out", note: null, invited: false } };
+const GOOGLE = "Continua con Google";
+/* An account as the server says it of a device that is in. */
+const ME = {
+	id: "luca",
+	name: "Luca Ferri",
+	email: "luca@example.com",
+	passkeys: 2,
+	local: false,
+	codes_left: 8,
+	code_used_at: null,
+	held_until: null,
+	another: false,
+	waiting: [],
+};
 const title = (page: Page, name: string) =>
 	page.waitForFunction((name) => document.querySelector("h1")?.textContent === name, {}, name);
 const settings = async (page: Page) => {
@@ -39,7 +53,7 @@ describe("the way in", () => {
 		expect(await greeter(page)).toEqual({ mood: null, state: "ready", shut: 0 });
 		// It breathes: the whole face, as a layer.
 		expect(await page.$eval("main [data-lively]", (face) => face.getAnimations().length)).toBe(1);
-		await press(page, "Accedi");
+		await press(page, GOOGLE);
 		await title(page, "Continua nel browser");
 		expect((await greeter(page)).mood).toBe("curious");
 		await page.evaluate(() => window.core.access({ is: "waiting", note: "expired" }));
@@ -70,15 +84,15 @@ describe("the way in", () => {
 
 	test("opens the browser in the app's language and theme, waits with a way back, and follows the core", async () => {
 		const page = await open({ state: out }, { theme: "dark" });
-		await press(page, "Accedi");
+		await press(page, GOOGLE);
 		await title(page, "Continua nel browser");
-		expect(await calls(page, "sign_in")).toEqual([{ language: "it", theme: "dark" }]);
+		expect(await calls(page, "sign_in_outside")).toEqual([{ language: "it", theme: "dark" }]);
 		await press(page, "Apri di nuovo il browser");
-		await page.waitForFunction(() => window.core.calls.filter(([name]) => name === "sign_in").length === 2);
+		await page.waitForFunction(() => window.core.calls.filter(([name]) => name === "sign_in_outside").length === 2);
 		await page.evaluate(() => window.core.access({ is: "waiting", note: "expired" }));
 		await has(page, "Il ritorno dal browser non era più valido");
 		await press(page, "Annulla");
-		await title(page, "Il tuo primo agente ti aspetta");
+		await title(page, "Crea il tuo account");
 		// The core says what becomes of it: the link, then the app.
 		await page.evaluate(() => window.core.access({ is: "entering" }));
 		await title(page, "Accesso in corso…");
@@ -96,8 +110,8 @@ describe("the way in", () => {
 	])(
 		"says what to do when signing in fails with %s",
 		async (failure, said) => {
-			const page = await open({ state: out, fails: { sign_in: failure } });
-			await press(page, "Accedi");
+			const page = await open({ state: out, fails: { sign_in_outside: failure } });
+			await press(page, GOOGLE);
 			await has(page, said);
 			await announced(page, await page.$eval("[data-tone=warning] p", (e) => e.textContent as string));
 			await page.done();
@@ -105,10 +119,101 @@ describe("the way in", () => {
 		30_000,
 	);
 
+	test("six numbers get a person in, and a wrong one is said plainly", async () => {
+		const page = await open({ state: out });
+		await page.type("input[type=email]", "luca@example.com");
+		await press(page, "Continua");
+		await title(page, "Controlla la mail");
+		await has(page, "Abbiamo mandato 6 numeri a luca@example.com");
+		expect(await calls(page, "ask_numbers")).toEqual([{ email: "luca@example.com", language: "it" }]);
+		// One field for the six, which the system may fill from the mail.
+		const field = "input[autocomplete=one-time-code]";
+		expect(await page.$$eval("input", (all) => all.length)).toBe(1);
+		// The same again only after a wait, so that nobody is mailed without end.
+		expect(await page.$$eval("button", (all) => all.find((b) => b.textContent?.startsWith("Puoi"))?.disabled)).toBe(
+			true,
+		);
+		await page.type(field, "111111");
+		await has(page, "I numeri non sono giusti");
+		// They stay to be compared with the mail, and the next ones take their place.
+		expect(await page.$eval(field, (e) => (e as HTMLInputElement).value)).toBe("111111");
+		await page.type(field, "123456");
+		await page.waitForSelector("nav");
+		expect(await calls(page, "type_numbers")).toEqual([
+			{ code: "111111", name: null },
+			{ code: "123456", name: null },
+		]);
+		await page.done();
+	}, 30_000);
+
+	test("a wrong address is changed without losing the place, and somebody new is asked their name", async () => {
+		const page = await open({ state: { ...out, newcomer: true } });
+		await page.type("input[type=email]", "paolo@exmaple.com");
+		await press(page, "Continua");
+		await title(page, "Controlla la mail");
+		await press(page, "Cambia indirizzo");
+		await title(page, "Crea il tuo account");
+		expect(await page.$eval("input[type=email]", (e) => (e as HTMLInputElement).value)).toBe("paolo@exmaple.com");
+		expect(await calls(page, "forget_numbers")).toHaveLength(1);
+		await page.$eval("input[type=email]", (e) => (e as HTMLInputElement).select());
+		await page.type("input[type=email]", "paolo@example.com");
+		await press(page, "Continua");
+		await page.type("input[autocomplete=one-time-code]", "123456");
+		await title(page, "Come ti chiami?");
+		await page.type("input[autocomplete=name]", "Paolo Greco");
+		await press(page, "Entra");
+		await page.waitForSelector("nav");
+		expect((await calls(page, "type_numbers")).at(-1)).toEqual({ code: "123456", name: "Paolo Greco" });
+		await page.done();
+	}, 30_000);
+
+	test("numbers sent before the app was closed are still asked for", async () => {
+		const waiting = { mail: true, outside: null, finger: null, numbers_sent_to: "sara@example.com" };
+		const page = await open({ state: { ...out, entrance: waiting } });
+		await title(page, "Controlla la mail");
+		await has(page, "sara@example.com");
+		await page.done();
+	}, 30_000);
+
+	test("an invitation says who invites and to what, with the address it was sent to", async () => {
+		const page = await open({
+			state: {
+				access: { is: "signed_out", note: null, invited: true },
+				invitation: { email: "giulia@example.com", team: "Studio Nord", by: "Luca Ferri" },
+			},
+		});
+		await title(page, "Studio Nord");
+		await has(page, "Luca Ferri ti ha invitato in");
+		await has(page, "Chat e password restano solo tue.");
+		expect(await page.$eval("input[type=email]", (e) => (e as HTMLInputElement).value)).toBe("giulia@example.com");
+		await page.done();
+	}, 30_000);
+
+	test("with a fingerprint kept here it is one press, and the mail is one more", async () => {
+		const kept = { mail: true, outside: "Google", finger: "Luca Ferri", numbers_sent_to: null };
+		const page = await open({ state: { ...out, entrance: kept } });
+		await title(page, "Rieccoti, Luca Ferri");
+		await press(page, "Entra con l'impronta");
+		await title(page, "Continua nel browser");
+		expect(await calls(page, "sign_in")).toHaveLength(1);
+		await press(page, "Annulla");
+		await press(page, "Usa la mail");
+		await title(page, "Crea il tuo account");
+		await page.done();
+	}, 30_000);
+
+	test("a server with no Google and no mail offers only what it has", async () => {
+		const neither = { mail: false, outside: null, finger: null, numbers_sent_to: null };
+		const page = await open({ state: { ...out, entrance: neither } });
+		await has(page, "Questo server non manda mail e non ha Google");
+		expect(await page.$("input")).toBeNull();
+		await page.done();
+	}, 30_000);
+
 	test("says why the person was signed out", async () => {
 		const page = await open({ state: world() });
 		await page.waitForSelector("nav li");
-		await page.evaluate(() => window.core.access({ is: "signed_out", note: "ended" }));
+		await page.evaluate(() => window.core.access({ is: "signed_out", note: "ended", invited: false }));
 		await has(page, "la copia su questo dispositivo è stata cancellata");
 		expect(await text(page)).not.toContain("Catalogo di primavera");
 		await page.done();
@@ -138,7 +243,7 @@ describe("settings", () => {
 		// The first page of the list is the one on show.
 		await has(page, "Nessun account collegato");
 		await press(page, "Accesso", "[data-settings-pages] button");
-		await has(page, "Gestisci");
+		await has(page, "Usa l'impronta");
 		await press(page, "Dispositivi", "[data-settings-pages] button");
 		await page.type("input[type=search]", "passkey");
 		expect(await page.$$eval("[data-settings-pages] li", (all) => all.map((e) => e.textContent))).toEqual(["Accesso"]);
@@ -149,14 +254,80 @@ describe("settings", () => {
 		await page.done();
 	}, 30_000);
 
-	test("the ways of signing in are changed on the server's page, opened in the app's language and theme", async () => {
-		const page = await open({ state: world() }, { theme: "dark" });
+	test("the fingerprint is kept and taken away here, and codes are made with numbers", async () => {
+		const page = await open({ state: world() });
 		await settings(page);
 		await press(page, "Accesso", "[data-settings-pages] button");
-		await has(page, "2 passkey");
-		await has(page, "non collegato");
-		await press(page, "Gestisci nel browser");
-		expect(await calls(page, "open_ways")).toEqual([{ language: "it", theme: "dark" }]);
+		await has(page, "luca@example.com");
+		await press(page, "Usa l'impronta");
+		await page.evaluate(() => dispatchEvent(new Event("focus")));
+		await has(page, "Salvata il");
+		await press(page, "Togli l'impronta");
+		await press(page, "Togli", "dialog[open] button");
+		await page.waitForFunction(() => !document.body.innerText.includes("Salvata il"));
+		expect(await calls(page, "remove_passkey")).toHaveLength(1);
+		await press(page, "Crea codici");
+		await has(page, "Abbiamo mandato 6 numeri a luca@example.com");
+		await page.type("dialog[open] input", "123456");
+		await has(page, "AB2C-DE3F-GH4J");
+		await press(page, "Fatto", "dialog[open] button");
+		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		await page.done();
+	}, 30_000);
+
+	test("a device that is new says until when it waits, and changes nothing of who gets in", async () => {
+		const held = { ...ME, held_until: Date.UTC(2027, 0, 9, 12), another: true };
+		const page = await open({ state: world({ account_of: held }) });
+		await has(page, "Password e account collegati sono chiusi fino al 9 gennaio.");
+		await has(page, "dì di sì da un tuo dispositivo");
+		await devices(page);
+		expect(await page.$("[aria-label='Scollega iPhone']")).toBeNull();
+		await page.done();
+	}, 30_000);
+
+	test("a new device waits for a yes, said on a device of before", async () => {
+		const phone = {
+			id: "d2",
+			name: "iPhone",
+			kind: "phone",
+			used_at: 0,
+			made_at: 0,
+			current: false,
+			held_until: Date.UTC(2027, 0, 9),
+			system: "iphone",
+			same_network: false,
+		};
+		const page = await open({ state: world({ account_of: { ...ME, waiting: [phone] } }) });
+		await has(page, "iPhone è entrato con la tua mail");
+		// Nothing opens by itself, and once asked for no button of it has the focus: a key says nothing.
+		expect(await page.$("dialog[open]")).toBeNull();
+		await press(page, "Vedi");
+		await has(page, "È il tuo nuovo telefono?");
+		await has(page, "Sistema: iPhone. È entrato da una rete diversa da quella di questo dispositivo.");
+		expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("P");
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("Space");
+		expect(await calls(page, "admit_device")).toEqual([]);
+		await press(page, "Sì, è mio", "dialog[open] button");
+		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		expect(await calls(page, "admit_device")).toEqual([{ device: "d2" }]);
+		await page.done();
+	}, 30_000);
+
+	test("the fingerprint is offered once after the first job, and not again after not now", async () => {
+		const done = { ...world().conversations[0], stands: "done" };
+		const page = await open({ state: world({ conversations: [done] }) });
+		await has(page, "Vuoi entrare con l'impronta la prossima volta?");
+		// A line, not a dialog: whoever is typing keeps their keys.
+		expect(await page.$("dialog[open]")).toBeNull();
+		await press(page, "Vedi");
+		await press(page, "Non ora", "dialog[open] button");
+		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		await page.reload();
+		await page.waitForSelector("nav li");
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await page.evaluate(() => document.body.innerText)).not.toContain("la prossima volta");
+		expect(await calls(page, "save_finger")).toEqual([]);
 		await page.done();
 	}, 30_000);
 });
@@ -277,7 +448,7 @@ describe("devices", () => {
 		await has(page, "vanno persi");
 		expect(await calls(page, "sign_out")).toEqual([]);
 		await press(page, "Esci", "dialog[open] button");
-		await has(page, "Accedi dal browser");
+		await title(page, "Crea il tuo account");
 		await page.done();
 	}, 30_000);
 
@@ -306,8 +477,7 @@ describe("devices", () => {
 		expect(await calls(page, "sign_out")).toEqual([]);
 		await press(page, "Esci da questo dispositivo");
 		await press(page, "Esci", "dialog[open] button");
-		await title(page, "Il tuo primo agente ti aspetta");
-		await has(page, "Accedi dal browser");
+		await title(page, "Crea il tuo account");
 		expect(await calls(page, "sign_out")).toHaveLength(1);
 		await page.done();
 	}, 30_000);
@@ -319,7 +489,7 @@ describe("devices", () => {
 		await has(page, "Il server non risponde");
 		await press(page, "Esci da questo dispositivo");
 		await press(page, "Esci", "dialog[open] button");
-		await has(page, "Accedi dal browser");
+		await title(page, "Crea il tuo account");
 		await page.done();
 	}, 30_000);
 
@@ -420,6 +590,222 @@ describe("devices", () => {
 		await announced(page, "Server di casa non è entrato.");
 		expect(await calls(page, "refuse_computer")).toEqual([{ request: "r1" }]);
 		expect(await calls(page, "approve_computer")).toEqual([]);
+		await page.done();
+	}, 30_000);
+});
+
+/* A paste as the system does it: the field is told first, and inserts by itself only when nothing else did. */
+const paste = (page: Page, selector: string, copied: string) =>
+	page.$eval(
+		selector,
+		(field, copied) => {
+			(field as HTMLInputElement).focus();
+			const data = new DataTransfer();
+			data.setData("text/plain", copied);
+			const told = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+			if (field.dispatchEvent(told)) document.execCommand("insertText", false, copied);
+		},
+		copied,
+	);
+
+describe("no dead end, and nothing lost", () => {
+	const six = "input[autocomplete=one-time-code]";
+	const mailed = { mail: true, outside: "Google", finger: null, numbers_sent_to: "luca@example.com" };
+
+	test("a name that cannot be given is left: there is a way back", async () => {
+		const page = await open({ state: { access: { is: "naming" } }, fails: { name_newcomer: "expired" } });
+		await page.type("input[autocomplete=name]", "Sara Riva");
+		await press(page, "Entra");
+		await has(page, "Ricomincia da capo");
+		await press(page, "Indietro");
+		await title(page, "Crea il tuo account");
+		expect(await calls(page, "cancel_sign_in")).toHaveLength(1);
+		await page.done();
+	}, 30_000);
+
+	test("an invitation and the fingerprint screen are left too", async () => {
+		const invited = await open({
+			state: {
+				access: { is: "signed_out", note: null, invited: true },
+				entrance: { ...mailed, numbers_sent_to: null },
+				invitation: { email: "giulia@example.com", team: "Studio Nord", by: "Luca Ferri" },
+			},
+		});
+		await has(invited, "Studio Nord");
+		await press(invited, "Lascia l'invito");
+		await title(invited, "Crea il tuo account");
+		await invited.done();
+		const kept = await open({
+			state: { ...out, entrance: { ...mailed, numbers_sent_to: null, finger: "Luca Ferri" } },
+		});
+		await press(kept, "Usa la mail");
+		await press(kept, "Indietro");
+		await title(kept, "Rieccoti, Luca Ferri");
+		await kept.done();
+	}, 30_000);
+
+	test("the numbers are corrected at their end, wherever the press fell", async () => {
+		const page = await open({ state: { ...out, entrance: mailed } });
+		await page.type(six, "12345");
+		await page.keyboard.press("Home");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		await page.type(six, "6");
+		await page.waitForSelector("nav");
+		expect(await calls(page, "type_numbers")).toEqual([{ code: "123456", name: null }]);
+		await page.done();
+	}, 30_000);
+
+	test("six numbers pasted over a few typed ones take their place", async () => {
+		const page = await open({ state: { ...out, entrance: mailed } });
+		await page.type(six, "99");
+		await paste(page, six, "123 456");
+		await page.waitForSelector("nav");
+		expect(await calls(page, "type_numbers")).toEqual([{ code: "123456", name: null }]);
+		await page.done();
+	}, 30_000);
+
+	test("the limit of the day does not promise minutes", async () => {
+		const page = await open({
+			state: { ...out, entrance: { ...mailed, numbers_sent_to: null } },
+			fails: { ask_numbers: "later" },
+		});
+		await page.type("input[type=email]", "luca@example.com");
+		await press(page, "Continua");
+		await has(page, "domani");
+		await page.done();
+	}, 30_000);
+
+	test("a device that waits is announced once, however often the account is read", async () => {
+		const phone = { id: "d2", name: "iPhone", kind: "phone", used_at: 0, made_at: 0, current: false, held_until: 1 };
+		const page = await open({ state: world({ account_of: { ...ME, waiting: [phone] } }) });
+		await announced(page, "È il tuo nuovo telefono?");
+		await page.evaluate(() => {
+			const times = () => {
+				for (const region of document.querySelectorAll('[role="status"]')) {
+					if (region.textContent === "") (window as unknown as { again: boolean }).again = true;
+				}
+			};
+			new MutationObserver(times).observe(document.body, { subtree: true, childList: true, characterData: true });
+		});
+		const reads = (await calls(page, "account")).length;
+		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect((await calls(page, "account")).length).toBeGreaterThan(reads);
+		expect(await page.evaluate(() => (window as unknown as { again?: boolean }).again)).toBeUndefined();
+		await page.done();
+	}, 30_000);
+
+	test("codes shown once stay until the person says done", async () => {
+		const page = await open({ state: world({ account_of: ME }) });
+		await settings(page);
+		await press(page, "Accesso", "[data-settings-pages] button");
+		await has(page, "luca@example.com");
+		await press(page, "Crea codici");
+		await page.waitForSelector(`dialog[open] ${six}`);
+		await page.type(`dialog[open] ${six}`, "111111");
+		// Said also to whoever does not see the screen.
+		await announced(page, "I numeri non sono giusti. Controlla l'ultima mail.");
+		await page.type(`dialog[open] ${six}`, "123456");
+		await has(page, "AB2C-DE3F-GH4J");
+		await page.keyboard.press("Escape");
+		await page.keyboard.press("Escape");
+		await page.mouse.click(5, 5);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await text(page)).toContain("AB2C-DE3F-GH4J");
+		await press(page, "Fatto", "dialog[open] button");
+		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		await page.done();
+	}, 30_000);
+
+	test("codes being made are not left behind by closing", async () => {
+		const page = await open({ state: world({ account_of: ME }), silent: ["make_codes"] });
+		await settings(page);
+		await press(page, "Accesso", "[data-settings-pages] button");
+		await has(page, "luca@example.com");
+		await press(page, "Crea codici");
+		await page.waitForSelector(`dialog[open] ${six}`);
+		await page.type(`dialog[open] ${six}`, "123456");
+		await page.keyboard.press("Escape");
+		await page.mouse.click(5, 5);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await page.$("dialog[open]")).not.toBeNull();
+		await page.done();
+	}, 30_000);
+
+	test("an invitation that could not be read is read when the server answers again", async () => {
+		const page = await open({
+			state: {
+				access: { is: "signed_out", note: null, invited: true },
+				entrance: { ...mailed, numbers_sent_to: null },
+				invitation: { email: "giulia@example.com", team: "Studio Nord", by: "Luca Ferri" },
+			},
+			fails: { invitation: "offline" },
+		});
+		await has(page, "Il server non risponde");
+		await page.evaluate(() => {
+			delete (window as unknown as { __seed: { fails: Record<string, string> } }).__seed.fails.invitation;
+		});
+		await has(page, "Studio Nord");
+		expect(await page.$("main [data-tone]")).toBeNull();
+		await page.done();
+	}, 30_000);
+});
+
+describe("the numbers and the yes", () => {
+	const mailed = { mail: true, outside: "Google", finger: null, numbers_sent_to: "luca@example.com" };
+
+	test("who the day's limit keeps from the numbers can still use a code", async () => {
+		const page = await open({
+			state: { ...out, entrance: { ...mailed, numbers_sent_to: null } },
+			fails: { ask_numbers: "later" },
+		});
+		await page.type("input[type=email]", "luca@example.com");
+		await press(page, "Continua");
+		await has(page, "domani");
+		await press(page, "Non hai più la mail? Usa un codice");
+		await title(page, "Continua nel browser");
+		expect(await calls(page, "come_back")).toHaveLength(1);
+		await page.done();
+	}, 30_000);
+
+	test("sent again is said only when it was", async () => {
+		const page = await open({ state: { ...out, entrance: mailed }, fails: { ask_numbers: "mail_failed" } });
+		await page.evaluate(() => {
+			new MutationObserver(() => {
+				if (document.body.textContent?.includes("Mandata di nuovo.")) {
+					(window as unknown as { claimed: boolean }).claimed = true;
+				}
+			}).observe(document.body, { subtree: true, childList: true, characterData: true });
+		});
+		await press(page, "Non è arrivata? Rimandala");
+		await has(page, "La mail non è partita");
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(await page.evaluate(() => (window as unknown as { claimed?: boolean }).claimed)).toBeUndefined();
+		await page.done();
+	}, 30_000);
+
+	test("the yes among the devices asks what the question asks", async () => {
+		const phone = {
+			id: "d2",
+			name: "iPhone",
+			kind: "phone",
+			system: "iphone",
+			same_network: false,
+			used_at: 0,
+			made_at: 0,
+			current: false,
+			held_until: Date.UTC(2027, 0, 9),
+		};
+		const here = { ...phone, id: "d1", name: "Studio", kind: "desktop", current: true, held_until: null };
+		const page = await open({ state: world({ account_of: ME, devices: [here, phone] }) });
+		await devices(page);
+		await press(page, "Apri password e account a iPhone");
+		await has(page, "È il tuo nuovo telefono?");
+		await has(page, "È entrato da una rete diversa");
+		expect(await calls(page, "admit_device")).toEqual([]);
+		await press(page, "Sì, è mio", "dialog[open] button");
+		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+		expect(await calls(page, "admit_device")).toEqual([{ device: "d2" }]);
 		await page.done();
 	}, 30_000);
 });

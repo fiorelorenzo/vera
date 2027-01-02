@@ -168,7 +168,13 @@ async fn a_name_gets_the_person_in_and_back_in_after_everything() {
 
         // Signed out here: one press, and the same person, whatever name is sent along.
         app.sign_out().await;
-        assert_eq!(*app.access().borrow(), Access::SignedOut { note: None });
+        assert_eq!(
+            *app.access().borrow(),
+            Access::SignedOut {
+                note: None,
+                invited: false
+            }
+        );
         app.enter_as_owner(Some("Sara Riva"), "en").await.unwrap();
         assert_eq!(me(&app).await.id, first.id);
         assert_eq!(me(&app).await.name, "Luca Ferri");
@@ -180,7 +186,14 @@ async fn a_name_gets_the_person_in_and_back_in_after_everything() {
         let that = mine.iter().find(|device| !device.current).unwrap();
         assert!(other.sign_out_device(that.id, that.name.clone()).await);
         let note = Some(AccessNote::Ended);
-        until(&app, Access::SignedOut { note }).await;
+        until(
+            &app,
+            Access::SignedOut {
+                note,
+                invited: false,
+            },
+        )
+        .await;
         app.enter_as_owner(None, "it").await.unwrap();
         assert_eq!(me(&app).await.id, first.id);
         first.id
@@ -193,13 +206,17 @@ async fn a_name_gets_the_person_in_and_back_in_after_everything() {
         .await;
     let ended = Access::SignedOut {
         note: Some(AccessNote::Ended),
+        invited: false,
     };
     let settings = install.settings(copies.path());
     assert_eq!(press(settings, kept.clone(), ended).await.id, first);
 
     // The keychain lost the session.
     kept.erase("session").unwrap();
-    let out = Access::SignedOut { note: None };
+    let out = Access::SignedOut {
+        note: None,
+        invited: false,
+    };
     let settings = install.settings(copies.path());
     assert_eq!(press(settings, kept.clone(), out).await.id, first);
 
@@ -268,21 +285,8 @@ async fn whatever_is_wrong_with_the_door_the_server_starts() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_install_told_an_address_gives_it_to_the_person_who_gets_in() {
     let install = Install::told(&[("VERA_OWNER_EMAIL", "luca@example.com")]).await;
-    // As an installer before this one did, and a week goes by before the app is opened.
-    let arguments = [
-        "invite",
-        "--link",
-        "--email",
-        "luca@example.com",
-        "--language",
-        "it",
-    ];
-    let done = install.world.administrator(&arguments).await;
-    assert!(done.status.success(), "{done:?}");
-    let link = String::from_utf8(done.stdout).unwrap();
-    let link = link.trim();
-    // A page opened from this link speaks the person's language, whatever the browser speaks.
-    assert!(link.ends_with("?lang=it"), "{link}");
+    // Invited too, as an installer before this one did, and a week goes by before the app is opened.
+    install.world.invitation("luca@example.com").await;
     install
         .run_out("update invite set expires_at = now()")
         .await;

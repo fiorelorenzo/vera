@@ -4,7 +4,7 @@ use crate::{Database, Result, secret, words::Word};
 use sqlx::types::Uuid;
 use std::time::Duration;
 use vera_protocol::{
-    AccountId, ComputerId, DeviceKind, DeviceSession, LetIn, ProgramDevice, SessionId,
+    AccountId, ComputerId, DeviceKind, DeviceSession, LetIn, ProgramDevice, SessionId, System,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -14,6 +14,8 @@ pub struct Session {
     pub kind: DeviceKind,
     /// How long until it ends by itself, by the database's clock.
     pub lasts: Duration,
+    /// A new device: until when what is delicate is closed to it, in milliseconds since 1970.
+    pub held_until: Option<i64>,
 }
 
 impl Database {
@@ -29,23 +31,37 @@ impl Database {
 
     /// The session of this token, unless it is closed or over. It was used now.
     pub async fn session(&self, token: &str) -> Result<Option<Session>> {
-        let found: Option<(Uuid, Uuid, String, f64)> = sqlx::query_as(
+        let found: Option<(Uuid, Uuid, String, f64, Option<i64>)> = sqlx::query_as(
             "update session set used_at = now() where token = $1 and expires_at > now()
-             returning id, account_id, kind, extract(epoch from expires_at - now())::float8",
+             returning id, account_id, kind, extract(epoch from expires_at - now())::float8,
+                 case when held_until > now() then (extract(epoch from held_until) * 1000)::bigint end",
         )
         .bind(secret::hash(token).as_slice())
         .fetch_optional(&self.gate)
         .await?;
         found
-            .map(|(id, account, kind, seconds)| {
+            .map(|(id, account, kind, seconds, held_until)| {
                 Ok(Session {
                     id: SessionId(id),
                     account: AccountId(account),
                     kind: DeviceKind::read(&kind)?,
                     lasts: Duration::from_secs_f64(seconds.max(0.0)),
+                    held_until,
                 })
             })
             .transpose()
+    }
+
+    /// Whether the delicate things are closed to this device now.
+    pub async fn is_held(&self, session: SessionId) -> Result<bool> {
+        let held: Option<bool> = sqlx::query_scalar(
+            "select coalesce(held_until > now(), false) from session where id = $1",
+        )
+        .bind(session.0)
+        .fetch_optional(&self.gate)
+        .await?;
+        // One that is gone gets nothing.
+        Ok(held.unwrap_or(true))
     }
 
     /// A connection of it is still open.
@@ -57,31 +73,54 @@ impl Database {
         Ok(())
     }
 
-    /// Where `account` is signed in, the one used last first. `current` is the one that asks.
+    /// Where `account` is signed in, the one used last first. `current` is the one that asks, from `network`.
     pub async fn sessions(
         &self,
         account: AccountId,
         current: SessionId,
+        network: Option<&str>,
     ) -> Result<Vec<DeviceSession>> {
-        let rows: Vec<(Uuid, String, String, i64, i64)> = sqlx::query_as(
+        type Row = (
+            Uuid,
+            String,
+            String,
+            i64,
+            i64,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+        );
+        let rows: Vec<Row> = sqlx::query_as(
             "select id, name, kind, (extract(epoch from used_at) * 1000)::bigint,
-                    (extract(epoch from made_at) * 1000)::bigint
+                    (extract(epoch from made_at) * 1000)::bigint,
+                    case when held_until > now() then (extract(epoch from held_until) * 1000)::bigint end,
+                    case when held_until > now() then system end,
+                    case when held_until > now() then entered_from end
              from session where account_id = $1 and expires_at > now() order by used_at desc, id",
         )
         .bind(account.0)
         .fetch_all(&self.gate)
         .await?;
         rows.into_iter()
-            .map(|(id, name, kind, used_at, made_at)| {
-                Ok(DeviceSession {
-                    id: SessionId(id),
-                    name,
-                    kind: DeviceKind::read(&kind)?,
-                    used_at,
-                    made_at,
-                    current: id == current.0,
-                })
-            })
+            .map(
+                |(id, name, kind, used_at, made_at, held_until, system, from)| {
+                    // An address of one family says nothing of one of the other.
+                    let same_network = from.zip(network).and_then(|(from, now)| {
+                        (from.contains(':') == now.contains(':')).then(|| from == now)
+                    });
+                    Ok(DeviceSession {
+                        id: SessionId(id),
+                        name,
+                        kind: DeviceKind::read(&kind)?,
+                        used_at,
+                        made_at,
+                        current: id == current.0,
+                        held_until,
+                        system: system.as_deref().map(System::read).transpose()?,
+                        same_network,
+                    })
+                },
+            )
             .collect()
     }
 
@@ -136,6 +175,11 @@ impl Database {
         .bind(keep.0)
         .fetch_all(&self.gate)
         .await?;
+        // A device that signed itself out before comes back as a new one: "the others" are all but this.
+        sqlx::query("delete from known_device where account_id = $1")
+            .bind(account.0)
+            .execute(&self.gate)
+            .await?;
         self.let_in_by(account, &gone).await
     }
 

@@ -4,7 +4,7 @@
 use super::{Models, Unusable};
 use crate::{
     App,
-    accounts::{Fail, LATER, SIGNED_OUT, Signed, UNKNOWN},
+    accounts::{Fail, LATER, SIGNED_OUT, Signed, Trusted, UNKNOWN},
 };
 use axum::{
     Json,
@@ -100,7 +100,7 @@ fn listed(models: &Models, providers: &[ModelProvider], account: ProviderAccount
 
 pub async fn accounts(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
 ) -> Result<Json<Vec<ModelAccount>>, Fail> {
     let models = models_of(&app)?;
     let accounts = app.db.provider_accounts(me.account).await?;
@@ -121,7 +121,7 @@ pub async fn accounts(
 /// The name the person gives an account of theirs; an empty one takes it away.
 pub async fn name(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<uuid::Uuid>,
     Json(body): Json<AccountLabel>,
 ) -> Result<StatusCode, Fail> {
@@ -143,7 +143,7 @@ pub async fn name(
 
 pub async fn remove(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<uuid::Uuid>,
 ) -> Result<StatusCode, Fail> {
     models_of(&app)?;
@@ -155,7 +155,10 @@ pub async fn remove(
 }
 
 /// The teams where the person said yes to their own plan.
-pub async fn plans(State(app): State<App>, Signed(me): Signed) -> Result<Json<Vec<SpaceId>>, Fail> {
+pub async fn plans(
+    State(app): State<App>,
+    Trusted(me): Trusted,
+) -> Result<Json<Vec<SpaceId>>, Fail> {
     models_of(&app)?;
     Ok(Json(app.db.plan_spaces(me.account).await?))
 }
@@ -163,7 +166,7 @@ pub async fn plans(State(app): State<App>, Signed(me): Signed) -> Result<Json<Ve
 /// The person's yes to their own plan serving their words in the conversations of a team.
 pub async fn accept_plan(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(space): Path<uuid::Uuid>,
 ) -> Result<StatusCode, Fail> {
     models_of(&app)?;
@@ -177,7 +180,7 @@ pub async fn accept_plan(
 /// The yes taken back.
 pub async fn withdraw_plan(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(space): Path<uuid::Uuid>,
 ) -> Result<StatusCode, Fail> {
     models_of(&app)?;
@@ -219,7 +222,7 @@ async fn ready(
 /// What the plan has left and when it starts again, where the provider says so: no limits where it does not.
 pub async fn usage(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<uuid::Uuid>,
 ) -> Result<Json<ModelUsage>, Fail> {
     let models = models_of(&app)?;
@@ -239,7 +242,7 @@ pub async fn usage(
 /// The models of one connected account, for the pages that choose them.
 pub async fn models(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<uuid::Uuid>,
 ) -> Result<Json<Value>, Fail> {
     let models = models_of(&app)?;
@@ -276,7 +279,7 @@ pub struct Token {
 /// A token for a runner, naming the providers the person can be billed at for a job of this space.
 pub async fn token(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Json(job): Json<ForJob>,
 ) -> Result<Json<Token>, Fail> {
     let models = models_of(&app)?;
@@ -322,7 +325,7 @@ pub async fn token(
 
 pub async fn take_back(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<uuid::Uuid>,
 ) -> Result<StatusCode, Fail> {
     app.db
@@ -333,7 +336,10 @@ pub async fn take_back(
 }
 
 /// Every token of the person's runners, as after a lost computer.
-pub async fn take_back_all(State(app): State<App>, Signed(me): Signed) -> Result<StatusCode, Fail> {
+pub async fn take_back_all(
+    State(app): State<App>,
+    Trusted(me): Trusted,
+) -> Result<StatusCode, Fail> {
     app.db.revoke_tokens(me.account).await?;
     Ok(StatusCode::NO_CONTENT)
 }

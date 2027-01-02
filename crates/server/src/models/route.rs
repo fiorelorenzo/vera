@@ -111,10 +111,7 @@ impl Teller {
         let told = async {
             let accounts = self.db.provider_accounts(self.person).await?;
             let free = accounts.iter().any(|a| {
-                a.id != account
-                    && self.own.contains(&a.id)
-                    && !a.held
-                    && self.models.fault(a).is_none()
+                a.id != account && self.own.contains(&a.id) && self.models.fault(a).is_none()
             });
             // Who takes over says it, naming both, once omp has moved. What stops an account stops all its models.
             if free {
@@ -204,7 +201,7 @@ fn chosen(
 ) -> Option<ProviderAccount> {
     let mut mine: Vec<_> = accounts
         .into_iter()
-        .filter(|a| a.provider == provider && !a.held && !models.off(&a.way))
+        .filter(|a| a.provider == provider && !models.off(&a.way))
         .collect();
     mine.sort_by_key(|a| (a.lost.is_some() || a.ended, a.limited_until.is_some()));
     mine.into_iter().next()

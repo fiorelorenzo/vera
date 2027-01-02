@@ -123,6 +123,7 @@ async fn the_servers_own_words_end_the_session_and_erase() {
     let mut access = gate.access();
     let ended = Access::SignedOut {
         note: Some(AccessNote::Ended),
+        invited: false,
     };
     tokio::time::timeout(
         Duration::from_secs(10),
@@ -200,7 +201,13 @@ async fn what_could_not_be_erased_goes_at_the_next_start() {
 
     std::fs::remove_dir(&stuck).unwrap();
     let gate = open(&server, &folder.0, kept.clone(), false).await;
-    assert_eq!(*gate.access().borrow(), Access::SignedOut { note: None });
+    assert_eq!(
+        *gate.access().borrow(),
+        Access::SignedOut {
+            note: None,
+            invited: false,
+        }
+    );
     assert!(kept.read(&name).unwrap().is_none());
     assert!(kept.read("session").unwrap().is_none());
     assert_eq!(folder.copies(), 0);
@@ -218,7 +225,13 @@ async fn a_session_the_keychain_did_not_erase_is_not_used_again() {
     drop(gate);
 
     let gate = open(&server, &folder.0, kept.clone(), false).await;
-    assert_eq!(*gate.access().borrow(), Access::SignedOut { note: None });
+    assert_eq!(
+        *gate.access().borrow(),
+        Access::SignedOut {
+            note: None,
+            invited: false,
+        }
+    );
     *kept.1.lock().unwrap() = None;
     drop(gate);
     open(&server, &folder.0, kept.clone(), false).await;
@@ -253,4 +266,44 @@ async fn a_sign_in_on_its_way_when_its_person_signs_out_is_not_shown() {
     gate.sign_out().await;
     start.await.unwrap().unwrap();
     assert!(gate.model_sign_ins().borrow().is_empty());
+}
+
+/// The app closed in the middle of the way in opens where the person was: the browser only if it had been opened.
+#[tokio::test]
+async fn numbers_that_did_not_leave_or_were_given_up_do_not_reopen_on_the_browser() {
+    let answers: Answers = |asked| match asked {
+        a if a.starts_with("GET /api/ways-in") => ("200 OK", r#"{"mail":true,"outside":null}"#),
+        a if a.contains("down@example.com") => {
+            ("500 Internal Server Error", r#"{"error":"fault"}"#)
+        }
+        _ => ("202 Accepted", ""),
+    };
+    let server = server(answers).await;
+    let folder = Folder::new();
+    let kept = Kept::default();
+    let out = Access::SignedOut {
+        note: None,
+        invited: false,
+    };
+    let reopened = || open(&server, &folder.0, kept.clone(), false);
+
+    // Never sent.
+    let gate = reopened().await;
+    assert!(gate.ask_numbers("down@example.com", "en").await.is_err());
+    assert_eq!(*reopened().await.access().borrow(), out);
+
+    // Sent, and a send that fails after does not lose what can still be typed.
+    gate.ask_numbers("luca@example.com", "en").await.unwrap();
+    assert!(gate.ask_numbers("down@example.com", "en").await.is_err());
+    let again = reopened().await;
+    assert_eq!(*again.access().borrow(), out);
+    let entrance = again.entrance().await.unwrap();
+    assert_eq!(
+        entrance.numbers_sent_to.as_deref(),
+        Some("luca@example.com")
+    );
+
+    // The address given up.
+    again.forget_numbers().await;
+    assert_eq!(*reopened().await.access().borrow(), out);
 }

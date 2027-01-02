@@ -395,22 +395,7 @@ impl Database {
 
     /// Takes the yes back: the team's conversations lose their tokens at once, and are asked about again.
     pub async fn withdraw_plan(&self, actor: AccountId, space: SpaceId) -> Result<()> {
-        // A yes given before the account was held is not taken back by whoever holds it now.
-        let since = self.held_since(actor).await?;
         let mut tx = self.seen_by(actor).await?;
-        if let Some(since) = since {
-            let before: bool = sqlx::query_scalar(
-                "select exists(select from plan_yes where account_id = me() and space_id = $1
-                     and made_at < to_timestamp($2::bigint / 1000000.0))",
-            )
-            .bind(space.0)
-            .bind(since)
-            .fetch_one(&mut *tx)
-            .await?;
-            if before {
-                return Err(Error::Held);
-            }
-        }
         sqlx::query("delete from plan_yes where account_id = me() and space_id = $1")
             .bind(space.0)
             .execute(&mut *tx)

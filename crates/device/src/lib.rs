@@ -39,7 +39,7 @@ use link::Server;
 use store::Store;
 
 pub use account::Failure;
-pub use gate::{Access, Gate, Note as AccessNote, Owner, Settings, Using, Vault};
+pub use gate::{Access, Entrance, Gate, Note as AccessNote, Owner, Settings, Using, Vault};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use here::{Connect, Connecting, Here, Runner};
 #[cfg(feature = "keychain")]
@@ -111,6 +111,7 @@ pub fn copy_name(server: &str, account: &str) -> String {
 pub struct Device {
     commands: mpsc::UnboundedSender<Command>,
     connection: watch::Receiver<Connection>,
+    devices: watch::Receiver<u32>,
     back: Arc<Notify>,
     seen: watch::Sender<bool>,
     engine: JoinHandle<()>,
@@ -130,7 +131,8 @@ impl Device {
         let store = Store::open(&config.folder.join(format!("{name}.db")), &config.key)?;
         let account = store.account()?;
         let (connection, watching) = watch::channel(Connection::Connecting);
-        let engine = Engine::load(store, connection)?;
+        let (devices, changed_devices) = watch::channel(0);
+        let engine = Engine::load(store, connection, devices)?;
         let (commands, commanded) = mpsc::unbounded_channel();
         let (news, heard) = mpsc::channel(64);
         let back = Arc::new(Notify::new());
@@ -147,6 +149,7 @@ impl Device {
         Ok(Self {
             commands,
             connection: watching,
+            devices: changed_devices,
             back,
             seen,
             engine: tokio::spawn(engine.run(commanded, heard, link)),
@@ -156,6 +159,11 @@ impl Device {
     /// Where the connection stands, now and after every change.
     pub fn connection(&self) -> watch::Receiver<Connection> {
         self.connection.clone()
+    }
+
+    /// Counts up each time the person's devices change: a new one waits, or a hold was lifted.
+    pub fn devices(&self) -> watch::Receiver<u32> {
+        self.devices.clone()
     }
 
     /// The list of conversations: the whole of it at once, then again whenever it changes.

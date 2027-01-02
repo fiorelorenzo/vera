@@ -29,4 +29,4 @@ draft: Piece | null, more: boolean, } | { "is": "piece", conversation: Conversat
 /**
  * The programs that are signed in as the person.
  */
-programs: Array<ProgramDevice>, } | { "is": "unknown" };
+programs: Array<ProgramDevice>, } | { "is": "devices" } | { "is": "unknown" };

@@ -305,6 +305,22 @@ impl Browser {
         .await;
     }
 
+    /// On the pages `tab` goes to from now on, the browser's own ceremony, `create` or `get`, waits until
+    /// `window.letGo()`, as while its person looks for their finger. `window.begun` says that it was asked.
+    pub async fn hold(&mut self, tab: &Tab, ceremony: &str) {
+        let source = format!(
+            "const real = navigator.credentials.{ceremony}.bind(navigator.credentials); \
+             const held = new Promise((resolve) => {{ window.letGo = resolve; }}); \
+             navigator.credentials.{ceremony} = async (options) => {{ window.begun = true; await held; return real(options); }};"
+        );
+        self.call(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": source }),
+            Some(&tab.session),
+        )
+        .await;
+    }
+
     pub async fn visit(&mut self, tab: &Tab, url: &str) {
         // The page that is there is complete too: it is marked, so that it is not taken for the one asked.
         self.run(tab, "window.leaving = true;").await;

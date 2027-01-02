@@ -25,6 +25,7 @@ import { AccountOffer, accountless } from "./account";
 import { writeAsNew } from "./actions";
 import { ConnectionBar } from "./ConnectionBar";
 import { Drafts, type Field } from "./drafts";
+import { FingerOffer } from "./FingerOffer";
 import { useFirstUse } from "./FirstUse";
 import { chatsOf } from "./frame";
 import { Jobs, rowId } from "./Jobs";
@@ -114,7 +115,13 @@ export function App({ connectNow }: { connectNow: boolean }) {
 	const [stopped, setStopped] = useState<Why>();
 	const [connection, setConnection] = useState<Connection>("connecting");
 	const [since, setSince] = useState<number>();
-	const [standing, setStanding] = useState<Standing>({ pending: [], kept: 0 });
+	const [standing, setStanding] = useState<Standing>({
+		pending: [],
+		kept: 0,
+		account: 0,
+		invited: false,
+		joined: null,
+	});
 	/** Who is signed in, for the person to see. */
 	const [me, setMe] = useState<Account>();
 	const route = useRoute();
@@ -166,6 +173,11 @@ export function App({ connectNow }: { connectNow: boolean }) {
 	const readMe = useCallback(() => {
 		readAccount().then(setMe, () => {});
 	}, []);
+	// A new device waits, or a hold was lifted: said at once, not at the next round.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each change said reads the account again
+	useEffect(() => {
+		if (online) readMe();
+	}, [standing.account, readMe]);
 	useEffect(() => {
 		if (!online) return;
 		readMe();
@@ -475,7 +487,8 @@ export function App({ connectNow }: { connectNow: boolean }) {
 				</div>
 				{/* What somebody else may be doing to the account comes first: past its height the bar scrolls. */}
 				<div className={look.bar} ref={fading}>
-					{me && <Warnings me={me} onChanged={readMe} />}
+					{me && <Warnings me={me} standing={standing} onChanged={readMe} />}
+					{me && <FingerOffer me={me} done={list.conversations.some((one) => one.stands === "done")} />}
 					<ConnectionBar connection={connection} unsent={unsent} sent={list.sent} />
 				</div>
 			</header>

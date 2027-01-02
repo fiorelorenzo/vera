@@ -74,14 +74,14 @@ pub async fn gate_by(home: &Home, follow: bool, door: Option<PathBuf>) -> Result
 /// Why there is no device to work with.
 pub fn not_in(access: Access) -> Stop {
     match access {
-        Access::SignedOut { note } => Stop::signed_out(match note {
+        Access::SignedOut { note, .. } => Stop::signed_out(match note {
             Some(AccessNote::Ended) => "this device was signed out: its copy is erased",
             Some(AccessNote::Kept) => {
                 "this device was signed out: what had not left is kept for the next sign-in"
             }
             _ => "not signed in: `vera-line sign-in`",
         }),
-        Access::Waiting { .. } | Access::Entering => Stop::signed_out(
+        Access::Waiting { .. } | Access::Entering | Access::Naming => Stop::signed_out(
             "a sign-in is not finished: `vera-line sign-in <server> --link '<link>'`",
         ),
         Access::Stopped { problem } => Stop::failed(format!(

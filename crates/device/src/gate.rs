@@ -2,10 +2,10 @@
 //! In an install of everything on the person's own machine they are let in with no account, through the server's
 //! owner socket. Otherwise:
 //!
-//! Signing in happens in the system's browser. The app opens the server's page with the hash of a secret of its own,
-//! and takes the code that comes back through its link only while it has asked for one: the code opens nothing without
-//! the secret, so another app that catches the link gets nothing. The session is kept by the system's keychain, and the
-//! copy of the conversations is named after the account, never after the token.
+//! Getting in happens in the app with six numbers sent by mail, or in the system's browser: with an outside account,
+//! with a fingerprint kept before, or with a recovery code. Each is bound to a secret of this app, so that a code that
+//! comes back through the app's link, or numbers read from somebody's mailbox, open nothing without it. The session is
+//! kept by the system's keychain, and the copy of the conversations is named after the account, never after the token.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -18,9 +18,10 @@ use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
-    APP_SCHEME, Account, AccountId, AgentId, Approve, Approved, ComputerId, DeviceKind,
-    DeviceSession, Exchange, JoinAsking, JoinCode, Look, Made, NewAgent, NewLook, NewSession, Page,
-    Permissions, Unshare,
+    APP_SCHEME, Account, AccountId, AgentId, Approve, Approved, AskNumbers, Code, Codes,
+    ComputerId, DeviceKind, DeviceSession, Enter, Entered, Exchange, Invitation, JoinAsking,
+    JoinCode, Joined, Left, Look, Made, NewAgent, NewLook, NewSession, Page, Passkey, Permissions,
+    Proof, SessionId, System, Unshare, WaysIn,
 };
 #[cfg(unix)]
 use vera_protocol::{EnterAsOwner, Owner as Person};
@@ -47,6 +48,8 @@ pub trait Vault: Send + Sync + 'static {
 pub enum Access {
     SignedOut {
         note: Option<Note>,
+        /// The link of an invitation was opened: it is said on the way in.
+        invited: bool,
     },
     /// The browser was opened, and the app waits for its link. A note says why the last one did not finish.
     Waiting {
@@ -54,6 +57,8 @@ pub enum Access {
     },
     /// The link arrived, and the server is asked for the session.
     Entering,
+    /// An outside account let in somebody new: their name is asked.
+    Naming,
     SignedIn,
     /// Signed in, but the copy of this device cannot be opened.
     Stopped {
@@ -86,6 +91,8 @@ pub enum Note {
     /// The same, with words that had not left: the copy is kept for the same account.
     Kept,
     /// The link came and the sign-in did not finish, for this reason.
+    NotInvited,
+    Unverified,
     Offline,
     Expired,
     Later,
@@ -108,16 +115,61 @@ impl Session {
 }
 
 /// A sign-in that was asked for and has not come back.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Asked {
     server: String,
     verifier: String,
     /// Seconds since 1970.
     at: u64,
+    /// Where the six numbers were sent, while they are waited for.
+    #[serde(default)]
+    email: Option<String>,
+    /// The browser was opened and has not come back: a reopened app waits for it only then.
+    #[serde(default)]
+    browser: bool,
+    /// Of the mails of an account made on the way.
+    #[serde(default)]
+    language: String,
+}
+
+/// What the way in shows: what the server offers, and what this device remembers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Entrance {
+    pub mail: bool,
+    /// What the provider of outside accounts is called, when there is one.
+    pub outside: Option<String>,
+    /// The name of whoever kept their fingerprint on this device.
+    pub finger: Option<String>,
+    /// Where numbers were sent and are waited for.
+    pub numbers_sent_to: Option<String>,
+}
+
+/// The system this app was built for.
+const fn system() -> Option<System> {
+    if cfg!(target_os = "macos") {
+        Some(System::Mac)
+    } else if cfg!(target_os = "windows") {
+        Some(System::Windows)
+    } else if cfg!(target_os = "linux") {
+        Some(System::Linux)
+    } else if cfg!(target_os = "ios") {
+        Some(System::Iphone)
+    } else if cfg!(target_os = "android") {
+        Some(System::Android)
+    } else {
+        None
+    }
 }
 
 const SESSION: &str = "session";
 const ASKED: &str = "sign-in";
+/// The token of an invitation whose link was opened.
+const INVITE: &str = "invite";
+/// What this device was given when it signed itself out, so that it comes back as it left.
+const KNOWN: &str = "known";
+/// The name of whoever kept a fingerprint here.
+const FINGER: &str = "finger";
 /// The names of the copies being erased: what could not be is done at the next start.
 const ERASING: &str = "erase";
 /// The names of the copies kept for their account, which is signed out.
@@ -152,6 +204,10 @@ pub struct Gate {
     pub(crate) following: Following,
     /// One change of who is signed in at a time.
     turn: tokio::sync::Mutex<()>,
+    /// The code of an outside sign-in of somebody new, while their name is asked.
+    naming: Mutex<Option<String>>,
+    /// A page for the fingerprint was opened: its link is taken.
+    fingering: Mutex<bool>,
 }
 
 /// The device of whoever is signed in, while it is used.
@@ -192,15 +248,40 @@ fn challenge(verifier: &str) -> String {
     written
 }
 
-/// The code a link carries, when it is the one of a sign-in.
-fn code_of(link: &str) -> Option<String> {
+/// What a link of the app's own carries.
+#[derive(Debug, PartialEq, Eq)]
+enum Link {
+    /// The code of a fingerprint or a recovery code.
+    Code(String),
+    /// The code of an outside account.
+    Outside(String),
+    /// What went wrong outside.
+    Failed(String),
+    Invite(String),
+    /// A fingerprint was made, and waits to be taken.
+    Finger(String),
+}
+
+fn link_of(link: &str) -> Option<Link> {
     let url = Url::parse(link).ok()?;
-    if url.scheme() != APP_SCHEME || url.host_str() != Some("signin") {
+    if url.scheme() != APP_SCHEME {
         return None;
     }
-    let mut pairs = url.query_pairs();
-    let code = pairs.find(|(name, _)| name == "code")?.1;
-    Some(code.into_owned())
+    let value = |name: &str| {
+        let mut pairs = url.query_pairs();
+        pairs
+            .find(|(found, _)| found == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    match url.host_str()? {
+        "signin" => value("code")
+            .map(Link::Code)
+            .or_else(|| value("outside").map(Link::Outside))
+            .or_else(|| value("error").map(Link::Failed)),
+        "invite" => value("token").map(Link::Invite),
+        "finger" => value("code").map(Link::Finger),
+        _ => None,
+    }
 }
 
 impl Gate {
@@ -209,12 +290,14 @@ impl Gate {
         let gate = Arc::new(Self {
             settings,
             vault: Box::new(vault),
-            state: watch::Sender::new(Access::SignedOut { note: None }),
+            state: watch::Sender::new(signed_out(None, false)),
             device: Arc::default(),
             session: Mutex::default(),
             standing: watch::Sender::default(),
             following: Following::default(),
             turn: tokio::sync::Mutex::default(),
+            naming: Mutex::default(),
+            fingering: Mutex::default(),
         });
         let turn = gate.turn.lock().await;
         for name in gate.names(ERASING) {
@@ -236,10 +319,14 @@ impl Gate {
                 gate.enter(session).await;
             }
             Ok(_) => {
-                // Still waiting, if the system stopped the app while the browser was in front.
-                if gate.asked().is_some() {
+                // Still waiting, if the system stopped the app while the browser was in front. Anything else is the start,
+                // where numbers waited for are asked about (`entrance`).
+                let invited = gate.invite().is_some();
+                if gate.asked().is_some_and(|asked| asked.browser) {
                     let waiting = Access::Waiting { note: None };
                     gate.state.send_replace(waiting);
+                } else {
+                    gate.state.send_replace(signed_out(None, invited));
                 }
             }
             Err(_) => {
@@ -345,42 +432,307 @@ impl Gate {
         }
     }
 
-    /// The address to open in the system's browser, in the app's language and theme. Asking again while waiting gives
+    /// The address of a sign-in with a fingerprint, in the app's language and theme. Asking again while waiting gives
     /// the address of the same sign-in.
     pub async fn sign_in(&self, language: &str, theme: &str) -> Result<String, Failure> {
+        self.in_browser("/signin", language, theme).await
+    }
+
+    /// The same, with the account of the outside provider.
+    pub async fn sign_in_outside(&self, language: &str, theme: &str) -> Result<String, Failure> {
+        self.in_browser("/enter/outside", language, theme).await
+    }
+
+    /// The same, with a recovery code, for whoever has no mailbox any more.
+    pub async fn come_back(&self, language: &str, theme: &str) -> Result<String, Failure> {
+        self.in_browser("/way-back", language, theme).await
+    }
+
+    async fn in_browser(&self, path: &str, language: &str, theme: &str) -> Result<String, Failure> {
         let _turn = self.turn.lock().await;
         if matches!(*self.state.borrow(), Access::SignedIn | Access::Entering) {
             return Err(Failure::Failed);
         }
-        let waiting = self
-            .asked()
-            .filter(|_| matches!(*self.state.borrow(), Access::Waiting { .. }));
-        let asked = match waiting {
-            Some(mut asked) => {
-                // The time to come back starts over with the browser.
-                asked.at = now();
-                self.write(ASKED, &asked)?;
-                asked
-            }
-            None => {
-                let server = self.settings.server.clone().ok_or(Failure::NoServer)?;
-                Api::new(&server)?.reachable().await?;
-                let asked = Asked {
-                    server,
-                    verifier: secret()?,
-                    at: now(),
-                };
-                self.write(ASKED, &asked)?;
-                asked
-            }
-        };
-        let mut url = Api::new(&asked.server)?.url("/signin");
+        let mut asked = self.fresh()?;
+        if asked.email.is_none() {
+            Api::new(&asked.server)?.reachable().await?;
+        }
+        asked.email = None;
+        asked.browser = true;
+        asked.language = language.into();
+        // The time to come back starts over with the browser.
+        asked.at = now();
+        self.write(ASKED, &asked)?;
+        let mut url = Api::new(&asked.server)?.url(path);
         url.query_pairs_mut()
             .append_pair("challenge", &challenge(&asked.verifier))
             .append_pair("lang", language)
             .append_pair("theme", theme);
+        if let Some(invite) = self.invite() {
+            url.query_pairs_mut().append_pair("invite", &invite);
+        }
         self.state.send_replace(Access::Waiting { note: None });
         Ok(url.into())
+    }
+
+    /// The sign-in under way, with its secret, or a new one.
+    fn fresh(&self) -> Result<Asked, Failure> {
+        let server = self.settings.server.clone().ok_or(Failure::NoServer)?;
+        match self.asked().filter(|asked| asked.server == server) {
+            Some(asked) => Ok(asked),
+            None => Ok(Asked {
+                server,
+                verifier: secret()?,
+                at: now(),
+                email: None,
+                browser: false,
+                language: String::new(),
+            }),
+        }
+    }
+
+    fn invite(&self) -> Option<String> {
+        self.read(INVITE).ok().flatten()
+    }
+
+    fn server(&self) -> Result<Api, Failure> {
+        Api::new(self.settings.server.as_deref().ok_or(Failure::NoServer)?)
+    }
+
+    /// What the way in shows.
+    pub async fn entrance(&self) -> Result<Entrance, Failure> {
+        let ways: WaysIn = self
+            .server()?
+            .ask(Method::GET, "/api/ways-in", None, None::<&()>)
+            .await?;
+        Ok(Entrance {
+            mail: ways.mail,
+            outside: ways.outside,
+            finger: self.read(FINGER).ok().flatten(),
+            numbers_sent_to: self.asked().and_then(|asked| asked.email),
+        })
+    }
+
+    /// The invitation whose link was opened here, as whoever holds it is shown it. One that is over is forgotten.
+    pub async fn invitation(&self) -> Result<Option<Invitation>, Failure> {
+        let Some(token) = self.invite() else {
+            return Ok(None);
+        };
+        let path = format!("/api/invitation/{token}");
+        match self
+            .server()?
+            .ask(Method::GET, &path, None, None::<&()>)
+            .await
+        {
+            Ok(invitation) => Ok(Some(invitation)),
+            Err(Failure::Expired) => {
+                self.forget_invitation();
+                Ok(None)
+            }
+            Err(failure) => Err(failure),
+        }
+    }
+
+    pub fn forget_invitation(&self) {
+        self.forget(INVITE);
+        self.standing
+            .send_modify(|standing| standing.invited = false);
+        self.state.send_if_modified(|state| match state {
+            Access::SignedOut { invited, .. } => std::mem::replace(invited, false),
+            _ => false,
+        });
+    }
+
+    /// The person's yes to the invitation, from a device that is in.
+    pub async fn accept_invitation(&self) -> Result<(), Failure> {
+        let token = self.invite().ok_or(Failure::Expired)?;
+        let path = format!("/api/invitation/{token}");
+        let joined: Joined = self.ask(Method::POST, &path, None::<&()>).await?;
+        self.forget_invitation();
+        self.standing
+            .send_modify(|standing| standing.joined = joined.team);
+        Ok(())
+    }
+
+    /// The team just joined has been said.
+    pub fn joined_said(&self) {
+        self.standing.send_modify(|standing| standing.joined = None);
+    }
+
+    /// Six numbers to `email`, that only this app can type. Again for the same or another address replaces them.
+    pub async fn ask_numbers(&self, email: &str, language: &str) -> Result<(), Failure> {
+        let _turn = self.turn.lock().await;
+        if matches!(*self.state.borrow(), Access::SignedIn | Access::Entering) {
+            return Err(Failure::Failed);
+        }
+        let mut asked = self.fresh()?;
+        let body = AskNumbers {
+            email: email.into(),
+            challenge: challenge(&asked.verifier),
+            language: language.into(),
+        };
+        let api = Api::new(&asked.server)?;
+        // Kept first: sent and not kept, they could not be typed.
+        let before = asked.clone();
+        asked.browser = false;
+        asked.email = Some(email.into());
+        asked.language = language.into();
+        asked.at = now();
+        self.write(ASKED, &asked)?;
+        if let Err(failure) = api
+            .send_body(Method::POST, "/api/entry/numbers", &body)
+            .await
+        {
+            // Numbers sent before this try are still good.
+            self.write(ASKED, &before)?;
+            return Err(failure);
+        }
+        Ok(())
+    }
+
+    /// The address was wrong: the numbers sent there are waited for no more.
+    pub async fn forget_numbers(&self) {
+        let _turn = self.turn.lock().await;
+        if let Some(mut asked) = self.asked() {
+            asked.email = None;
+            let _ = self.write(ASKED, &asked);
+        }
+    }
+
+    /// The numbers typed, and the name of somebody new. True when the name is asked first.
+    pub async fn type_numbers(
+        self: &Arc<Self>,
+        code: &str,
+        name: Option<&str>,
+    ) -> Result<bool, Failure> {
+        let _turn = self.turn.lock().await;
+        if matches!(*self.state.borrow(), Access::SignedIn | Access::Entering) {
+            return Ok(false);
+        }
+        let asked = self.asked().ok_or(Failure::NumbersOver)?;
+        self.enter_with(&asked, Proof::Numbers(code.into()), name)
+            .await
+    }
+
+    /// The name of somebody new whom the outside provider let in.
+    pub async fn name_newcomer(self: &Arc<Self>, name: &str) -> Result<(), Failure> {
+        let _turn = self.turn.lock().await;
+        let code = lock(&self.naming).clone();
+        let (Some(code), Some(asked)) = (code, self.asked()) else {
+            self.state
+                .send_replace(signed_out(None, self.invite().is_some()));
+            return Err(Failure::Expired);
+        };
+        self.enter_with(&asked, Proof::Outside(code), Some(name))
+            .await
+            .map(drop)
+    }
+
+    /// Lets in with a proof of the mailbox. True when the server asks for the name of somebody new.
+    async fn enter_with(
+        self: &Arc<Self>,
+        asked: &Asked,
+        proof: Proof,
+        name: Option<&str>,
+    ) -> Result<bool, Failure> {
+        let body = Enter {
+            proof,
+            verifier: asked.verifier.clone(),
+            name: name.map(Into::into),
+            device: self.settings.name.clone(),
+            kind: self.settings.kind,
+            system: system(),
+            invite: self.invite(),
+            known: self.read(KNOWN).ok().flatten(),
+            language: asked.language.clone(),
+        };
+        let entered: Entered = Api::new(&asked.server)?
+            .ask(Method::POST, "/api/entry", None, Some(&body))
+            .await?;
+        let Entered::In {
+            token,
+            account,
+            team,
+            waits,
+        } = entered
+        else {
+            return Ok(true);
+        };
+        let session = Session {
+            server: asked.server.clone(),
+            token,
+            account: account_name(account),
+        };
+        self.write(SESSION, &session)?;
+        self.forget(ASKED);
+        if !waits {
+            self.forget(INVITE);
+        }
+        self.forget(KNOWN);
+        *lock(&self.naming) = None;
+        self.enter(session).await;
+        self.standing.send_modify(|standing| standing.joined = team);
+        Ok(false)
+    }
+
+    /// The page that keeps a fingerprint on this device.
+    pub async fn finger_page(&self, language: &str, theme: &str) -> Result<String, Failure> {
+        let page: Page = self.ask(Method::POST, "/api/finger", None::<&()>).await?;
+        let url = self.page_of(&page.url, language, theme)?;
+        *lock(&self.fingering) = true;
+        Ok(url)
+    }
+
+    /// Keeps the fingerprint made on the page, and who keeps it, for the next way in.
+    async fn save_finger(&self, code: String) {
+        if !std::mem::take(&mut *lock(&self.fingering)) {
+            return;
+        }
+        let saved = self
+            .done(Method::POST, "/api/finger/save", Some(&Code { code }))
+            .await;
+        match saved {
+            Ok(()) => self.remember_finger().await,
+            Err(failure) => tracing::warn!("the fingerprint was not kept: {failure}"),
+        }
+        self.standing.send_modify(|standing| standing.account += 1);
+    }
+
+    async fn remember_finger(&self) {
+        if let Ok(account) = self.account().await {
+            let _ = self.write(FINGER, &account.name);
+        }
+    }
+
+    pub async fn passkeys(&self) -> Result<Vec<Passkey>, Failure> {
+        self.ask(Method::GET, "/api/passkeys", None::<&()>).await
+    }
+
+    pub async fn remove_passkey(&self, id: &str) -> Result<(), Failure> {
+        let path = format!("/api/passkeys/{id}");
+        self.done(Method::DELETE, &path, None::<&()>).await?;
+        if self.passkeys().await.is_ok_and(|left| left.is_empty()) {
+            self.forget(FINGER);
+        }
+        Ok(())
+    }
+
+    /// Six numbers to the account's mailbox, before new recovery codes.
+    pub async fn ask_codes(&self) -> Result<(), Failure> {
+        self.done(Method::POST, "/api/codes/numbers", None::<&()>)
+            .await
+    }
+
+    pub async fn make_codes(&self, code: &str) -> Result<Vec<String>, Failure> {
+        let body = Code { code: code.into() };
+        let codes: Codes = self.ask(Method::POST, "/api/codes", Some(&body)).await?;
+        Ok(codes.codes)
+    }
+
+    /// A yes to a new device: it may use passwords and connected accounts.
+    pub async fn admit(&self, device: SessionId) -> Result<(), Failure> {
+        let path = format!("/api/devices/{}/admit", device.0);
+        self.done(Method::POST, &path, None::<&()>).await
     }
 
     /// Whether the person is let in here with no account. `suggested` is their full name as the system knows it, asked
@@ -457,12 +809,38 @@ impl Gate {
             return;
         }
         self.forget(ASKED);
-        self.state.send_replace(Access::SignedOut { note: None });
+        *lock(&self.naming) = None;
+        self.state
+            .send_replace(signed_out(None, self.invite().is_some()));
     }
 
-    /// A link of the app's own arrived, from anybody: it counts only as the answer to what this app asked.
+    /// A link of the app's own arrived, from anybody: a sign-in counts only as the answer to what this app asked, and
+    /// an invitation is only shown.
     pub async fn link(self: &Arc<Self>, link: &str) {
-        let Some(code) = code_of(link) else { return };
+        match link_of(link) {
+            Some(Link::Code(code)) => self.answered(Proven::Code(code)).await,
+            Some(Link::Outside(code)) => self.answered(Proven::Outside(code)).await,
+            Some(Link::Failed(error)) => self.answered(Proven::Failed(error)).await,
+            Some(Link::Invite(token)) => self.invited(&token).await,
+            Some(Link::Finger(code)) => self.save_finger(code).await,
+            None => {}
+        }
+    }
+
+    async fn invited(&self, token: &str) {
+        let _turn = self.turn.lock().await;
+        if self.write(INVITE, &token).is_err() {
+            return;
+        }
+        if matches!(*self.state.borrow(), Access::SignedIn) {
+            self.standing
+                .send_modify(|standing| standing.invited = true);
+        } else {
+            self.state.send_replace(signed_out(None, true));
+        }
+    }
+
+    async fn answered(self: &Arc<Self>, proven: Proven) {
         let _turn = self.turn.lock().await;
         if matches!(*self.state.borrow(), Access::SignedIn) {
             return;
@@ -478,24 +856,76 @@ impl Gate {
             }
             return;
         };
-        self.state.send_replace(Access::Entering);
-        match self.exchange(&asked, code).await {
-            Ok(session) => {
-                self.forget(ASKED);
-                self.enter(session).await;
+        let done = match proven {
+            Proven::Failed(error) => {
+                if matches!(*self.state.borrow(), Access::Waiting { .. }) {
+                    let note = Some(match error.as_str() {
+                        "outside_unverified" => Note::Unverified,
+                        "later" => Note::Later,
+                        _ => Note::Failed,
+                    });
+                    self.waited_enough(asked);
+                    self.state
+                        .send_replace(signed_out(note, self.invite().is_some()));
+                }
+                return;
             }
-            // What was asked for is still asked for: anybody can send a link, and a wrong one must not spend it.
-            Err(failure) => {
-                let note = Some(match failure {
-                    Failure::Offline => Note::Offline,
-                    Failure::Expired => Note::Expired,
-                    Failure::Later => Note::Later,
-                    Failure::Keychain => Note::Keychain,
-                    _ => Note::Failed,
-                });
-                self.state.send_replace(Access::Waiting { note });
+            Proven::Code(code) => {
+                self.state.send_replace(Access::Entering);
+                match self.exchange(&asked, code).await {
+                    Ok(session) => {
+                        self.forget(ASKED);
+                        self.enter(session).await;
+                        // Only a passkey brings a code back: it is on this device.
+                        self.remember_finger().await;
+                        Ok(())
+                    }
+                    Err(failure) => Err(failure),
+                }
             }
+            Proven::Outside(code) => {
+                self.state.send_replace(Access::Entering);
+                *lock(&self.naming) = Some(code.clone());
+                match self.enter_with(&asked, Proof::Outside(code), None).await {
+                    Ok(true) => {
+                        self.state.send_replace(Access::Naming);
+                        Ok(())
+                    }
+                    Ok(false) => Ok(()),
+                    Err(failure) => Err(failure),
+                }
+            }
+        };
+        // What was asked for is still asked for: anybody can send a link, and a wrong one must not spend it.
+        if let Err(failure) = done {
+            // A refusal of who they are ends the wait; anything else can be tried again with the same sign-in.
+            let refused = match failure {
+                Failure::NotInvited => Some(Note::NotInvited),
+                Failure::Unverified => Some(Note::Unverified),
+                _ => None,
+            };
+            if let Some(note) = refused {
+                self.waited_enough(asked);
+                self.state
+                    .send_replace(signed_out(Some(note), self.invite().is_some()));
+                return;
+            }
+            let note = Some(match failure {
+                Failure::Offline => Note::Offline,
+                Failure::Expired => Note::Expired,
+                Failure::Later => Note::Later,
+                Failure::Keychain => Note::Keychain,
+                _ => Note::Failed,
+            });
+            self.state.send_replace(Access::Waiting { note });
         }
+    }
+
+    /// The browser is waited for no more, also by the app opened again.
+    fn waited_enough(&self, mut asked: Asked) {
+        asked.browser = false;
+        // Not kept, it is waited for once more, with its way out.
+        let _ = self.write(ASKED, &asked);
     }
 
     async fn exchange(&self, asked: &Asked, code: String) -> Result<Session, Failure> {
@@ -537,6 +967,7 @@ impl Gate {
             Err(problem) => Access::Stopped { problem: *problem },
         };
         let connection = device.as_ref().ok().map(Device::connection);
+        let devices = device.as_ref().ok().map(Device::devices);
         *self.device.write().await = device.ok();
         *lock(&self.session) = Some(session.clone());
         let mut pending: Vec<Unfinished> = self
@@ -549,10 +980,21 @@ impl Gate {
             held.running = false;
             held.failed = Some(Failure::Failed);
         }
-        self.standing
-            .send_modify(|standing| standing.pending = pending);
+        let invited = self.invite().is_some();
+        self.standing.send_modify(|standing| {
+            standing.pending = pending;
+            standing.invited = invited;
+        });
         self.count_kept();
         self.state.send_replace(access);
+        if let Some(mut devices) = devices {
+            let gate = self.clone();
+            tokio::spawn(async move {
+                while devices.changed().await.is_ok() {
+                    gate.standing.send_modify(|standing| standing.account += 1);
+                }
+            });
+        }
         if let Some(mut connection) = connection {
             // A sign-in begun before the app was closed is followed again, and caught if the browser comes back now.
             let (gate, mut line) = (self.clone(), connection.clone());
@@ -631,15 +1073,24 @@ impl Gate {
             return;
         };
         // Without a line the server keeps the session listed, and this device keeps nothing to use it with.
-        if let Ok(api) = Api::new(&session.server)
-            && let Err(failure) = api
-                .tell(Method::DELETE, "/api/session", &session.token)
-                .await
-        {
-            tracing::warn!("the server was not told of the sign-out: {failure}");
+        if let Ok(api) = Api::new(&session.server) {
+            let left = api
+                .ask::<Left>(
+                    Method::DELETE,
+                    "/api/session",
+                    Some(&session.token),
+                    None::<&()>,
+                )
+                .await;
+            match left {
+                Ok(left) => drop(self.write(KNOWN, &left.device)),
+                Err(failure) => {
+                    tracing::warn!("the server was not told of the sign-out: {failure}");
+                }
+            }
         }
         self.leave(&session, false).await;
-        self.state.send_replace(Access::SignedOut { note: None });
+        self.state.send_replace(signed_out(None, false));
     }
 
     /// The line refused the session of this token. When the server says itself that it is over, ended from elsewhere
@@ -669,7 +1120,7 @@ impl Gate {
         };
         self.leave(&session, keep).await;
         let note = Some(if keep { Note::Kept } else { Note::Ended });
-        self.state.send_replace(Access::SignedOut { note });
+        self.state.send_replace(signed_out(note, false));
         true
     }
 
@@ -823,20 +1274,6 @@ impl Gate {
             .await
     }
 
-    /// Says no to the computer that was looked at: it is told at once that it was not let in.
-    /// "It was not me", to a request to come back into the account by mail.
-    pub async fn stop_way_back(&self) -> Result<(), Failure> {
-        let session = self.session().ok_or(Failure::SignedOut)?;
-        let api = Api::new(&session.server)?;
-        let answer = api
-            .hand(Method::DELETE, "/api/way-back", &session.token, &())
-            .await;
-        if matches!(answer, Err(Failure::SignedOut)) {
-            self.ended(&session.token).await;
-        }
-        answer
-    }
-
     /// Takes back a folder one of the person's computers shares.
     pub async fn unshare_folder(
         &self,
@@ -868,10 +1305,9 @@ impl Gate {
         self.done(Method::PUT, &path, Some(&NewLook { look })).await
     }
 
-    /// The page of the server where the ways of signing in are changed, in the app's language and theme.
-    pub async fn ways_page(&self, language: &str, theme: &str) -> Result<String, Failure> {
-        let page: Page = self.ask(Method::POST, "/api/pages", None::<&()>).await?;
-        let mut url = Url::parse(&page.url).map_err(|_| Failure::Failed)?;
+    /// A page of the server of this session, in the app's language and theme.
+    fn page_of(&self, page: &str, language: &str, theme: &str) -> Result<String, Failure> {
+        let mut url = Url::parse(page).map_err(|_| Failure::Failed)?;
         let session = lock(&self.session).clone().ok_or(Failure::SignedOut)?;
         // An address of another place would be opened as ours.
         if url.origin() != Api::new(&session.server)?.url("/").origin() {
@@ -882,6 +1318,17 @@ impl Gate {
             .append_pair("theme", theme);
         Ok(url.into())
     }
+}
+
+/// What came back by the app's link after a sign-in it asked for.
+enum Proven {
+    Code(String),
+    Outside(String),
+    Failed(String),
+}
+
+fn signed_out(note: Option<Note>, invited: bool) -> Access {
+    Access::SignedOut { note, invited }
 }
 
 fn account_name(account: AccountId) -> String {
@@ -915,11 +1362,19 @@ mod tests {
     }
 
     #[test]
-    fn only_the_link_of_a_sign_in_has_a_code() {
-        let of = |link| code_of(link);
+    fn only_the_links_of_the_app_carry_something() {
+        let of = |link| link_of(link);
         assert_eq!(
             of("com.letsrebase.vera://signin?code=abc"),
-            Some("abc".into())
+            Some(Link::Code("abc".into()))
+        );
+        assert_eq!(
+            of("com.letsrebase.vera://signin?outside=abc"),
+            Some(Link::Outside("abc".into()))
+        );
+        assert_eq!(
+            of("com.letsrebase.vera://invite?token=t"),
+            Some(Link::Invite("t".into()))
         );
         for other in [
             "com.letsrebase.vera://signin",

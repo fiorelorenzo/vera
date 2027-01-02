@@ -476,6 +476,19 @@ impl Device {
             return self.send(&refused).await;
         }
         let asked = asked(&request);
+        // A device is held from when it enters, if at all, and a yes lifts it while it is connected.
+        let seen = matches!(request, FromDevice::Seen { .. });
+        if self.session.held_until.is_some()
+            && (seen || self.works(&request).await?)
+            && self.db.is_held(self.session.id).await?
+        {
+            // What happened stays new on the person's other devices: a device that waits marks nothing as read.
+            if seen {
+                return Ok(());
+            }
+            let why = Refusal::Held;
+            return self.send(&ToDevice::Refused { asked, why }).await;
+        }
         match request {
             FromDevice::Hello { .. } => Err(End::Close((close_code::POLICY, "hello comes once"))),
             FromDevice::Read {
@@ -614,6 +627,33 @@ impl Device {
         }
     }
 
+    /// Whether a request puts an agent to work, which spends the person's accounts and reaches their computers: what a
+    /// new device does not do before its yes. Reading, writing to people and stopping are left to it.
+    async fn works(&self, request: &FromDevice) -> Result<bool, End> {
+        Ok(match request {
+            FromDevice::Start { agent, chat, .. } => agent.is_some() || *chat,
+            FromDevice::Say { conversation, .. } | FromDevice::Queue { conversation, .. } => {
+                let _turn = turn(&self.account).await;
+                let summary = self.db.summary(self.session.account, *conversation).await?;
+                summary.is_some_and(|summary| summary.agent.is_some())
+            }
+            FromDevice::SendNow { .. }
+            | FromDevice::Decide { .. }
+            | FromDevice::Answer { .. }
+            | FromDevice::Dismiss { .. }
+            | FromDevice::SetMode { .. }
+            | FromDevice::SetFolder { .. }
+            // Only words that wait for an agent can be taken back: another device of the person wrote them.
+            | FromDevice::TakeBack { .. } => true,
+            FromDevice::Hello { .. }
+            | FromDevice::Read { .. }
+            | FromDevice::Open { .. }
+            | FromDevice::Stop { .. }
+            | FromDevice::StopRunning { .. }
+            | FromDevice::Seen { .. } => false,
+        })
+    }
+
     async fn taken(
         &mut self,
         conversation: ConversationId,
@@ -680,6 +720,7 @@ impl Device {
                     None => self.gone(conversation).await,
                 }
             }
+            Job::Devices => self.send(&ToDevice::Devices).await,
             Job::Events(conversation) => self.events(conversation, inbox).await,
             Job::Piece(conversation, message, from, upto) => {
                 if !self.told.contains_key(&conversation) {

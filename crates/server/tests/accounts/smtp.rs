@@ -21,6 +21,23 @@ pub struct Mail {
 }
 
 impl Mail {
+    /// The six numbers of a mail that carries them.
+    pub fn numbers(&self) -> String {
+        let six = |word: &&str| word.len() == 6 && word.bytes().all(|c| c.is_ascii_digit());
+        let words = [
+            "is your code to get into Vera",
+            "è il codice per entrare in Vera",
+        ];
+        let before = words
+            .iter()
+            .find_map(|words| self.said.split_once(words))
+            .unwrap_or_else(|| panic!("no numbers in: {}", self.said))
+            .0;
+        let code = before.split_whitespace().next_back().filter(six);
+        code.unwrap_or_else(|| panic!("no numbers in: {}", self.said))
+            .into()
+    }
+
     /// The link of an invitation in it.
     pub fn link(&self) -> String {
         self.link_to("/invite/")

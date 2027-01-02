@@ -21,7 +21,7 @@ People who want agents to do real work on their own machines and accounts, witho
 - **You decide how far it goes.** [Three permission modes](docs/safety.md#what-is-asked), and a wall around what a job can read, write and reach (macOS and Linux).
 - **Your own models.** Connect a Claude or ChatGPT plan, or one of many other providers that [omp](https://github.com/can1357/oh-my-pi), its engine, knows. Your account is yours alone.
 - **Your machines.** This computer, or [a server](docs/computers.md) joined with one command.
-- **Accounts for people.** Invitations, passkeys, your devices and a way back in.
+- **Accounts for people.** Get in from the app with Google or six numbers by mail, then with your fingerprint. Teams are by invitation, and a new device waits for your yes before it reaches anything delicate.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/today-dark.png">
@@ -30,7 +30,7 @@ People who want agents to do real work on their own machines and accounts, witho
 
 ## What is coming
 
-Planned or being built, not in the app today: an account made inside the app with Google or a code by mail, a model chosen for each kind of work, the phone app, mail and calendar, cloud computers with a browser you can watch, projects, team screens and signed downloads. The whole design is in [the experience](docs/experience.md).
+Planned or being built, not in the app today: an account made later for who started without one, a model chosen for each kind of work, the phone app, mail and calendar, cloud computers with a browser you can watch, projects, team screens and signed downloads. The whole design is in [the experience](docs/experience.md).
 
 ## Try it on a Mac
 

@@ -1,0 +1,63 @@
+.code {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+	width: 100%;
+}
+.places {
+	position: relative;
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: var(--space-1-5);
+}
+.places span {
+	display: grid;
+	place-items: center;
+	min-height: var(--button-tall);
+	border-radius: var(--radius-item);
+	background: var(--surface);
+	font: var(--text-heading);
+	font-variant-numeric: tabular-nums;
+}
+/* The field itself is over them, and shows nothing of its own: it takes the keys, the paste and the autofill. */
+.places input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	color: transparent;
+	caret-color: transparent;
+	/* Never a zoom of the phone on focus. */
+	font: var(--text-body);
+	letter-spacing: var(--tracking-title);
+}
+.places input::selection {
+	background: transparent;
+	color: transparent;
+}
+.places:focus-within span[data-next] {
+	box-shadow: 0 0 0 var(--stroke) var(--ring);
+	/* Shows where the system paints its own colours, which has no shadows. */
+	outline: var(--focus-width) solid transparent;
+}
+.places[data-wrong] span {
+	box-shadow: 0 0 0 var(--stroke) var(--danger);
+}
+.checking {
+	justify-content: center;
+}
+/* The mark goes with the words, as part of their line: one line where it fits, and even ones where it does not. */
+.code .error {
+	max-width: none;
+	text-wrap: pretty;
+	text-align: center;
+	font: var(--text-small);
+	color: var(--danger);
+}
+.code .error svg {
+	display: inline;
+	vertical-align: text-bottom;
+	margin-inline-end: var(--space-2);
+}

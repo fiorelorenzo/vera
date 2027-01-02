@@ -1,18 +1,17 @@
-//! Sign-in, invitations and devices. The pages a person opens in their browser, the requests those pages make, and the
-//! requests of the app. Who a person is comes from a passkey or an outside account proved to this server, never from
-//! what a request says.
+//! Getting in, invitations and devices. What the app asks, the few pages a person still opens in their browser, and the
+//! mails that tell them. Who a person is comes from a mailbox, a passkey, an outside account or a code proved to this
+//! server, never from what a request says.
 
 mod api;
 mod back;
+mod entry;
 mod outside;
 #[cfg(unix)]
 pub mod owner;
 pub mod pages;
 mod passkey;
-mod ways;
 
-pub use api::Signed;
-pub use back::send_links;
+pub use api::{Signed, Trusted};
 pub use outside::Outside;
 
 use crate::{App, config::Public, limit::Doing, mail, words::Language};
@@ -28,8 +27,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::net::{IpAddr, SocketAddr};
-use vera_database::{Removed, Which};
-use vera_protocol::{APP_SCHEME, AccountId};
+use vera_database::Removed;
+use vera_protocol::{APP_SCHEME, AccountId, SessionId};
 use webauthn_rs::prelude::{DiscoverableAuthentication, PasskeyRegistration};
 
 /// More than any request of these routes weighs: a passkey's answer is a few kilobytes.
@@ -42,16 +41,18 @@ pub fn routes(app: App) -> Router<App> {
         .route("/passkey/create/done", post(passkey::created))
         .route("/passkey/enter", post(passkey::enter))
         .route("/passkey/enter/done", post(passkey::entered))
-        .route("/outside/start", post(outside::start))
-        .route("/account/remove", post(ways::remove))
-        .route("/account/codes", post(back::codes))
         .route("/way-back/code", post(back::use_code))
-        .route("/way-back/mail", post(back::ask))
-        .route("/way-back/stop", post(back::stop_by_mail))
         .layer(middleware::from_fn_with_state(app.clone(), same_origin))
         .layer(middleware::from_fn(told));
     // What the app asks. No cookie counts here: it is who its token says, or nobody.
     let asked_by_the_app = Router::new()
+        .route("/api/ways-in", get(entry::ways_in))
+        .route("/api/entry/numbers", post(entry::ask_numbers))
+        .route("/api/entry", post(entry::enter))
+        .route(
+            "/api/invitation/{token}",
+            get(entry::invitation).post(entry::accept),
+        )
         .route(
             "/api/session",
             post(api::exchange).delete(api::sign_out_this),
@@ -67,10 +68,15 @@ pub fn routes(app: App) -> Router<App> {
             get(api::devices).delete(api::sign_out_others),
         )
         .route("/api/devices/{id}", delete(api::sign_out))
-        .route("/api/way-back", delete(back::stop_from_device))
+        .route("/api/devices/{id}/admit", post(api::admit))
+        .route("/api/finger", post(api::finger_page))
+        .route("/api/finger/save", post(api::save_finger))
+        .route("/api/passkeys", get(api::passkeys))
+        .route("/api/passkeys/{id}", delete(api::remove_passkey))
+        .route("/api/codes/numbers", post(api::ask_codes))
+        .route("/api/codes", post(api::make_codes))
         .route("/api/computers/{id}", delete(api::remove_computer))
         .route("/api/computers/{id}/unshare", post(api::unshare))
-        .route("/api/pages", post(api::page))
         .route("/api/join", post(api::ask_to_join))
         .route("/api/join/session", post(api::joined))
         .route("/api/join/look", post(api::look))
@@ -84,10 +90,12 @@ pub fn routes(app: App) -> Router<App> {
     Router::new()
         .route("/invite/{token}", get(pages::invitation))
         .route("/signin", get(pages::sign_in))
-        .route("/account", get(pages::account))
+        .route("/finger", get(pages::finger))
         .route("/way-back", get(pages::way_back))
-        .route("/way-back/new", get(pages::way_back_link))
-        .route("/way-back/stop", get(pages::way_back_stop))
+        .route(
+            "/enter/outside",
+            get(outside::start).layer(middleware::from_fn(told)),
+        )
         .route(
             "/outside/back",
             get(outside::back).layer(middleware::from_fn(told)),
@@ -144,15 +152,13 @@ pub const LATER: Fail = Fail::new(StatusCode::TOO_MANY_REQUESTS, "later");
 pub const PASSKEY_REFUSED: Fail = Fail::new(StatusCode::UNAUTHORIZED, "passkey_refused");
 pub const PASSKEY_UNKNOWN: Fail = Fail::new(StatusCode::UNAUTHORIZED, "passkey_unknown");
 pub const NAME_NEEDED: Fail = Fail::new(StatusCode::BAD_REQUEST, "name_needed");
-pub const OUTSIDE_UNKNOWN: Fail = Fail::new(StatusCode::UNAUTHORIZED, "outside_unknown");
 pub const OUTSIDE_UNVERIFIED: Fail = Fail::new(StatusCode::FORBIDDEN, "outside_unverified");
-pub const OUTSIDE_ELSEWHERE: Fail = Fail::new(StatusCode::CONFLICT, "outside_elsewhere");
-pub const OUTSIDE_ALREADY: Fail = Fail::new(StatusCode::CONFLICT, "outside_already");
 pub const OUTSIDE_REFUSED: Fail = Fail::new(StatusCode::UNAUTHORIZED, "outside_refused");
-pub const NOT_PROVEN: Fail = Fail::new(StatusCode::UNAUTHORIZED, "not_proven");
-pub const NOT_THIS_ACCOUNT: Fail = Fail::new(StatusCode::FORBIDDEN, "not_this_account");
-pub const LAST_WAY: Fail = Fail::new(StatusCode::CONFLICT, "last_way");
-pub const PASSKEY_ONLY: Fail = Fail::new(StatusCode::FORBIDDEN, "passkey_only");
+pub const WRONG_NUMBERS: Fail = Fail::new(StatusCode::UNAUTHORIZED, "wrong_numbers");
+pub const NUMBERS_OVER: Fail = Fail::new(StatusCode::GONE, "numbers_over");
+pub const NOT_INVITED: Fail = Fail::new(StatusCode::FORBIDDEN, "not_invited");
+/// This device is new, and what it asked is one of the delicate things.
+pub const HELD: Fail = Fail::new(StatusCode::FORBIDDEN, "held");
 pub const NOT_HERE: Fail = Fail::new(StatusCode::FORBIDDEN, "not_here");
 pub const SIGNED_OUT: Fail = Fail::new(StatusCode::UNAUTHORIZED, "signed_out");
 pub const NOT_ALLOWED: Fail = Fail::new(StatusCode::FORBIDDEN, "not_allowed");
@@ -161,10 +167,8 @@ pub const NOT_AN_ADDRESS: Fail = Fail::new(StatusCode::BAD_REQUEST, "not_an_addr
 pub const NO_MAIL: Fail = Fail::new(StatusCode::SERVICE_UNAVAILABLE, "no_mail");
 pub const MAIL_FAILED: Fail = Fail::new(StatusCode::BAD_GATEWAY, "mail_failed");
 pub const WRONG_CODE: Fail = Fail::new(StatusCode::UNAUTHORIZED, "wrong_code");
-pub const OVER: Fail = Fail::new(StatusCode::GONE, "over");
 pub const CODES_WAIT: Fail = Fail::new(StatusCode::CONFLICT, "codes_wait");
 pub const CODE_GUARD: Fail = Fail::new(StatusCode::CONFLICT, "code_guard");
-pub const HELD: Fail = Fail::new(StatusCode::CONFLICT, "held");
 
 impl IntoResponse for Fail {
     fn into_response(self) -> Response {
@@ -205,15 +209,12 @@ impl From<vera_database::Error> for Fail {
             Error::No(Refusal::NotAllowed) => OTHER_ADDRESS,
             Error::No(_) => GONE,
             Error::Busy => LATER,
-            Error::Held => HELD,
             Error::CodesWait => CODES_WAIT,
             Error::CodeGuard => CODE_GUARD,
             Error::Conflict(rule) => match rule.as_str() {
                 "account_email" => TAKEN,
                 // Two invitations of one address at the same moment.
                 "invite_one" => LATER,
-                "identity_pkey" => OUTSIDE_ELSEWHERE,
-                "identity_account_id_issuer_key" => OUTSIDE_ALREADY,
                 "passkey_pkey" => PASSKEY_REFUSED,
                 _ => Fail::fault(format!("the database refused: {rule}")),
             },
@@ -269,24 +270,13 @@ pub fn may(app: &App, doing: Doing) -> Result<(), Fail> {
 /// with the name given to whoever began it: a page's, not a browser's, so that two tabs do not answer for each other.
 #[derive(Serialize, Deserialize)]
 pub enum Ceremony {
-    /// A passkey for a new account, taking an invitation.
-    Create {
-        account: AccountId,
-        name: String,
-        invite: String,
-        registration: PasskeyRegistration,
-    },
-    /// One more passkey, on a page that a device asked for.
-    Add {
-        account: AccountId,
+    /// A fingerprint, on a page that a device of the person asked for.
+    Finger {
         page: String,
         registration: PasskeyRegistration,
     },
     Enter {
-        invite: Option<String>,
         challenge: Option<String>,
-        /// The page of an account whose person is proving that they are there, before changing its ways in.
-        page: Option<String>,
         authentication: DiscoverableAuthentication,
     },
     /// Away at the outside provider.
@@ -295,36 +285,31 @@ pub enum Ceremony {
         nonce: String,
         verifier: String,
         invite: Option<String>,
-        name: Option<String>,
-        challenge: Option<String>,
-        page: Option<String>,
-        /// On a page, proving with the outside account joined to it that its person is there, and not joining one.
-        prove: bool,
+        challenge: String,
     },
-    /// A new passkey for somebody who lost every way in, on a code they used or a link mailed after the wait.
+    /// A new passkey for somebody who has no mailbox any more, on a code they used.
     Back {
         account: AccountId,
-        with: Back,
+        /// The leave the code gave this browser, and whether every other way in is to go.
+        leave: String,
+        only: bool,
         /// Of the app that asked, to get back into it.
         challenge: Option<String>,
         registration: PasskeyRegistration,
     },
 }
 
-#[derive(Serialize, Deserialize)]
-pub enum Back {
-    /// The leave a code gave this browser, and whether every other way in is to go.
-    Code {
-        leave: String,
-        only: bool,
-    },
-    Link(String),
+/// What a code lets make: its leave in the browser, and whether every other way in is to go.
+pub struct Back {
+    pub leave: String,
+    pub only: bool,
 }
 
-/// A page kept for a device: whose account it adds a way of signing in to.
+/// A page kept for a device: the account it keeps a fingerprint for, and that device.
 #[derive(Serialize, Deserialize)]
-pub struct ForAccount {
+pub struct ForDevice {
     pub account: AccountId,
+    pub session: SessionId,
 }
 
 /// A code on its way back to the app.
@@ -354,19 +339,6 @@ const AWAY: Cookie = Cookie {
     https: "__Host-flow",
     http: "vera_flow",
     seconds: 300,
-};
-/// That somebody signed in on an account's page, one for each page.
-const PROOF: Cookie = Cookie {
-    https: "__Host-proof",
-    http: "vera_proof",
-    seconds: 300,
-};
-/// The challenge of the app that last opened the sign-in page here: an account made in this browser meanwhile, in
-/// any tab, signs that app in too. As long as the app waits.
-const APP: Cookie = Cookie {
-    https: "__Host-app",
-    http: "vera_app",
-    seconds: 1800,
 };
 
 /// The name of the cookie where `public` is reached, and whether it is `Secure`. `about` tells apart the ones of one
@@ -432,107 +404,26 @@ async fn resume(app: &App, name: &str) -> Result<Ceremony, Fail> {
     serde_json::from_str(&state).map_err(Fail::fault)
 }
 
-/// The account of a page that one of its devices asked for.
-async fn owner(app: &App, page: &str) -> Result<AccountId, Fail> {
-    let kept = app.db.look("page", page).await?.ok_or(GONE)?;
-    let ForAccount { account } = serde_json::from_str(&kept).map_err(Fail::fault)?;
-    Ok(account)
-}
-
-/// That somebody signed in, in this browser, to the account of this page: what a change of its ways in asks for.
-/// A page alone is not enough, since anybody can make one for their own account and send it to somebody else, and
-/// whoever holds a device for a minute can make one for its owner.
-///
-/// Only a passkey proves it for an account that has one. A provider such as Google says no more than that this browser
-/// has a session with it, which whoever sits at an unlocked computer has too. For an account with no passkey it is the
-/// one proof there is, and it is not as good: the mail about the change says that nothing else was needed.
-#[derive(Serialize, Deserialize)]
-struct Proof {
-    account: AccountId,
-    /// The page it was given on, by its hash.
-    page: [u8; 32],
-    /// The passkey that proved it; without one, an outside account did.
-    passkey: Option<Vec<u8>>,
-}
-
-/// What a browser showed of itself to change how an account signs in.
-pub struct Proven<'a> {
-    pub account: AccountId,
-    /// To spend on the change.
-    pub token: &'a str,
-    pub outside: bool,
-    /// The passkey that proved it, if one did.
-    pub passkey: Option<Vec<u8>>,
-}
-
-/// Gives the browser the proof, to spend on one change.
-async fn prove(
-    app: &App,
-    account: AccountId,
-    page: &str,
-    passkey: Option<Vec<u8>>,
-) -> Result<(HeaderName, String), Fail> {
-    let state = serde_json::to_string(&Proof {
-        account,
-        page: Sha256::digest(page.as_bytes()).into(),
-        passkey,
-    })
-    .map_err(Fail::fault)?;
-    let token = app.db.prove(page, &state).await?.ok_or(GONE)?;
-    Ok(set_cookie(&app.public, PROOF, Some(page), &token))
-}
-
-/// The way that proved the person is there: a passkey, or the account at the outside provider of this server.
-fn proved_by<'a>(app: &'a App, proof: &'a Proven<'_>) -> Which<'a> {
-    match &proof.passkey {
-        Some(id) => Which::Passkey(id),
-        None => Which::Outside(app.outside.as_ref().map_or("", |outside| outside.issuer())),
-    }
-}
-
-/// The account of the page and the proof this browser holds for it.
-async fn proven<'a>(app: &App, headers: &'a HeaderMap, page: &str) -> Result<Proven<'a>, Fail> {
-    let account = owner(app, page).await?;
-    let token = cookie(headers, &app.public, PROOF, Some(page)).ok_or(NOT_PROVEN)?;
-    let kept = app.db.look("proof", token).await?.ok_or(NOT_PROVEN)?;
-    let proof: Proof = serde_json::from_str(&kept).map_err(Fail::fault)?;
-    let here: [u8; 32] = Sha256::digest(page.as_bytes()).into();
-    if proof.account != account || proof.page != here {
-        return Err(NOT_PROVEN);
-    }
-    Ok(Proven {
-        account,
-        token,
-        outside: proof.passkey.is_none(),
-        passkey: proof.passkey,
-    })
-}
-
 /// What the account's person is told by mail.
 pub enum Happened {
     DeviceSignedIn(String),
+    /// A new device entered with the mail or an outside account, and what is delicate is closed to it for now.
+    NewDevice(String),
+    /// A held device was let at the delicate things.
+    Admitted(String),
     ComputerLetIn(String),
     PasskeyAdded,
     PasskeyRemoved,
-    OutsideAdded,
-    OutsideRemoved(String),
     CodeUsed,
-    CameBack,
-    /// A way in of before removed what was born while the account was held.
-    Released(Removed),
     /// A code removed every other way in, device and computer.
     Stripped(Removed),
     CodesMade,
-    /// A request by mail was stopped.
-    Stopped,
 }
 
-/// Sends the notice on the side: what was done is done whether or not the mail leaves. `only_outside` says that a
-/// sign-in with the outside provider was all that the change asked for.
-pub fn tell(app: &App, account: AccountId, happened: Happened, only_outside: bool) {
+/// Sends the notice on the side: what was done is done whether or not the mail leaves.
+pub fn tell(app: &App, account: AccountId, happened: Happened) {
     let Some(mail) = app.mail.clone() else { return };
     let db = app.db.clone();
-    let provider = app.outside.as_ref().map(|outside| outside.name.clone());
     tokio::spawn(async move {
         let info = match db.account(account).await {
             Ok(Some(info)) => info,
@@ -543,24 +434,19 @@ pub fn tell(app: &App, account: AccountId, happened: Happened, only_outside: boo
         if info.email.is_empty() {
             return;
         }
-        let provider = provider.unwrap_or_default();
         let notice = match &happened {
             Happened::DeviceSignedIn(name) => mail::Notice::Device(name),
+            Happened::NewDevice(name) => mail::Notice::NewDevice(name),
+            Happened::Admitted(name) => mail::Notice::Admitted(name),
             Happened::ComputerLetIn(name) => mail::Notice::Computer(name),
             Happened::PasskeyAdded => mail::Notice::PasskeyAdded,
             Happened::PasskeyRemoved => mail::Notice::PasskeyRemoved,
-            Happened::OutsideAdded => mail::Notice::OutsideAdded(&provider),
-            Happened::OutsideRemoved(provider) => mail::Notice::OutsideRemoved(provider),
             Happened::CodeUsed => mail::Notice::CodeUsed,
-            Happened::CameBack => mail::Notice::CameBack,
-            Happened::Released(removed) => mail::Notice::Released(removed),
             Happened::Stripped(removed) => mail::Notice::Stripped(removed),
             Happened::CodesMade => mail::Notice::CodesMade,
-            Happened::Stopped => mail::Notice::Stopped,
         };
         let language = Language::from_code(&info.language).unwrap_or(Language::English);
-        let only = only_outside.then_some(provider.as_str());
-        if let Err(error) = mail.notice(&info.email, language, notice, only).await {
+        if let Err(error) = mail.notice(&info.email, language, notice).await {
             tracing::warn!("a notice was not sent: {error:#}");
         }
     });
@@ -592,17 +478,6 @@ async fn back_to_app(
     let state = serde_json::to_string(&Returning { account, challenge }).map_err(Fail::fault)?;
     let code = app.db.keep("return", &state, None).await?;
     Ok(format!("{APP_SCHEME}://signin?code={code}"))
-}
-
-/// The app that opened the sign-in page in this browser is told of an account made in any of its tabs.
-fn waiting(public: &Public, challenge: &str) -> (HeaderName, String) {
-    set_cookie(public, APP, None, challenge)
-}
-
-/// The challenge of the app that waits in this browser, if one does.
-fn waiting_app(app: &App, headers: &HeaderMap) -> Option<String> {
-    let challenge = cookie(headers, &app.public, APP, None)?;
-    is_challenge(challenge).then(|| challenge.into())
 }
 
 /// A page of another site cannot make the browser act here: what changes something comes from our own pages.
@@ -718,14 +593,14 @@ mod tests {
             "__Host-newway=t; vera_newway=other".parse().unwrap(),
         );
         assert_eq!(cookie(&headers, &there, NEW_WAY, None), Some("t"));
-        // The proof of one page is not taken for another's.
-        let (_, one) = set_cookie(&there, PROOF, Some("page one"), "a");
+        // The journey of one state is not taken for another's.
+        let (_, one) = set_cookie(&there, AWAY, Some("state one"), "a");
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
             one.split(';').next().unwrap().parse().unwrap(),
         );
-        assert_eq!(cookie(&headers, &there, PROOF, Some("page one")), Some("a"));
-        assert_eq!(cookie(&headers, &there, PROOF, Some("page two")), None);
+        assert_eq!(cookie(&headers, &there, AWAY, Some("state one")), Some("a"));
+        assert_eq!(cookie(&headers, &there, AWAY, Some("state two")), None);
     }
 }

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     App,
-    accounts::{Fail, LATER, Signed, UNKNOWN, may},
+    accounts::{Fail, LATER, Trusted, UNKNOWN, may},
     limit::Doing,
 };
 use anyhow::Context;
@@ -121,7 +121,7 @@ async fn next(db: &Database, actor: AccountId, id: Uuid, seen: i32) -> Result<Mo
 
 pub async fn start(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Json(body): Json<StartSignIn>,
 ) -> Result<Response, Fail> {
     let models = models_of(&app)?;
@@ -188,7 +188,7 @@ pub async fn start(
 /// The sign-ins that still go on, for an app that slept or was closed.
 pub async fn open(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
 ) -> Result<Json<Vec<ModelSignIn>>, Fail> {
     models_of(&app)?;
     let mut open = Vec::new();
@@ -205,7 +205,7 @@ pub struct Seen {
 
 pub async fn show(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<Uuid>,
     Query(Seen { seen }): Query<Seen>,
 ) -> Result<Json<ModelSignIn>, Fail> {
@@ -217,7 +217,7 @@ pub async fn show(
 
 pub async fn tell(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<Uuid>,
     Json(typed): Json<SignInTyped>,
 ) -> Result<StatusCode, Fail> {
@@ -233,7 +233,7 @@ pub async fn tell(
 
 pub async fn cancel(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, Fail> {
     models_of(&app)?;

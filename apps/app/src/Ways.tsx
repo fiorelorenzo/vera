@@ -1,7 +1,34 @@
-import { type Account, type Failure, openWays, account as readAccount } from "@vera/client";
-import { Button, Icon, Notice, plural, Skeleton, useWaiting, useWords, words } from "@vera/ui";
+/**
+ * How the person gets into their account: the mail, the fingerprints kept on their devices and the recovery codes,
+ * changed here. Without an account there is nothing to change.
+ */
+import {
+	type Account,
+	type Failure,
+	type Passkey,
+	account as readAccount,
+	passkeys as readPasskeys,
+	removePasskey,
+	saveFinger,
+} from "@vera/client";
+import {
+	announce,
+	Button,
+	Dialog,
+	IconButton,
+	List,
+	Notice,
+	plural,
+	Row,
+	Skeleton,
+	useFormats,
+	useWaiting,
+	useWords,
+	words,
+} from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import { AccountOffer, accountless } from "./account";
+import { CodesDialog } from "./Codes";
 import { failureOf, failures } from "./failures";
 import { useShown } from "./shown";
 import look from "./Ways.module.css";
@@ -12,72 +39,97 @@ const all = words({
 		retry: "Riprova",
 		name: "Nome",
 		email: "Email",
-		passkeys: "Passkey",
-		count: plural({ one: "{n} passkey", other: "{n} passkey" }),
 		codes: "Codici di recupero",
 		left: plural({ one: "{n} da usare", other: "{n} da usare" }),
 		none: "non ancora creati",
-		joined: "collegato",
-		apart: "non collegato",
-		change: "Per cambiare come si entra, o creare nuovi codici, si apre la pagina del server nel browser.",
-		open: "Gestisci nel browser",
-		manage: "Gestisci",
+		fingers: "Impronte",
+		finger: "Impronta",
+		added: "Salvata il {date}",
+		used: "usata il {date}",
+		remove: "Togli l'impronta",
+		removeTitle: "Togliere questa impronta?",
+		removeMore: "Su quel dispositivo si entrerà di nuovo con la mail.",
+		keep: "Annulla",
+		take: "Togli",
+		removed: "Impronta tolta.",
+		save: "Usa l'impronta",
+		make: "Crea codici",
+		held: "Questo dispositivo è nuovo: fino al {date} non si cambia da qui come si entra.",
 	},
 	en: {
 		loading: "Loading your account…",
 		retry: "Retry",
 		name: "Name",
 		email: "Email",
-		passkeys: "Passkeys",
-		count: plural({ one: "{n} passkey", other: "{n} passkeys" }),
 		codes: "Recovery codes",
 		left: plural({ one: "{n} left", other: "{n} left" }),
 		none: "not made yet",
-		joined: "connected",
-		apart: "not connected",
-		change: "To change how you sign in, or to make new codes, the server's page opens in the browser.",
-		open: "Manage in the browser",
-		manage: "Manage",
+		fingers: "Fingerprints",
+		finger: "Fingerprint",
+		added: "Saved on {date}",
+		used: "used on {date}",
+		remove: "Remove the fingerprint",
+		removeTitle: "Remove this fingerprint?",
+		removeMore: "On that device you will get in with your mail again.",
+		keep: "Cancel",
+		take: "Remove",
+		removed: "Fingerprint removed.",
+		save: "Use your fingerprint",
+		make: "Make codes",
+		held: "This device is new: until {date} the ways in are not changed from here.",
 	},
 });
 
-/**
- * How the person signs in, which is changed on the server's page. Without an account there is nothing there to
- * change.
- */
-export function Ways() {
+export function Ways({ me }: { me: Account | undefined }) {
 	const say = useWords(all);
 	const said = useWords(failures);
+	const format = useFormats();
 	const shown = useShown();
 	const [account, setAccount] = useState<Account>();
+	const [kept, setKept] = useState<Passkey[]>([]);
 	const [failed, setFailed] = useState<Failure>();
 	const [opening, setOpening] = useState(false);
+	const [removing, setRemoving] = useState<Passkey>();
+	const [making, setMaking] = useState(false);
 	const reading = useWaiting(!account && !failed);
 
 	const load = useCallback(() => {
-		readAccount().then(
-			(read) => {
+		Promise.all([readAccount(), readPasskeys()]).then(
+			([read, passkeys]) => {
 				setAccount(read);
+				setKept(passkeys);
 				setFailed(undefined);
 			},
 			(error) => setFailed(failureOf(error)),
 		);
 	}, []);
-	// Again on coming back from the browser, where it may have changed.
+	// Again on coming back from the browser, and when the app hears that the account changed.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another reading of the account reads this one again
 	useEffect(() => {
 		load();
 		addEventListener("focus", load);
 		return () => removeEventListener("focus", load);
-	}, [load]);
+	}, [load, me]);
 
-	const open = () => {
+	const save = () => {
 		setOpening(true);
 		setFailed(undefined);
-		openWays(shown())
+		saveFinger(shown())
 			.catch((error) => setFailed(failureOf(error)))
 			.finally(() => setOpening(false));
 	};
+	const remove = (passkey: Passkey) => {
+		setRemoving(undefined);
+		removePasskey(passkey.id).then(
+			() => {
+				announce(say.removed);
+				load();
+			},
+			(error) => setFailed(failureOf(error)),
+		);
+	};
 
+	const closed = account?.held_until ?? null;
 	return (
 		<div className={look.ways}>
 			{failed && (
@@ -98,16 +150,8 @@ export function Ways() {
 					)}
 					{!accountless(account) && (
 						<>
-							<dt>{say.passkeys}</dt>
-							<dd>{say.count(account.passkeys)}</dd>
 							<dt>{say.codes}</dt>
 							<dd>{account.codes_left === null ? say.none : say.left(account.codes_left)}</dd>
-							{account.outside && (
-								<>
-									<dt>{account.outside.provider}</dt>
-									<dd>{account.outside.joined ? say.joined : say.apart}</dd>
-								</>
-							)}
 						</>
 					)}
 				</dl>
@@ -115,13 +159,58 @@ export function Ways() {
 			{account && accountless(account) ? (
 				<AccountOffer me={account} moment="settings" />
 			) : (
-				<>
-					<p className={look.loading}>{say.change}</p>
-					<Button kind="main" aria-label={say.open} tip={say.open} busy={opening} onClick={open}>
-						<Icon name="external" />
-						{say.manage}
-					</Button>
-				</>
+				account && (
+					<>
+						{closed !== null && (
+							<Notice tone="warning" icon="lock">
+								{say.held.replace("{date}", format.day(closed))}
+							</Notice>
+						)}
+						{kept.length > 0 && (
+							<div className={look.fingers}>
+								<List label={say.fingers}>
+									{kept.map((passkey) => (
+										<Row
+											key={passkey.id}
+											title={say.finger}
+											detail={
+												say.added.replace("{date}", format.date(passkey.made_at)) +
+												(passkey.used_at ? ` · ${say.used.replace("{date}", format.date(passkey.used_at))}` : "")
+											}
+											trailing={
+												closed === null && (
+													<IconButton icon="trash" label={say.remove} onClick={() => setRemoving(passkey)} />
+												)
+											}
+										/>
+									))}
+								</List>
+							</div>
+						)}
+						{closed === null && (
+							<div className={look.acts}>
+								<Button kind="main" busy={opening} onClick={save}>
+									{say.save}
+								</Button>
+								{account.email && <Button onClick={() => setMaking(true)}>{say.make}</Button>}
+							</div>
+						)}
+						<CodesDialog open={making} email={account.email} onClose={() => setMaking(false)} onMade={load} />
+						<section>
+							<Dialog open={!!removing} onClose={() => setRemoving(undefined)} title={say.removeTitle}>
+								<p>{say.removeMore}</p>
+								<div className={look.acts}>
+									<Button kind="quiet" data-autofocus onClick={() => setRemoving(undefined)}>
+										{say.keep}
+									</Button>
+									<Button kind="main" onClick={() => removing && remove(removing)}>
+										{say.take}
+									</Button>
+								</div>
+							</Dialog>
+						</section>
+					</>
+				)
 			)}
 		</div>
 	);

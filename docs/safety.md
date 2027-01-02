@@ -40,6 +40,15 @@ An agent that reads a page with hidden orders could send out whatever the job ca
 - A job gets a token that ends with its process and can only ask a model. The real key is added outside the wall.
 - Passwords of websites are not stored yet.
 
+## Who gets in
+
+- With six numbers by mail or with Google. Whoever reads your mailbox can get in, so a new device is held for seven days, or until a device of yours says yes: it reads and writes conversations, and gets no connected account, no computer, no agent to make or put to work, no say over your devices or over how you get in. It joins no team by an invitation, and what it reads stays new on your other devices.
+- What it can still do is read every conversation you can read, and write to people in your name. The hold does not hide your conversations.
+- One address is sent at most ten sets of numbers a day, whoever asks, each good for five tries: at most fifty guesses of a million. Somebody who knows your address can use those up and keep a new device of yours from getting numbers that day. Your devices that are in, Google, your fingerprint and your recovery codes are not touched, and a device that is in gets its own five sets a day.
+- Your mailbox is told of a new device, and your devices show a line you can act on. No key typed by chance answers it.
+- The question says the name the new device gave, the system it says it runs, when it got in, and whether it did from the network you are on. No service places anybody on a map. The server keeps the system and the network address it came from only while the device is held, erases them at the yes, and after the wait when the next device gets in. The network is a hint and no proof: it is said only for addresses of the internet of the same family, not on a local network, and a phone company can put strangers behind one address.
+- A fingerprint and the recovery codes let you in without the mail. Keep the codes: without the mailbox and without them there is no way back.
+
 ## Where your data is
 
 Conversations, agents and accounts are on the server, in Postgres, with the database's own row-level rules as a second wall. Whoever runs the server can read conversations: they are not end-to-end encrypted. The app keeps an encrypted copy on the device. Model providers receive what an agent sends them, under their own terms.

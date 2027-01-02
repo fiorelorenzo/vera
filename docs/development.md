@@ -16,7 +16,7 @@ The app signs in to the server its build names in `VERA_SERVER` (`https://…`, 
 
 ## A server on your machine
 
-A server needs a Postgres, three passwords for its database roles and its own address. This starts a Postgres in Docker, prepares it and runs the server. A developer needs no passkey and no mail server: `dev-session` opens an account on the server's machine.
+A server needs a Postgres, three passwords for its database roles and its own address. This starts a Postgres in Docker, prepares it and runs the server. A developer needs no mail server: `dev-session` opens an account on the server's machine.
 
 ```sh
 docker run -d --name vera-dev-db -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=vera -p 127.0.0.1:5432:5432 postgres:18-alpine

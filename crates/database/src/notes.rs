@@ -66,6 +66,8 @@ pub enum Note {
         computer: ComputerId,
         conversation: ConversationId,
     },
+    /// A device of this person is new and held, or no longer is.
+    Held { account: AccountId },
     /// A person asked something of the computer that has the conversation. A nil id: none has it.
     Command {
         computer: ComputerId,
@@ -141,6 +143,9 @@ impl Note {
                 conversation: ConversationId(id()?),
             },
             "models" => Self::Models {
+                account: AccountId(id()?),
+            },
+            "held" => Self::Held {
                 account: AccountId(id()?),
             },
             "command" => Self::Command {

@@ -3,4 +3,4 @@
 /**
  * Why something asked of the server was not done, as the page says it with what to do.
  */
-export type Failure = "offline" | "expired" | "later" | "signed_out" | "unknown" | "no_server" | "keychain" | "browser" | "no_accounts" | "switched_off" | "busy" | "failed";
+export type Failure = "offline" | "expired" | "later" | "signed_out" | "unknown" | "no_server" | "keychain" | "browser" | "no_accounts" | "switched_off" | "busy" | "not_an_address" | "mail_failed" | "wrong_numbers" | "numbers_over" | "not_invited" | "other_address" | "unverified" | "held" | "codes_wait" | "code_guard" | "failed";

@@ -21,7 +21,7 @@ const all = words({
 		devices: "Dispositivi",
 		devicesMore: "computer telefono scollega esci sessione collega codice",
 		ways: "Accesso",
-		waysMore: "passkey google password email account entrare",
+		waysMore: "impronta passkey google password email account entrare codici",
 		permissions: "Permessi",
 		permissionsMore: "auto yolo chiedi autorizzazioni comandi",
 	},
@@ -36,7 +36,7 @@ const all = words({
 		devices: "Devices",
 		devicesMore: "computer phone sign out session connect code",
 		ways: "Signing in",
-		waysMore: "passkey google password email account",
+		waysMore: "fingerprint passkey google password email account codes",
 		permissions: "Permissions",
 		permissionsMore: "auto yolo ask commands",
 	},
@@ -139,7 +139,7 @@ export function Settings({
 				) : shown === "devices" ? (
 					<Devices list={list} drafts={drafts} standing={standing} computer={computer} me={me} />
 				) : shown === "ways" ? (
-					<Ways />
+					<Ways me={me} />
 				) : (
 					<Permissions />
 				)}

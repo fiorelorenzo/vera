@@ -885,6 +885,7 @@ async fn confirmed(
     }
     Err(Stop::failed(match refused.why {
         Refusal::Answered => "it was answered already, from somewhere else".into(),
+        Refusal::Held => "this device is new: say yes to it from another one first".into(),
         why => format!("the server refused it: {why:?}"),
     }))
 }

@@ -8,6 +8,7 @@ import {
 	Check,
 	ChoiceCards,
 	COLOURS,
+	CodeField,
 	Dialog,
 	EmptyState,
 	Face,
@@ -58,6 +59,8 @@ const all = words({
 		name: "Name",
 		namePlaceholder: "What the agent looks after",
 		password: "Password",
+		code: "The six numbers",
+		wrongCode: "These numbers are wrong. Look at the latest mail.",
 		show: "Show",
 		mail: "Mail address",
 		badMail: "This is not a mail address. It needs an @.",
@@ -186,6 +189,8 @@ const all = words({
 		name: "Nome",
 		namePlaceholder: "Di cosa si occupa l'agente",
 		password: "Password",
+		code: "I sei numeri",
+		wrongCode: "I numeri non sono giusti. Controlla l'ultima mail.",
 		show: "Mostra",
 		mail: "Indirizzo mail",
 		badMail: "Questo non è un indirizzo mail. Serve una @.",
@@ -324,6 +329,7 @@ export function Gallery() {
 			<Buttons />
 			<Held />
 			<Fields />
+			<Numbers />
 			<Writing />
 			<Choices />
 			<Sides />
@@ -475,6 +481,18 @@ function Held() {
 				<p id={noCard}>{say.noCard}</p>
 				{paid > 0 && <Folded>{say.paid(format.money(84.2 * paid))}</Folded>}
 			</div>
+		</Section>
+	);
+}
+
+function Numbers() {
+	const say = useWords(all);
+	const [typed, setTyped] = useState("48");
+	return (
+		<Section name="CodeField">
+			<CodeField label={say.code} value={typed} onChange={setTyped} />
+			<CodeField label={say.code} value="482051" onChange={() => {}} busy />
+			<CodeField label={say.code} value="111111" onChange={() => {}} error={say.wrongCode} />
 		</Section>
 	);
 }

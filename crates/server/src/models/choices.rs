@@ -2,7 +2,7 @@
 //! work gets from it.
 
 use super::{Models, api::known, api::models_of, lists::Known, owned::Owned};
-use crate::{App, accounts::Fail, accounts::Signed};
+use crate::{App, accounts::Fail, accounts::Signed, accounts::Trusted};
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -47,10 +47,9 @@ async fn shown(
         accounts
             .iter()
             .filter(|a| {
-                !a.held
-                    && models
-                        .fault(a)
-                        .is_none_or(|f| matches!(f, vera_protocol::Fault::Limited { .. }))
+                models
+                    .fault(a)
+                    .is_none_or(|f| matches!(f, vera_protocol::Fault::Limited { .. }))
             })
             .map(|account| async {
                 let catalog = models.catalog(&app.db, me, account).await;
@@ -114,7 +113,7 @@ async fn shown(
 
 pub async fn show(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Query(whose): Query<Whose>,
 ) -> Result<Json<ModelChoices>, Fail> {
     let models = models_of(&app)?;
@@ -124,7 +123,7 @@ pub async fn show(
 
 pub async fn choose(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Query(whose): Query<Whose>,
     Json(choice): Json<ModelChoice>,
 ) -> Result<Json<ModelChoices>, Fail> {
@@ -140,7 +139,7 @@ pub async fn choose(
 /// Whether the person's chains go on with what is paid by use when their plans cannot: theirs alone, for every agent.
 pub async fn go_on_paid(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Json(said): Json<PaidGoesOn>,
 ) -> Result<Json<ModelChoices>, Fail> {
     let models = models_of(&app)?;
@@ -154,7 +153,7 @@ pub async fn go_on_paid(
 /// A job that waits for its plan goes on with what is paid by use: this one, or from now on every one.
 pub async fn go_on_job(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(conversation): Path<Uuid>,
     Json(said): Json<GoOnPaid>,
 ) -> Result<StatusCode, Fail> {
@@ -185,7 +184,7 @@ pub async fn stop_paying(
 /// The agent takes the person's own choice again.
 pub async fn forget(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Query(whose): Query<Whose>,
 ) -> Result<StatusCode, Fail> {
     if let Some(agent) = whose.agent {

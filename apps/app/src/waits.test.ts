@@ -110,8 +110,10 @@ type State = {
 };
 
 /** Not in yet: the first screen, on a server or, with an `owner`, on a machine of one's own. */
-const out = (access: object, owner?: object) => world({ access, ...(owner ? { owner } : {}) });
-const SIGNED_OUT = { is: "signed_out", note: null };
+/* On one's own machine the server offers no account here, so that the name is what is asked. */
+const NOTHING = { mail: false, outside: null, finger: null, numbers_sent_to: null };
+const out = (access: object, owner?: object) => world({ access, ...(owner ? { owner, entrance: NOTHING } : {}) });
+const SIGNED_OUT = { is: "signed_out", note: null, invited: false };
 const NEW = { is: "new", suggested: "Luca Ferri" };
 /** The line of a wait on the first screen. */
 const SAID = "main > div > p > [data-wait]";
@@ -321,12 +323,12 @@ const STATES: Record<string, State> = {
 		go: (page) => settings(page),
 		mark: "section[aria-labelledby=connecting] [data-wait]",
 	},
-	"the server's page being opened": {
-		seed: { state: world(), silent: ["open_ways"] },
+	"a fingerprint being kept": {
+		seed: { state: world(), silent: ["save_finger"] },
 		go: async (page) => {
 			await settings(page, "Accesso");
 			await has(page, "luca@example.com");
-			await press(page, "Gestisci nel browser");
+			await press(page, "Usa l'impronta");
 		},
 		mark: "main button[aria-busy] > [data-wait]",
 	},
@@ -524,12 +526,12 @@ const FAILURES: Record<string, Failing> = {
 		mark: 'button[aria-label="Lavora in una cartella"] > [data-wait]',
 		says: "non si affida",
 	},
-	"the server's page": {
-		seed: failing(world(), "open_ways", "offline"),
+	"a fingerprint": {
+		seed: failing(world(), "save_finger", "offline"),
 		go: async (page) => {
 			await settings(page, "Accesso");
 			await has(page, "luca@example.com");
-			await press(page, "Gestisci nel browser");
+			await press(page, "Usa l'impronta");
 		},
 		mark: "main button [data-wait]",
 		says: "connessione",

@@ -9,4 +9,16 @@ pending: Array<Unfinished>,
 /**
  * Copies this device keeps for other accounts, which had words that never left.
  */
-kept: number, };
+kept: number, 
+/**
+ * Goes up each time what is said of the account may have changed, as when a new device waits: it is read again.
+ */
+account: number, 
+/**
+ * The link of an invitation was opened here, and waits for the person's yes.
+ */
+invited: boolean, 
+/**
+ * The team just joined, said once.
+ */
+joined: string | null, };

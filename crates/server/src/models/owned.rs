@@ -47,7 +47,7 @@ pub fn resolve<'a>(
         .map_or((name, None), |(provider, suffix)| (provider, Some(suffix)));
     accounts
         .into_iter()
-        .filter(|a| a.provider == provider && !a.held)
+        .filter(|a| a.provider == provider)
         .filter(|a| suffix.is_none_or(|suffix| digits(a.id) == suffix))
         .min_by_key(|a| (a.made_at, a.id.0))
 }
@@ -58,7 +58,7 @@ impl<'a> Owned<'a> {
         accounts: &'a [ProviderAccount],
         known: impl FnMut(&'a ProviderAccount) -> Option<Known>,
     ) -> Self {
-        let mut accounts: Vec<&ProviderAccount> = accounts.iter().filter(|a| !a.held).collect();
+        let mut accounts: Vec<&ProviderAccount> = accounts.iter().collect();
         accounts.sort_by_key(|a| (a.made_at, a.id.0));
         let mut known = known;
         let known = accounts

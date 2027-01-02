@@ -85,6 +85,18 @@ pub enum DeviceKind {
     Program,
 }
 
+/// The system a device runs, as it says itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum System {
+    Mac,
+    Windows,
+    Linux,
+    Iphone,
+    Android,
+}
+
 /// A device that is a program and not the app: the person is told of it where they work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -107,6 +119,14 @@ pub struct DeviceSession {
     pub made_at: i64,
     /// The one that is asking.
     pub current: bool,
+    /// A new device: until when passwords and connected accounts are closed to it. Milliseconds since 1970.
+    #[ts(type = "number | null")]
+    pub held_until: Option<i64>,
+    /// Of one that is held: the system it says it runs.
+    pub system: Option<System>,
+    /// Of one that is held: whether it got in from the network that whoever asks is on now. Nothing when the server
+    /// cannot tell.
+    pub same_network: Option<bool>,
 }
 
 /// A computer that is still let in.
@@ -124,7 +144,7 @@ pub struct SignedOut {
     pub computers: Vec<LetIn>,
 }
 
-/// What a person sees of their own account.
+/// What a person sees of their own account, from one of their devices.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Account {
@@ -132,40 +152,23 @@ pub struct Account {
     pub name: String,
     pub email: String,
     pub passkeys: u32,
-    /// Nothing when the server has no outside accounts.
-    pub outside: Option<OutsideAccount>,
+    /// Only the computer the server runs on lets this person in: there is no account to enter from elsewhere.
+    pub local: bool,
     /// Recovery codes never used; nothing while none were ever made.
     pub codes_left: Option<u32>,
-    /// Somebody asked to come back by mail and waits: every device says so and can say it was not them.
-    pub asked_back: Option<AskedBack>,
-    /// Until when the vault of before is closed, after coming back by mail. Milliseconds since 1970.
-    #[ts(type = "number | null")]
-    pub held_until: Option<i64>,
     /// When a recovery code was used, in the last week. Milliseconds since 1970.
     #[ts(type = "number | null")]
     pub code_used_at: Option<i64>,
-}
-
-/// A request to come back by mail that waits. Times are milliseconds since 1970.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct AskedBack {
-    #[ts(type = "number")]
-    pub asked_at: i64,
-    /// When its link leaves.
-    #[ts(type = "number")]
-    pub ready_at: i64,
-    /// From where it was asked.
-    pub address: String,
-    pub browser: Option<String>,
-}
-
-/// The provider of outside accounts of a server, and whether this account is joined to one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct OutsideAccount {
-    pub provider: String,
-    pub joined: bool,
+    /// This device is new: until when passwords and connected accounts are closed to it. Milliseconds since 1970.
+    #[ts(type = "number | null")]
+    pub held_until: Option<i64>,
+    /// While this device is held: whether another of the person's can say yes to it now.
+    pub another: bool,
+    /// New devices that wait for a yes, when this one may give it.
+    pub waiting: Vec<DeviceSession>,
+    /// When a fingerprint was last added from another device, if it was in the last week, in milliseconds since 1970.
+    #[ts(type = "number | null")]
+    pub finger_added_at: Option<i64>,
 }
 
 /// What the app sends to turn the code it got back from the browser into a session. `verifier` is the secret whose
@@ -202,6 +205,121 @@ pub struct EnterAsOwner {
 pub struct NewSession {
     pub token: String,
     pub account: AccountId,
+}
+
+/// The ways a server offers to get in, asked before anybody is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WaysIn {
+    /// Six numbers by mail.
+    pub mail: bool,
+    /// The outside accounts, by what the provider is called, such as "Google".
+    pub outside: Option<String>,
+}
+
+/// Asks for the six numbers. `challenge` is the SHA-256, in URL-safe base64, of the secret of the app that asks: only
+/// it can type them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AskNumbers {
+    pub email: String,
+    pub challenge: String,
+    /// Of the mail, `it` or `en`.
+    pub language: String,
+}
+
+/// What proves the mailbox of whoever enters.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Proof {
+    /// The six numbers mailed to them.
+    Numbers(String),
+    /// The code the browser brought back from the outside provider.
+    Outside(String),
+}
+
+/// Getting in with the mail or an outside account.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Enter {
+    pub proof: Proof,
+    /// The secret behind the challenge the numbers or the journey outside were asked with.
+    pub verifier: String,
+    /// Of a new person, asked only when nothing else says it.
+    pub name: Option<String>,
+    /// How the person's other devices will call this one.
+    pub device: String,
+    pub kind: DeviceKind,
+    /// The system it runs, for the question to the devices of before.
+    pub system: Option<System>,
+    /// The invitation whose link opened the app.
+    pub invite: Option<String>,
+    /// What this device was given when it signed itself out.
+    pub known: Option<String>,
+    /// Of a new account's mails, `it` or `en`.
+    pub language: String,
+}
+
+/// What getting in came to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Entered {
+    In {
+        token: String,
+        account: AccountId,
+        /// The team whose invitation was taken on the way in.
+        team: Option<String>,
+        /// The invitation was left as it is: it is offered once this device may take it.
+        waits: bool,
+    },
+    /// A new person: their name is asked.
+    Name,
+}
+
+/// What whoever holds the link of an invitation is shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Invitation {
+    pub email: String,
+    /// The team, when it is to one.
+    pub team: Option<String>,
+    /// Who invited into the team.
+    pub by: Option<String>,
+}
+
+/// An invitation taken by whoever is in already.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Joined {
+    pub team: Option<String>,
+}
+
+/// The word a device keeps after signing itself out, to come back as it left.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Left {
+    pub device: String,
+}
+
+/// Six numbers, or the code of a saved fingerprint, typed or brought back.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Code {
+    pub code: String,
+}
+
+/// A fingerprint kept for an account, as the passkey it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Passkey {
+    /// In URL-safe base64.
+    pub id: String,
+    /// Milliseconds since 1970.
+    #[ts(type = "number")]
+    pub made_at: i64,
+    #[ts(type = "number | null")]
+    pub used_at: Option<i64>,
+}
+
+/// Recovery codes, shown once.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Codes {
+    pub codes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -818,6 +936,9 @@ pub enum ToDevice {
         #[serde(default)]
         programs: Vec<ProgramDevice>,
     },
+    /// A device of the person is new and waits for a yes, or no longer does: what is said of the account is read
+    /// again.
+    Devices,
     /// Something this app is too old to understand. It is ignored.
     #[serde(other)]
     Unknown,
@@ -863,6 +984,8 @@ pub enum Refusal {
     Later,
     /// The request was answered already: its `Closed` event says from where.
     Answered,
+    /// This device is new: it reads, and does not put agents to work until a device from before says yes.
+    Held,
 }
 
 /// The code a WebSocket is closed with when its account has too many connections: this one was the oldest, or the

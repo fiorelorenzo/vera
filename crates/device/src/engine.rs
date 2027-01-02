@@ -151,6 +151,8 @@ pub(crate) struct Engine {
     /// The list as the page has it, nothing when somebody new listens.
     listed: Option<Listing>,
     connection: watch::Sender<Connection>,
+    /// Counts the times the server said that the person's devices changed.
+    devices: watch::Sender<u32>,
     /// The line to the server, once it has said `Welcome`.
     out: Option<Out>,
     welcoming: Option<Welcoming>,
@@ -182,7 +184,11 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    pub fn load(store: Store, connection: watch::Sender<Connection>) -> Result<Self, Error> {
+    pub fn load(
+        store: Store,
+        connection: watch::Sender<Connection>,
+        devices: watch::Sender<u32>,
+    ) -> Result<Self, Error> {
         let chats = store
             .conversations()?
             .into_iter()
@@ -221,6 +227,7 @@ impl Engine {
             lists: Vec::new(),
             listed: None,
             connection,
+            devices,
             out: None,
             welcoming: None,
             reading: HashMap::new(),
@@ -755,6 +762,10 @@ impl Engine {
                         programs,
                     };
                     self.store.write(|copy| copy.team(&self.team))
+                }
+                ToDevice::Devices => {
+                    self.devices.send_modify(|times| *times += 1);
+                    Ok(())
                 }
                 ToDevice::Unknown => Ok(()),
             },

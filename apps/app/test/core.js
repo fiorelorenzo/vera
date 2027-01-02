@@ -18,21 +18,34 @@
 			name: "Luca Ferri",
 			email: "luca@example.com",
 			passkeys: 2,
-			outside: { provider: "Google", joined: false },
+			local: false,
 			codes_left: 8,
-			asked_back: null,
-			held_until: null,
 			code_used_at: null,
+			held_until: null,
+			another: false,
+			waiting: [],
+			finger_added_at: null,
 		},
+		/* What the way in of the server offers, and what this device remembers. */
+		entrance: { mail: true, outside: "Google", finger: null, numbers_sent_to: null },
+		passkeys: [],
 		devices: [
-			{ id: "d1", name: "studio", kind: "desktop", used_at: Date.now(), made_at: 0, current: true },
-			{ id: "d2", name: "iPhone", kind: "phone", used_at: Date.now() - 172800000, made_at: 0, current: false },
+			{ id: "d1", name: "studio", kind: "desktop", used_at: Date.now(), made_at: 0, current: true, held_until: null },
+			{
+				id: "d2",
+				name: "iPhone",
+				kind: "phone",
+				used_at: Date.now() - 172800000,
+				made_at: 0,
+				current: false,
+				held_until: null,
+			},
 		],
 		/* The computers each device had let in, and the codes computers are showing. */
 		letIn: {},
 		codes: {},
 		computers: [],
-		todo: { pending: [], kept: 0 },
+		todo: { pending: [], kept: 0, account: 0, invited: false, joined: null },
 		/* Model accounts: what the server lists, what each plan has left, and the sign-ins the core follows. */
 		providers: [],
 		accounts: [],
@@ -326,13 +339,68 @@
 			if (name) state.owner = { is: "known", name };
 			access({ is: "signed_in" });
 		},
+		/* The way in: the numbers that work are 123456, and `newcomer` says the person is asked their name. */
+		entrance: () => state.entrance,
+		invitation: () => state.invitation ?? null,
+		accept_invitation: () => {
+			state.todo = { ...state.todo, invited: false, joined: state.invitation.team };
+			stands();
+		},
+		forget_invitation: () => {
+			state.todo = { ...state.todo, invited: false };
+			if (state.access.is === "signed_out") access({ ...state.access, invited: false });
+			stands();
+		},
+		joined_said: () => {
+			state.todo = { ...state.todo, joined: null };
+			stands();
+		},
+		ask_numbers: ({ email }) => {
+			state.entrance = { ...state.entrance, numbers_sent_to: email };
+			save();
+		},
+		forget_numbers: () => {
+			state.entrance = { ...state.entrance, numbers_sent_to: null };
+			save();
+		},
+		type_numbers: ({ code, name }) => {
+			if (code !== "123456") throw state.typed ?? "wrong_numbers";
+			if (state.newcomer && !name) return true;
+			state.entrance = { ...state.entrance, numbers_sent_to: null };
+			access({ is: "signed_in" });
+			return false;
+		},
+		name_newcomer: () => access({ is: "signed_in" }),
 		sign_in: () => access({ is: "waiting", note: null }),
-		cancel_sign_in: () => access({ is: "signed_out", note: null }),
-		sign_out: () => access({ is: "signed_out", note: null }),
+		sign_in_outside: () => access({ is: "waiting", note: null }),
+		come_back: () => access({ is: "waiting", note: null }),
+		cancel_sign_in: () => access({ is: "signed_out", note: null, invited: false }),
+		sign_out: () => access({ is: "signed_out", note: null, invited: false }),
 		account: () => state.account_of,
-		stop_way_back: () => {
-			state.account_of.asked_back = null;
-			return null;
+		/* The fingerprint is kept in the browser: here it is there at once. */
+		save_finger: () => {
+			state.entrance = { ...state.entrance, finger: state.account_of.name };
+			state.passkeys = [...state.passkeys, { id: `p${next++}`, made_at: Date.now(), used_at: null }];
+			save();
+		},
+		passkeys: () => state.passkeys,
+		remove_passkey: ({ id }) => {
+			state.passkeys = state.passkeys.filter((p) => p.id !== id);
+			save();
+		},
+		ask_codes: () => null,
+		make_codes: ({ code }) => {
+			if (code !== "123456") throw "wrong_numbers";
+			state.account_of = { ...state.account_of, codes_left: 8 };
+			save();
+			return ["AB2C-DE3F-GH4J", "KM5N-PQ6R-ST7V", "WX8Y-Z29A-BC3D", "EF4G-HJ5K-MN6P"];
+		},
+		admit_device: ({ device }) => {
+			state.devices = state.devices.map((d) => (d.id === device ? { ...d, held_until: null } : d));
+			const waiting = state.account_of.waiting.filter((d) => d.id !== device);
+			state.account_of = { ...state.account_of, waiting };
+			state.todo = { ...state.todo, account: state.todo.account + 1 };
+			stands();
 		},
 		devices: () => state.devices,
 		watch_standing: ({ to }) => watch({ what: "standing", channel: to.id }, structuredClone(state.todo)),

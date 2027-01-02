@@ -54,16 +54,6 @@ impl Public {
         format!("{}/invite/{token}", self.origin)
     }
 
-    /// The link that lets somebody back in after the wait.
-    pub fn way_back(&self, token: &str) -> String {
-        format!("{}/way-back/new?t={token}", self.origin)
-    }
-
-    /// The link that says a request to come back was not the person's.
-    pub fn stop(&self, token: &str) -> String {
-        format!("{}/way-back/stop?t={token}", self.origin)
-    }
-
     /// Only this machine reaches it: a server for development.
     pub fn is_local(&self) -> bool {
         local(&self.url)

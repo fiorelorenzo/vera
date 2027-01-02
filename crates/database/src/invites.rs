@@ -41,9 +41,6 @@ impl Database {
         email: &str,
         role: Role,
     ) -> Result<(InviteId, String)> {
-        if self.held_since(actor).await?.is_some() {
-            return Err(Error::Held);
-        }
         let mut tx = self.seen_by(actor).await?;
         let found: Option<(String, String)> = sqlx::query_as(
             "select s.kind, m.role from space s
@@ -124,9 +121,6 @@ impl Database {
 
     /// Takes a team's invitation back: its link stops working.
     pub async fn take_back(&self, actor: AccountId, id: InviteId) -> Result<()> {
-        if self.held_since(actor).await?.is_some() {
-            return Err(Error::Held);
-        }
         let mut tx = self.seen_by(actor).await?;
         let space: Option<Uuid> = sqlx::query_scalar("select space_id from invite where id = $1")
             .bind(id.0)
@@ -139,6 +133,17 @@ impl Database {
             .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Whether an invitation waits for this address.
+    pub async fn invited(&self, email: &str) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            r#"select exists(select from invite
+                   where lower(email collate "C") = lower($1 collate "C") and expires_at > now())"#,
+        )
+        .bind(email)
+        .fetch_one(&self.gate)
+        .await?)
     }
 
     /// Takes back the invitation of an address to an account of its own. Says whether one was waiting.
@@ -200,9 +205,6 @@ impl Database {
 
 /// Takes the invitation of this token: of two at once one gets it, and the other waits for that one and finds nothing.
 pub(crate) async fn claim(tx: &mut PgConnection, token: &str) -> Result<Claimed> {
-    let gone = || Error::No(Refusal::Unknown);
-    /// The invited address, the team and the role in it, and who invited.
-    type Row = (String, Option<Uuid>, Option<String>, Option<Uuid>);
     let found: Option<Row> = sqlx::query_as(
         "delete from invite where token = $1 and expires_at > now()
          returning email, space_id, role, made_by",
@@ -210,7 +212,34 @@ pub(crate) async fn claim(tx: &mut PgConnection, token: &str) -> Result<Claimed>
     .bind(secret::hash(token).as_slice())
     .fetch_optional(&mut *tx)
     .await?;
-    let (email, space, role, by) = found.ok_or_else(gone)?;
+    let claimed = match found {
+        Some(row) => claimed(tx, row).await?,
+        None => None,
+    };
+    claimed.ok_or(Error::No(Refusal::Unknown))
+}
+
+/// Takes every invitation waiting for this address that still holds.
+pub(crate) async fn claim_all(tx: &mut PgConnection, email: &str) -> Result<Vec<Claimed>> {
+    let found: Vec<Row> = sqlx::query_as(
+        r#"delete from invite where lower(email collate "C") = lower($1 collate "C") and expires_at > now()
+         returning email, space_id, role, made_by"#,
+    )
+    .bind(email)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut all = Vec::with_capacity(found.len());
+    for row in found {
+        all.extend(claimed(tx, row).await?);
+    }
+    Ok(all)
+}
+
+/// The invited address, the team and the role in it, and who invited.
+type Row = (String, Option<Uuid>, Option<String>, Option<Uuid>);
+
+/// What a taken invitation opens, unless whoever made it may not any more.
+async fn claimed(tx: &mut PgConnection, (email, space, role, by): Row) -> Result<Option<Claimed>> {
     let space = match (space, role) {
         (Some(space), Some(role)) => {
             let role = Role::read(&role)?;
@@ -224,13 +253,13 @@ pub(crate) async fn claim(tx: &mut PgConnection, token: &str) -> Result<Claimed>
             .await?;
             let by_role = by_role.as_deref().map(Role::read).transpose()?;
             if !may_invite(by_role, SpaceKind::Team, role) {
-                return Err(gone());
+                return Ok(None);
             }
             Some((SpaceId(space), role))
         }
         _ => None,
     };
-    Ok(Claimed { email, space })
+    Ok(Some(Claimed { email, space }))
 }
 
 /// Fails unless whoever the transaction is of runs this space.

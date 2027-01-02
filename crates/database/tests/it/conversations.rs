@@ -497,8 +497,8 @@ async fn the_tables_refuse_what_the_program_forgets() {
         assert_eq!(done.rows_affected(), 0, "{write}");
     }
     drop(tx);
-    // Nobody calls the functions of the rules but who needs them. Who knows who people are has two, which remove from
-    // an account what a hold or the person's own box says.
+    // Nobody calls the functions of the rules but who needs them. Who knows who people are has one, which removes from
+    // an account what the person's own box beside a code says.
     let mut db = t.place.connect().await.unwrap();
     let open: Vec<String> = sqlx::query_scalar(
         "select proname::text from pg_proc
@@ -508,7 +508,7 @@ async fn the_tables_refuse_what_the_program_forgets() {
     .fetch_all(&mut db)
     .await
     .unwrap();
-    assert_eq!(open, ["release_hold", "remove_every_way"]);
+    assert_eq!(open, ["remove_every_way"]);
     // Who knows who people are cannot read what they write.
     let gate = t.place.clone().username("vera_gate");
     let mut db = gate.password(&t.passwords.gate).connect().await.unwrap();

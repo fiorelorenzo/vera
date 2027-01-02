@@ -33,9 +33,9 @@ As of 2 January 2027, on `main`. There are no releases.
 
 | State | Parts |
 | -- | -- |
-| Built | Getting in on one's own Mac with a name and no account; server with accounts, invitations, passkeys, devices and recovery; the ordered event log with row-level security; the vault, with its master key in a file; sign-in to the providers of omp that a server can hold; the runner joined to a server on macOS and Linux, behind a wall that keeps Vera's own server and services out of reach; omp 19.9.1; permission modes; the desktop app (getting in, Today, chats and jobs, steps, permissions and questions, search, devices, model accounts, new agent); install, update and removal on one Mac, with an optional signature; `vera-line` for development |
+| Built | Getting in on one's own Mac with a name and no account; server with accounts, invitations, getting in from inside the app with six numbers by mail or an outside account, the fingerprint, devices and recovery codes; the ordered event log with row-level security; the vault, with its master key in a file; sign-in to the providers of omp that a server can hold; the runner joined to a server on macOS and Linux, behind a wall that keeps Vera's own server and services out of reach; omp 19.9.1; permission modes; the desktop app (getting in with or without an account, the yes to a new device, Today, chats and jobs, steps, permissions and questions, search, devices, model accounts, new agent); install, update and removal on one Mac, with an optional signature; `vera-line` for development |
 | Being built | A live first screen; animated waiting; a model for each kind of work |
-| Not built | Making an account inside the app with Google or a code by mail, proposing it to whoever has none, and the new way back in (decided on 2 January); hosting on Azure, cloud computers and the agent's browser (tried in `spikes/` only), the app on a phone as a product, a wall on Windows, the settings pages beyond those named above, mini apps, the assistant's connections to mail and calendar, team screens, projects and cards, signed downloads |
+| Not built | Opening a new device with a code shown by the old phone, and proposing an account to whoever has none (both decided on 2 January); hosting on Azure, cloud computers and the agent's browser (tried in `spikes/` only), the app on a phone as a product, a wall on Windows, the settings pages beyond those named above, mini apps, the assistant's connections to mail and calendar, team screens, projects and cards, signed downloads |
 
 ## Principles
 
@@ -226,9 +226,11 @@ What each system holds is in the documentation of `vera-runner`, and the summary
 
 ### Getting in, and back in
 
-Today the first person is invited, makes a passkey in the browser and the app signs in through it. Somebody who lost every way in uses the codes they kept, or a mail with a wait of 24 hours during which any device can stop it. By mail alone, all devices are signed out, computers join again, and the vault and the earlier model accounts stay closed for 7 days.
+The app lets a person in by itself: with an outside account through the system's browser, or with six numbers sent by mail, which only the app that asked can type and which last ten minutes and five tries. The database counts what each address is sent, for every server process: ten sets a day for whoever asks to get in, and five more, counted by account, for a person who is in. An account is made only for an invited address. The server answers a request for numbers the same way whether the address has an account or not.
 
-Decided on 2 January and not built: the account is made inside the app with Google or six numbers by mail; on a Mac one may start with a name only and no account; a new device or a person who lost everything is in at once with the mail or Google, and passwords and connected accounts stay closed until a device from before says yes, or for 7 days. This replaces the waits above when it is built.
+Whoever reads the mail of a person can get in, so a new device of a known account is held for seven days: its session reads and writes, and the server refuses it what is delicate, agents and invitations included. A device that is not held can lift the hold or sign it out, and the account's mailbox is told. A fingerprint (a passkey, kept on the device through the browser) and a recovery code are not the mailbox, and hold nothing. With the box beside it, a recovery code also removes every other way in, device and computer.
+
+Decided on 2 January and not built: a code shown by a device from before, framed by the new one, and an account proposed later to whoever started without one.
 
 On an install of one Mac the app gets in by a socket that only its person opens. `vera-line`, for who develops Vera, takes the same door, into an account that is there already and never making one. Such a program is its own kind of device: the person's other devices are told as soon as it is let in or out, and Today says so.
 
