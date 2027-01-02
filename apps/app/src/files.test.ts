@@ -163,7 +163,8 @@ test("that the files could not be got back is said until something is sent", asy
 	await has(page, line);
 	await page.type(field, "Intanto ciao");
 	await page.keyboard.press("Enter");
-	await page.waitForFunction((line) => !document.body.innerText.includes(line), {}, line);
+	// What is read aloud keeps the last thing it said: the line is looked for in the screen.
+	await page.waitForFunction((line) => !document.querySelector("main")?.innerText.includes(line), {}, line);
 	await page.done();
 }, 60_000);
 
