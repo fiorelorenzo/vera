@@ -50,8 +50,10 @@ export function facts(provider: string, credential: AuthCredential): Facts {
 export type Verdict = {
 	/** It refused the access: the server renews, or marks the account lost. */
 	rejected?: true;
-	/** Its limit is reached until then. */
+	/** Its limit is reached until then, as omp's store holds it: a guess where the provider gave no hour. */
 	limitedUntil?: number;
+	/** When the window the provider refused at starts again, where it says so in a header of its own. */
+	resetsAt?: number;
 };
 
 /** omp's credential storage holding this one account. It never renews: the server does, one at a time. */

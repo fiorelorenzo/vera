@@ -16,6 +16,7 @@ import {
 	sendNow,
 	setFolder,
 	setMode,
+	stopPaying,
 	stop as stopWork,
 	takeBack,
 	type Work,
@@ -70,6 +71,7 @@ const all = words({
 		write: "Scrivi un messaggio",
 		writeWorking: "Scrivi per correggere il lavoro",
 		writeLater: "Scrivi per dopo",
+		writeWaiting: "Scrivi: parte quando il lavoro riparte",
 		catching: "Sto recuperando i messaggi",
 		reading: "Apro la conversazione…",
 		retry: "Riprova",
@@ -84,6 +86,9 @@ const all = words({
 		close: "Chiudi avviso",
 		after: "Quando finisce",
 		stop: "Ferma il lavoro",
+		dontRestart: "Non ripartire",
+		paying: "Qui continua a consumo, quando il piano è finito.",
+		stopPaying: "Smetti",
 		stopLeaving: "Richiesta di fermare in invio",
 		stopOffline: "Il lavoro si ferma quando torna la connessione. Per ora continua.",
 		missed: "Il lavoro era già finito: non c'era niente da fermare.",
@@ -112,6 +117,7 @@ const all = words({
 		write: "Write a message",
 		writeWorking: "Write to correct the work",
 		writeLater: "Write for later",
+		writeWaiting: "Write: it goes when the work restarts",
 		catching: "Fetching the messages",
 		reading: "Opening the conversation…",
 		retry: "Retry",
@@ -126,6 +132,9 @@ const all = words({
 		close: "Close the notice",
 		after: "When it finishes",
 		stop: "Stop the work",
+		dontRestart: "Do not restart",
+		paying: "This goes on paid by use when the plan is used up.",
+		stopPaying: "Stop that",
 		stopLeaving: "Sending the request to stop",
 		stopOffline: "The work stops when the connection is back. For now it goes on.",
 		missed: "The work had already finished: there was nothing to stop.",
@@ -300,7 +309,9 @@ export function Talk({
 			announce(say.notDone);
 		});
 	};
-	const stoppable = !gone && !!agent && yours && (working || !!waitsFor);
+	// One that waits for its plan starts again by itself unless it is stopped.
+	const waiting = listed?.resumes_at != null;
+	const stoppable = !gone && !!agent && yours && (working || !!waitsFor || waiting);
 	const stop = () => {
 		// One is enough: each one asked is written down.
 		if (going.stop || stopAsked !== undefined) return;
@@ -367,6 +378,7 @@ export function Talk({
 		offline,
 		yours,
 		openModels: onModels,
+		resumesAt: listed?.resumes_at ?? null,
 	});
 	const standing = standingOf(work, state, working);
 	const waitingSteps = work
@@ -382,7 +394,9 @@ export function Talk({
 		[waitingSteps, running],
 	);
 	const [later, setLater] = useState<"now" | "after">("now");
-	const queued = stoppable && later === "after";
+	// With nothing at work, what is written waits with the job: there is nothing to correct and nothing to queue after.
+	const steering = stoppable && !waiting;
+	const queued = steering && later === "after";
 	const rewrite = (back: Returned) => {
 		if (gone) onRewriteAsNew(back);
 		else drafts.reclaim(id, back.text, back.asked).catch(() => {});
@@ -518,6 +532,15 @@ export function Talk({
 							</Notice>
 						)}
 						{foot}
+						{/* The yes given here is seen here, and taken back here. */}
+						{!gone && yours && listed?.paying && (
+							<p className={look.quiet} data-paying="">
+								{say.paying}{" "}
+								<Button kind="quiet" onClick={() => act(stopPaying(id))}>
+									{say.stopPaying}
+								</Button>
+							</p>
+						)}
 						{!gone && folder && (
 							<FolderChip
 								path={folder.path}
@@ -530,11 +553,13 @@ export function Talk({
 								drafts={drafts}
 								field={id}
 								limits={limits}
-								placeholder={queued ? say.writeLater : stoppable ? say.writeWorking : say.write}
+								placeholder={
+									waiting ? say.writeWaiting : queued ? say.writeLater : stoppable ? say.writeWorking : say.write
+								}
 								stop={
 									stoppable
 										? {
-												label: say.stop,
+												label: waiting ? say.dontRestart : say.stop,
 												shortcut: STOP_KEYS,
 												onStop: stop,
 												busy: going.stop || stopAsked !== undefined,
@@ -561,7 +586,7 @@ export function Talk({
 											/>
 										)}
 										{/* While the agent works, words can wait until it has finished. */}
-										{stoppable && (
+										{steering && (
 											<IconButton
 												icon="clock"
 												label={say.after}

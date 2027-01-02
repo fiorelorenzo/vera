@@ -1,4 +1,5 @@
 import {
+	type Agent,
 	type Failure,
 	type ModelAccount,
 	type ModelLimit,
@@ -20,6 +21,7 @@ import {
 	teamPlans,
 	watchModelSignIns,
 } from "@vera/client";
+import { called, FIRST } from "@vera/conversation";
 import {
 	announce,
 	Button,
@@ -41,8 +43,9 @@ import {
 	words,
 } from "@vera/ui";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Choices } from "./Choices";
 import { failureOf, failures } from "./failures";
-import { logoOf } from "./logos";
+import { Mark } from "./Mark";
 import look from "./Models.module.css";
 import { SettingNote, SignIn } from "./SignIns";
 
@@ -52,7 +55,7 @@ const all = words({
 		accounts: "I tuoi account",
 		loading: "Carico i tuoi account…",
 		retry: "Riprova",
-		none: "Nessun account collegato. Collegane uno qui sotto.",
+		none: "Nessun account collegato. Prima collegane uno qui sotto: poi scegli i modelli di ogni lavoro.",
 		works: "Funziona",
 		expired: "Accesso scaduto",
 		limited: "Limite raggiunto",
@@ -72,6 +75,27 @@ const all = words({
 		resetsOn: (day: string) => `riparte ${day}`,
 		hours: plural({ one: "{n} ora", other: "{n} ore" }),
 		days: plural({ one: "{n} giorno", other: "{n} giorni" }),
+		/* The limits omp names by words and not by a window of time. */
+		named: {
+			"Spend cap": "Tetto di spesa",
+			Spend: "Spesa",
+			Subscription: "Abbonamento",
+			"Plan Period": "Periodo del piano",
+			"Credit balance": "Credito rimasto",
+			"Prepaid credit": "Credito prepagato",
+			"Bundled credits": "Crediti inclusi",
+			"Overage credits": "Crediti oltre il piano",
+			"Daily Quota": "Quota del giorno",
+			"Daily free": "Uso gratuito del giorno",
+			Monthly: "Mese",
+			"Monthly allowance": "Quota del mese",
+			"Personal Usage": "Consumo personale",
+			"On-demand": "A richiesta",
+			"On-Demand Usage": "Consumo a richiesta",
+			"Claude Extra Usage": "Consumo extra di Claude",
+			"Premium Requests": "Richieste premium",
+			Concurrency: "Richieste insieme",
+		} as Record<string, string>,
 		rename: "Rinomina",
 		remove: "Scollega",
 		renameTitle: "Dai un nome all'account",
@@ -114,7 +138,7 @@ const all = words({
 		accounts: "Your accounts",
 		loading: "Loading your accounts…",
 		retry: "Retry",
-		none: "No account connected. Connect one below.",
+		none: "No account connected. First connect one below: then you choose the models for each kind of work.",
 		works: "Working",
 		expired: "Sign-in expired",
 		limited: "Limit reached",
@@ -131,6 +155,7 @@ const all = words({
 		resetsOn: (day: string) => `starts again ${day}`,
 		hours: plural({ one: "{n} hour", other: "{n} hours" }),
 		days: plural({ one: "{n} day", other: "{n} days" }),
+		named: {} as Record<string, string>,
 		rename: "Rename",
 		remove: "Disconnect",
 		renameTitle: "Name this account",
@@ -212,18 +237,6 @@ const reasons = words<Record<string, string>>({
 	},
 });
 
-/** The providers a person most likely looks for first, as the prototype shows and names them: a shortcut, not the
- * list. */
-const FIRST = [
-	{ provider: "anthropic", name: "Claude" },
-	{ provider: "openai-codex", name: "ChatGPT" },
-	{ provider: "google-ai-ultra", name: "Gemini" },
-	{ provider: "github-copilot", name: "Copilot" },
-];
-
-/** What a provider is called where one line is read: its own short name, where the prototype has one. */
-const called = (provider: string, name: string) => FIRST.find((first) => first.provider === provider)?.name ?? name;
-
 /** The longest name of an account the server takes. */
 const LONGEST_NAME = 60;
 
@@ -233,7 +246,15 @@ type Problem = { where: "accounts" | "connect" | "teams"; why: Failure };
 type Start = { way: string; replaces: string | null };
 
 /** Models and accounts: what the person has connected, what they can connect, and their yes for a team. */
-export function Models({ spaces, team }: { spaces: readonly Space[]; team?: SpaceId | undefined }) {
+export function Models({
+	spaces,
+	agents,
+	team,
+}: {
+	spaces: readonly Space[];
+	agents: readonly Agent[];
+	team?: SpaceId | undefined;
+}) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const kind = useWords(kinds);
@@ -399,6 +420,11 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 			{reading && <Skeleton of="rows" label={say.loading} long={{ action: { label: say.retry, onAct: load } }} />}
 			{!reading && accounts && (
 				<>
+					<Choices
+						agents={agents}
+						connected={accounts.length > 0}
+						changed={accounts.map((a) => `${a.id} ${a.state}`).join()}
+					/>
 					<section aria-labelledby="accounts">
 						<h3 id="accounts">{say.accounts}</h3>
 						{problem?.where === "accounts" && <Notice tone="warning">{said[problem.why]}</Notice>}
@@ -551,22 +577,6 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 	);
 }
 
-/** The first letters of a provider, where a logo would be. */
-function Mark({ provider, name }: { provider: string; name: string }) {
-	const logo = logoOf(provider);
-	return (
-		<span className={look.mark} aria-hidden="true">
-			{!logo ? (
-				name.slice(0, 2)
-			) : logo.colour ? (
-				<img src={logo.src} alt="" />
-			) : (
-				<i style={{ maskImage: `url("${logo.src}")`, WebkitMaskImage: `url("${logo.src}")` }} />
-			)}
-		</span>
-	);
-}
-
 /** One account, with what is left of its use where the provider says it. */
 function Account({
 	account,
@@ -669,16 +679,17 @@ function Limit({ limit }: { limit: ModelLimit }) {
 	const window = limit.window?.match(WINDOW);
 	// What is in brackets says which models the window counts.
 	const models = limit.label.match(/\(([^)]+)\)$/)?.[1];
-	const name = window
+	const known = window
 		? `${(window[2]?.toLowerCase() === "hour" ? say.hours : say.days)(Number(window[1]))}${models ? ` (${models})` : ""}`
-		: limit.label;
+		: say.named[limit.label];
+	const name = known ?? limit.label;
 	const used = limit.used === null ? undefined : Math.round(limit.used * 100);
 	const resetting = useResetting();
 	return (
 		<div className={look.limit}>
 			<div>
 				<span>
-					<span {...(window ? {} : { lang: "en" })}>{name}</span>
+					<span {...(known ? {} : { lang: "en" })}>{name}</span>
 					{used !== undefined && `, ${format.number(used)}%`}
 				</span>
 				{limit.resets_at !== null && <span>{resetting(limit.resets_at)}</span>}

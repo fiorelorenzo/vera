@@ -75,6 +75,11 @@ impl Database {
             tx.commit().await?;
             return Ok(());
         }
+        // A stopped job goes on only when its person says so, not when its plan restarts.
+        sqlx::query("update conversation set resumes_at = null, limit_back = null where id = $1")
+            .bind(conversation.0)
+            .execute(&mut *tx)
+            .await?;
         append(&mut tx, conversation, &What::Stop { by: me }).await?;
         // Not given to the computer from now on. One it has may have been read already: it says so, and stays marked as
         // sent so that taking it back asks the computer.

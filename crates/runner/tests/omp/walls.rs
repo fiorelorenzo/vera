@@ -815,7 +815,6 @@ async fn no_job_opens_the_owners_socket_even_in_yolo() {
         conversation,
         vera_runner::Permissions {
             mode: vera_runner::Mode::Yolo,
-            model: None,
         },
     );
     let looks = crate::permission::Looks::start().await;
@@ -1347,7 +1346,6 @@ async fn yolo_opens_what_is_near_but_for_mail() {
         conversation,
         vera_runner::Permissions {
             mode: vera_runner::Mode::Yolo,
-            model: None,
         },
     );
     let looks = crate::permission::Looks::start().await;
@@ -1733,7 +1731,7 @@ async fn no_job_reaches_veras_own_server_and_services() {
     ] {
         let case = format!("{mode:?} {reach:?}");
         let conversation = ConversationId::new();
-        engine.permit(conversation, vera_runner::Permissions { mode, model: None });
+        engine.permit(conversation, vera_runner::Permissions { mode });
         let mut job = Job {
             reach,
             in_place: true,

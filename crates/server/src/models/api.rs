@@ -239,45 +239,6 @@ pub async fn usage(
     Ok(Json(usage.map_err(no_service)?))
 }
 
-/// Every model of the person's accounts that can be used now, as `provider/model`. An account that cannot say is left
-/// out.
-pub(crate) async fn offered(app: &App, me: &vera_database::Session) -> Vec<String> {
-    let Ok(models) = models_of(app) else {
-        return Vec::new();
-    };
-    let accounts = app
-        .db
-        .provider_accounts(me.account)
-        .await
-        .unwrap_or_default();
-    let mut all = Vec::new();
-    for account in accounts {
-        let Ok((account, credential)) = ready(app, &models, me, account.id.0).await else {
-            continue;
-        };
-        let listed = models
-            .service
-            .models(
-                me.account,
-                account.id,
-                &account.provider,
-                credential.expose(),
-            )
-            .await;
-        let Ok(listed) = listed.inspect_err(|error| tracing::warn!("{error:#}")) else {
-            continue;
-        };
-        for model in listed.as_array().into_iter().flatten() {
-            if let Some(id) = model["id"].as_str() {
-                all.push(format!("{}/{id}", account.provider));
-            }
-        }
-    }
-    all.sort_unstable();
-    all.dedup();
-    all
-}
-
 /// The models of one connected account, for the pages that choose them.
 pub async fn models(
     State(app): State<App>,

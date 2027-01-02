@@ -7,7 +7,7 @@ import {
 	type Returned,
 	type Space,
 } from "@vera/client";
-import { MODE_ICONS, Refused } from "@vera/conversation";
+import { MODE_ICONS, Refused, useRestarts } from "@vera/conversation";
 import { Face, type FaceState, Icon, IconButton, List, plural, Row, useFormats, useWords, words } from "@vera/ui";
 import { memo } from "react";
 import type { Field } from "./drafts";
@@ -68,6 +68,8 @@ const all = words({
 /** How the face of the agent says where its work stands. */
 export const FACE: Record<NonNullable<Listed["stands"]>, FaceState> = {
 	asks: "waiting",
+	// It rests until the plan restarts: nothing is asked of anybody.
+	waits: "asleep",
 	working: "working",
 	done: "done",
 	stopped: "stopped",
@@ -107,6 +109,7 @@ export const Jobs = memo(function Jobs({
 }) {
 	const say = useWords(all);
 	const format = useFormats();
+	const restarts = useRestarts();
 	const here = new Set(list.conversations.map((talk) => talk.id));
 	// What was refused with its conversation has no other place to be shown.
 	const homeless = list.returned.filter((returned) => !here.has(returned.conversation));
@@ -124,9 +127,11 @@ export const Jobs = memo(function Jobs({
 							? say.unsent(talk.unsent)
 							: drafted.has(talk.id)
 								? say.draft
-								: talk.stands
-									? say[talk.stands]
-									: undefined;
+								: talk.stands === "waits"
+									? restarts(Number(talk.resumes_at))
+									: talk.stands
+										? say[talk.stands]
+										: undefined;
 		// Where it runs, and that it waits for a computer that is off.
 		const where = talk.computer && (talk.computer.on ? talk.computer.name : `${talk.computer.name}, ${say.off}`);
 		const detail = [state, where].filter(Boolean).join(" · ");
@@ -193,7 +198,11 @@ export const Jobs = memo(function Jobs({
 	const groups = withAgent.length
 		? [
 				{ key: "you", name: say.forYou, talks: mine.filter(needs) },
-				{ key: "running", name: say.inProgress, talks: mine.filter((talk) => talk.stands === "working") },
+				{
+					key: "running",
+					name: say.inProgress,
+					talks: mine.filter((talk) => talk.stands === "working" || talk.stands === "waits"),
+				},
 				{ key: "finished", name: say.finished, talks: mine.filter((talk) => talk.stands === "done") },
 				// Not sent yet, or nothing said of them: not finished.
 				{ key: "other", name: say.other, talks: mine.filter((talk) => !talk.stands) },

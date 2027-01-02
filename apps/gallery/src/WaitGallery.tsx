@@ -74,6 +74,8 @@ const live: Live = {
 		leave: async () => {},
 		openStep: async () => null,
 		stopRunning: async () => {},
+		goOnPaid: async () => {},
+		stopWaiting: async () => {},
 	},
 	agent: ELIA.name,
 	look: ELIA.look,
@@ -87,6 +89,8 @@ const live: Live = {
 	tasks: new Map(),
 	behind: [],
 	stopping: new Set(),
+	stopped: undefined,
+	resumesAt: null,
 };
 
 const work = (n: number, did: object): Work => ({ n, at: 0, after: null, ...did }) as Work;

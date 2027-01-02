@@ -21,8 +21,8 @@ use vera_domain::person;
 use vera_protocol::{
     Account, AccountId, Approve, Approved, AskJoin, Code, Codes, ComputerId, DeviceKind,
     DeviceSession, Exchange, Invite, InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Left,
-    Missing, NewSession, Page, Passkey, PendingInvite, PermissionSettings, Permissions, Refusal,
-    SessionId, SignedOut, SpaceId, Unshare,
+    Missing, NewSession, Page, Passkey, PendingInvite, Permissions, Refusal, SessionId, SignedOut,
+    SpaceId, Unshare,
 };
 
 /// Whoever holds the token of a session.
@@ -77,18 +77,12 @@ pub async fn exchange(
     Ok(Json(NewSession { token, account }))
 }
 
-/// What new conversations of the person take, and the models that can decide in auto.
+/// What new conversations of the person take.
 pub async fn permissions(
     State(app): State<App>,
     Signed(me): Signed,
-) -> Result<Json<PermissionSettings>, Fail> {
-    let defaults = app.db.permission_defaults(me.account).await?;
-    // Asking the accounts which models they have uses them.
-    let models = match me.held_until {
-        Some(_) => Vec::new(),
-        None => crate::models::offered(&app, &me).await,
-    };
-    Ok(Json(PermissionSettings { defaults, models }))
+) -> Result<Json<Permissions>, Fail> {
+    Ok(Json(app.db.permission_defaults(me.account).await?))
 }
 
 pub async fn set_permissions(

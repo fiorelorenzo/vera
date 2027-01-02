@@ -22,7 +22,8 @@ use tokio::{runtime::Runtime, time};
 use uuid::Uuid;
 use vera_device::{Failure, Gate, Settings, SigningIn, Started, Vault};
 use vera_protocol::{
-    ConversationId, DeviceKind, Notice, SignInStatus, SignInTyped, SpaceId, StartSignIn,
+    AgentId, ConversationId, DeviceKind, ModelChoice, Notice, SignInStatus, SignInTyped, SpaceId,
+    StartSignIn,
 };
 
 /// A keychain in memory, which outlives the apps opened over it.
@@ -296,6 +297,21 @@ async fn invoke(State(bridge): State<Bridge>, Json(asked): Json<Asked>) -> Json<
                     .await,
             ),
             "remove_model_account" => answered(gate.remove_model_account(given(&args, "id")).await),
+            "model_choices" => answered(gate.model_choices(given(&args, "agent")).await),
+            "set_model_choice" => {
+                let choice: ModelChoice = given(&args, "choice");
+                answered(gate.set_model_choice(given(&args, "agent"), &choice).await)
+            }
+            "set_paid_goes_on" => answered(gate.set_paid_goes_on(given(&args, "on")).await),
+            "stop_paying" => answered(gate.stop_paying(given(&args, "conversation")).await),
+            "go_on_job" => answered(
+                gate.go_on_job(given(&args, "conversation"), given(&args, "always"))
+                    .await,
+            ),
+            "forget_model_choice" => answered(
+                gate.forget_model_choice(given::<AgentId>(&args, "agent"))
+                    .await,
+            ),
             "team_plans" => answered(gate.team_plans().await),
             "set_team_plan" => answered(
                 gate.set_team_plan(given::<SpaceId>(&args, "space"), given(&args, "yes"))
