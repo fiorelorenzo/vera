@@ -9,6 +9,7 @@ import {
 	openStep,
 	type RequestId,
 	stopRunning,
+	stop as stopWork,
 	type Work,
 	type WorkState,
 } from "@vera/client";
@@ -61,6 +62,7 @@ export function useLive(
 			openStep: (step) => openStep(conversation, step),
 			stopRunning: (running) => stopRunning(conversation, running),
 			goOnPaid: (always) => goOnJob(conversation, always),
+			stopWaiting: () => stopWork(conversation),
 		}),
 		[conversation],
 	);

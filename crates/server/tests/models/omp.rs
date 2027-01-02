@@ -640,7 +640,8 @@ async fn waits(world: &World, person: &Person, conversation: ConversationId) -> 
 async fn hours_pass(world: &World) {
     let mut db = world.t.place.connect().await.unwrap();
     for query in [
-        "update conversation set resumes_at = now() + interval '2 seconds' where resumes_at is not null",
+        // Past the hour by more than the minute the jobs of one hour are spread over.
+        "update conversation set resumes_at = now() - interval '2 minutes' where resumes_at is not null",
         "update provider_account set limited_until = now() + interval '2 seconds'",
         "update event set body = regexp_replace(body, '\"back_at\":[0-9]+', '\"back_at\":1')",
     ] {

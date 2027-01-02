@@ -414,6 +414,7 @@
 			return choicesOf(agent);
 		},
 		go_on_job: () => {},
+		stop_paying: () => {},
 		set_paid_goes_on: ({ on }) => {
 			state.paidGoesOn = on;
 			save();

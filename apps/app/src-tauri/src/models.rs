@@ -85,6 +85,14 @@ pub async fn go_on_job(
 }
 
 #[tauri::command]
+pub async fn stop_paying(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+) -> Result<(), Failure> {
+    door.gate.stop_paying(conversation).await
+}
+
+#[tauri::command]
 pub async fn forget_model_choice(door: State<'_, Door>, agent: AgentId) -> Result<(), Failure> {
     door.gate.forget_model_choice(agent).await
 }

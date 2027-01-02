@@ -53,6 +53,8 @@ export const setPaidGoesOn = (on: boolean) => invoke<ModelChoices>("set_paid_goe
 /** A job that waits for its plan goes on with what is paid by use: this one, or from now on every one. */
 export const goOnJob = (conversation: ConversationId, always: boolean) =>
 	invoke<void>("go_on_job", { conversation, always });
+/** The yes of one job, taken back. */
+export const stopPaying = (conversation: ConversationId) => invoke<void>("stop_paying", { conversation });
 /** The agent takes the person's own choice again. */
 export const forgetModelChoice = (agent: AgentId) => invoke<void>("forget_model_choice", { agent });
 

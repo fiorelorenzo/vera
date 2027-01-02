@@ -186,6 +186,12 @@ impl Gate {
             .await
     }
 
+    /// The yes of one job, taken back.
+    pub async fn stop_paying(&self, conversation: ConversationId) -> Result<(), Failure> {
+        let path = format!("/api/models/jobs/{}/paid", conversation.0);
+        self.done(Method::DELETE, &path, None::<&()>).await
+    }
+
     /// The sign-ins under way and the ones that ended and were not dismissed, now and after every change.
     pub fn model_sign_ins(&self) -> watch::Receiver<Vec<SigningIn>> {
         self.following.shown.subscribe()

@@ -176,6 +176,7 @@ pub fn run() {
             models::set_model_choice,
             models::set_paid_goes_on,
             models::go_on_job,
+            models::stop_paying,
             models::forget_model_choice,
             models::watch_model_sign_ins,
             models::resume_model_sign_ins,

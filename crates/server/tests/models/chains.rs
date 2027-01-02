@@ -4,6 +4,7 @@
 use crate::look::{Computer, asked, notices, own, sql};
 use crate::world::{Person, World};
 use serde_json::{Value, json};
+use sqlx::ConnectOptions;
 use std::time::{Duration, Instant};
 use vera_protocol::{ComputerId, ConversationId, Fault, Notice, runner::Models};
 
@@ -352,5 +353,40 @@ async fn at_the_plans_limit_the_line_says_where_to_let_the_key_go_on() {
         ),
         "{said:?}"
     );
+    world.end().await;
+}
+
+/// A provider that refuses for the limit and states no time: the line promises no hour, and nothing starts by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_limit_with_no_stated_end_starts_nothing_again() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    let (computer, conversation, _) = waiting(&world, &sara).await;
+    let token = computer.new_token(conversation, None).await;
+    let given = until(&computer, conversation, |g| !g.providers.is_empty()).await;
+    world
+        .set(json!({ "failing": { "sara": { "status": 429, "retryAfter": -1 } } }))
+        .await;
+    assert_eq!(world.answered(&token, &given.chains.own[0]).await.0, 429);
+    let said = notices(&world, &sara, conversation).await;
+    assert!(
+        matches!(
+            said.as_slice(),
+            [Notice::Account {
+                fault: Fault::Limited { back_at: None },
+                ..
+            }]
+        ),
+        "{said:?}"
+    );
+    let waits: bool = sqlx::query_scalar(
+        "select limit_back is not null or resumes_at is not null from conversation where id = $1",
+    )
+    .bind(conversation.0)
+    .fetch_one(&mut world.t.place.connect().await.unwrap())
+    .await
+    .unwrap();
+    assert!(!waits);
     world.end().await;
 }

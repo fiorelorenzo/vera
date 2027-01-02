@@ -75,7 +75,9 @@ alter table conversation add column resumes_at timestamptz;
 -- When the limit reached in the turn under way ends: the job waits for it only if that turn fails.
 alter table conversation add column limit_back timestamptz;
 alter table conversation add column paid_until timestamptz;
-grant update (resumes_at, limit_back, paid_until) on conversation to vera_app;
+-- How many times in a row the job went on by itself and stopped again: past a few, it waits for its person.
+alter table conversation add column resumed smallint not null default 0;
+grant update (resumes_at, limit_back, paid_until, resumed) on conversation to vera_app;
 
 -- The money is its author's: whoever else writes in the conversation, and an agent, say nothing of it.
 create function own_money() returns trigger language plpgsql as $$
@@ -97,7 +99,7 @@ revoke execute on function tell_paid() from public;
 create trigger tell_paid after update of paid_until on conversation for each row execute function tell_paid();
 
 drop trigger tell_changed on conversation;
-create trigger tell_changed after update of title, reach, space_id, agent_id, resumes_at on conversation for each row
+create trigger tell_changed after update of title, reach, space_id, agent_id, resumes_at, paid_until on conversation for each row
 	execute function tell_conversation();
 
 -- The token of a job names the accounts of its chains and no others, and which of them a turn of the conversation has,

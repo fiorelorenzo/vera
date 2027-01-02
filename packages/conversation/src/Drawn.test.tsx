@@ -29,6 +29,7 @@ const live: Live = {
 		openStep: async () => null,
 		stopRunning: async () => {},
 		goOnPaid: async () => {},
+		stopWaiting: async () => {},
 	},
 	agent: "Elia",
 	look: { colour: "coral", character: "owl" },
@@ -109,6 +110,7 @@ const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
 		paid_off: false,
 	},
 	paid_now: { notice: "paid_now", to: "model-14" },
+	still_limited: { notice: "still_limited", tries: 13 },
 	unknown: { notice: "unknown" },
 };
 

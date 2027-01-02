@@ -472,18 +472,39 @@ describe("the choice of models", () => {
 		const page = await open(STOPPED, {});
 		await openTalk(page, "Catalogo di primavera");
 		await has(page, "Il piano Claude è finito");
-		expect(await text(page)).toContain("Riparte alle");
-		expect(await text(page)).not.toMatch(/anthropic|«|»/);
-		// The list of the jobs says the same in place of "at work", and the face rests.
-		await has(page, "Continua a consumo");
+		expect(await text(page)).toContain("Riparte da solo alle");
+		expect(await text(page)).toContain("Non devi fare niente.");
+		expect(await text(page)).not.toMatch(/anthropic|«|»|Fai così ogni volta/);
+		// Nothing that spends money stands out.
+		expect(await page.$$eval("[data-notice=account] button[class*=main]", (all) => all.length)).toBe(0);
 		await press(page, "Continua a consumo");
-		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "go_on_job"));
+		await has(page, "Fai così ogni volta");
 		expect(await calls(page, "go_on_job")).toEqual([{ conversation: "c1", always: false }]);
-		await press(page, "sempre");
+		await press(page, "Fai così ogni volta");
 		await page.waitForFunction(() => window.core.calls.filter(([name]) => name === "go_on_job").length === 2);
 		expect((await calls(page, "go_on_job"))[1]).toEqual({ conversation: "c1", always: true });
+		await page.waitForFunction(() => !document.querySelector("main")?.textContent?.includes("Fai così ogni volta"));
+		await press(page, "Non ripartire", "[data-notice=account] button");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "stop"));
+		expect(await calls(page, "stop")).toEqual([{ conversation: "c1" }]);
 		await press(page, "Scegli un altro modello");
 		await page.waitForSelector(yes);
+		await page.done();
+	}, 60_000);
+
+	test("stops a waiting job from its field and by the keys, and shows and takes back its yes", async () => {
+		const state = STOPPED.state as { conversations: { id: string }[] };
+		const paying = state.conversations.map((talk) => (talk.id === "c1" ? { ...talk, paying: true } : talk));
+		const page = await open({ state: { ...state, conversations: paying } }, {});
+		await openTalk(page, "Catalogo di primavera");
+		await page.waitForSelector('button[aria-label^="Non ripartire"]');
+		await page.keyboard.down("Control");
+		await page.keyboard.press("Period");
+		await page.keyboard.up("Control");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "stop"));
+		await press(page, "Smetti", "[data-paying] button");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "stop_paying"));
+		expect(await calls(page, "stop_paying")).toEqual([{ conversation: "c1" }]);
 		await page.done();
 	}, 60_000);
 
@@ -565,6 +586,15 @@ const STATES: Record<string, State> = {
 	"money-off": { seed: { state: models({ paidGoesOn: false, profiles: UNPAID }) } },
 	"money-on": { seed: { state: models({ paidGoesOn: true }) } },
 	"money-stopped": { seed: STOPPED, talk: "Catalogo di primavera" },
+	// After a yes for this job, the yes for every time.
+	"money-yes": {
+		seed: STOPPED,
+		talk: "Catalogo di primavera",
+		async go(page, lang) {
+			await press(page, say(lang, "Continua a consumo", "Go on, paid by use"));
+			await has(page, say(lang, "Fai così ogni volta", "Do this every time"));
+		},
+	},
 	// Where the list of the jobs is a screen of its own, it is opened.
 	"money-list": {
 		seed: STOPPED,

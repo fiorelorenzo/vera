@@ -576,6 +576,9 @@ pub struct Summary {
     #[serde(default)]
     #[ts(type = "number | null")]
     pub resumes_at: Option<i64>,
+    /// Its person said this one may go on with what is paid by use, and can take that back. Told to them alone.
+    #[serde(default)]
+    pub paying: bool,
 }
 
 fn mine() -> bool {

@@ -106,6 +106,14 @@ impl Database {
         .bind(on)
         .execute(&mut *tx)
         .await?;
+        // A no takes back every yes, those given for one job too.
+        if !on {
+            sqlx::query(
+                "update conversation set paid_until = null where author_id = me() and paid_until is not null",
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
         tx.commit().await?;
         Ok(())
     }

@@ -169,6 +169,19 @@ pub async fn go_on_job(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The person takes back the yes of one job.
+pub async fn stop_paying(
+    State(app): State<App>,
+    Signed(me): Signed,
+    Path(conversation): Path<Uuid>,
+) -> Result<StatusCode, Fail> {
+    models_of(&app)?;
+    app.db
+        .stop_paying(me.account, ConversationId(conversation))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// The agent takes the person's own choice again.
 pub async fn forget(
     State(app): State<App>,

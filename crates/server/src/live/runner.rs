@@ -564,7 +564,10 @@ impl Link {
             && !plan.pending
             && (due || plan.free)
         {
-            turn!(self, self.db.resume(person, conversation))?;
+            turn!(
+                self,
+                self.db.resume(person, conversation, due && !plan.free)
+            )?;
         }
         if plan.pending || plan.unlisted {
             // What it had holds until the list comes: no new token, and none taken away.

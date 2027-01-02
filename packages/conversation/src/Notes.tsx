@@ -64,13 +64,16 @@ const all = words({
 		providerOff: (who: string) => `${who} è spento da chi gestisce il server`,
 		silent: (who: string) => `${who} non risponde`,
 		modelGone: (who: string) => `Il modello di ${who} non c'è più`,
-		whenItAllows: "Riparte quando il fornitore lo permette.",
 		connectAgain: "Collegalo di nuovo: le tue parole aspettano.",
 		wordsWait: "Le tue parole aspettano.",
 		tryLater: "Riprova tra poco.",
 		goOn: "Continua a consumo",
-		always: "sempre",
-		alwaysMeans: "Continua a consumo, e fallo sempre quando i piani finiscono",
+		always: "Fai così ogni volta",
+		nothingToDo: "Non devi fare niente.",
+		noHour: "Non si sa quando riparte. Scrivi quando vuoi riprovare.",
+		dontRestart: "Non ripartire",
+		stillLimited: (tries: number) =>
+			`Il limite c'era ancora dopo ${tries} tentativi: non riparte più da solo. Scrivi quando vuoi riprovare.`,
 		another: "Scegli un altro modello",
 		notDone: "Non è riuscito: riprova.",
 		paidNow: (to: string) => `Si continua con ${to}, che si paga a consumo.`,
@@ -143,13 +146,16 @@ const all = words({
 		providerOff: (who: string) => `${who} is switched off by whoever runs the server`,
 		silent: (who: string) => `${who} does not answer`,
 		modelGone: (who: string) => `The ${who} model is not there any more`,
-		whenItAllows: "Restarts when the provider allows it.",
 		connectAgain: "Connect it again: your words wait.",
 		wordsWait: "Your words wait.",
 		tryLater: "Try again in a moment.",
 		goOn: "Go on, paid by use",
-		always: "always",
-		alwaysMeans: "Go on paid by use, and always do when plans run out",
+		always: "Do this every time",
+		nothingToDo: "There is nothing you need to do.",
+		noHour: "When it restarts is not known. Write when you want to try again.",
+		dontRestart: "Do not restart",
+		stillLimited: (tries: number) =>
+			`The limit was still there after ${tries} tries: it does not restart by itself any more. Write when you want to try again.`,
 		another: "Choose another model",
 		notDone: "That did not work: try again.",
 		paidNow: (to: string) => `Going on with ${to}, which is paid by use.`,
@@ -311,6 +317,8 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 				return say.theirAccount;
 			case "paid_now":
 				return say.paidNow(notice.to);
+			case "still_limited":
+				return say.stillLimited(notice.tries);
 			case "unknown":
 				return say.newer;
 			default:
@@ -342,6 +350,9 @@ function AccountCard({ notice, live }: { notice: Extract<Notice, { notice: "acco
 	const restarts = useRestarts();
 	const [acting, setActing] = useState(false);
 	const [failed, setFailed] = useState(false);
+	// After a yes for this job, the yes for every time is offered, once.
+	const [offered, setOffered] = useState(false);
+	const waits = live?.stopped === notice && live.resumesAt !== null;
 	const { provider, fault, account, by_use, paid_off } = notice;
 	const name = called(provider, notice.name || provider);
 	const who = account ? `${name} (${account})` : name;
@@ -350,7 +361,11 @@ function AccountCard({ notice, live }: { notice: Extract<Notice, { notice: "acco
 			case "limited":
 				return [
 					by_use ? say.limitOver(who) : say.planOver(who),
-					fault.back_at === null ? say.whenItAllows : `${restarts(fault.back_at)}.`,
+					fault.back_at === null
+						? say.noHour
+						: waits
+							? `${restarts(live?.resumesAt ?? fault.back_at, true)}. ${say.nothingToDo}`
+							: `${restarts(fault.back_at)}.`,
 				];
 			case "ended":
 				return [say.accessEnded(who), say.connectAgain];
@@ -367,34 +382,35 @@ function AccountCard({ notice, live }: { notice: Extract<Notice, { notice: "acco
 				return [say.silent(who), say.tryLater];
 		}
 	})();
-	const goOn = (always: boolean) => {
+	const act = (doing: Promise<void> | undefined, done?: () => void) => {
 		setActing(true);
 		setFailed(false);
-		void live?.actions
-			.goOnPaid(always)
+		void doing
+			?.then(done)
 			.catch(() => setFailed(true))
 			.finally(() => setActing(false));
 	};
+	// All quiet: waiting is what is best, and it asks for nothing. What spends money least of all stands out.
+	const button = (words: string, onClick: () => void) => (
+		<Button kind="quiet" busy={acting} onClick={onClick}>
+			{words}
+		</Button>
+	);
+	const open = live?.stopped === notice;
 	return (
 		<div data-notice="account">
 			<Panel
 				title={title}
 				foot={
-					live?.stopped === notice && (
+					(open || offered) && (
 						<>
-							<Button kind="quiet" onClick={() => live.openModels()}>
-								{say.another}
-							</Button>
-							{paid_off && (
-								<span className={look.pair}>
-									<Button kind="quiet" tip={say.alwaysMeans} busy={acting} onClick={() => goOn(true)}>
-										<small>{say.always}</small>
-									</Button>
-									<Button kind="main" busy={acting} onClick={() => goOn(false)}>
-										{say.goOn}
-									</Button>
-								</span>
-							)}
+							{waits && button(say.dontRestart, () => act(live?.actions.stopWaiting()))}
+							{open && button(say.another, () => live?.openModels())}
+							{open &&
+								paid_off &&
+								!offered &&
+								button(say.goOn, () => act(live?.actions.goOnPaid(false), () => setOffered(true)))}
+							{offered && button(say.always, () => act(live?.actions.goOnPaid(true), () => setOffered(false)))}
 						</>
 					)
 				}

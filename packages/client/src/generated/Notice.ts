@@ -24,4 +24,4 @@ account: string | null,
 /**
  * The account is paid by use, and not by a plan.
  */
-by_use: boolean, } | { "notice": "paid_now", to: string, } | { "notice": "disk_full" } | { "notice": "unknown" };
+by_use: boolean, } | { "notice": "still_limited", tries: number, } | { "notice": "paid_now", to: string, } | { "notice": "disk_full" } | { "notice": "unknown" };

@@ -168,6 +168,7 @@ impl Stand {
         let id = ConversationId::new();
         let summary = Summary {
             resumes_at: None,
+            paying: false,
             mode: Default::default(),
             id,
             space: world.space.id,
@@ -617,6 +618,7 @@ impl World {
                         folder: folder.clone(),
                         unseen: None,
                         resumes_at: None,
+                        paying: false,
                         yours: true,
                         worker: None,
                     });

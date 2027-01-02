@@ -566,7 +566,9 @@ export class StandIn {
 				{ error: { type: type[failing.status], message: message[failing.status] } },
 				{
 					status: failing.status,
-					...(failing.status === 429 && { headers: { "retry-after": `${failing.retryAfter ?? 120}` } }),
+					// A negative wait is a provider that states none.
+					...(failing.status === 429 &&
+						(failing.retryAfter ?? 0) >= 0 && { headers: { "retry-after": `${failing.retryAfter ?? 120}` } }),
 				},
 			);
 		}

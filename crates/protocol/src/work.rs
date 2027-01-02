@@ -438,6 +438,8 @@ pub enum Notice {
         #[serde(default)]
         by_use: bool,
     },
+    /// The job went on by itself `tries` times and stopped at the limit each time: it waits for its person now.
+    StillLimited { tries: u32 },
     /// The work starts on a model paid by use, since no plan can do it and the person said it may.
     PaidNow { to: String },
     /// The disk of the computer is full: what was to be done could not be written, and waits.

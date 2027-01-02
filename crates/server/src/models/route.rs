@@ -325,19 +325,20 @@ async fn ask(
             teller.say(account.id, Fault::Ended).await;
         }
         reqwest::StatusCode::TOO_MANY_REQUESTS => {
-            let seconds = answer
+            let stated: Option<u64> = answer
                 .headers()
                 .get(header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok()?.parse().ok())
-                .unwrap_or(60);
+                .filter(|seconds| *seconds > 0);
+            // Without one the account is left alone for a minute, and that minute starts no work again.
             app.db
-                .limit_provider(actor, account.id, Duration::from_secs(seconds))
+                .limit_provider(actor, account.id, Duration::from_secs(stated.unwrap_or(60)))
                 .await
                 .map_err(fault)?;
-            let back_at = SystemTime::now()
-                .checked_add(Duration::from_secs(seconds))
-                .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
-                .and_then(|at| i64::try_from(at.as_millis()).ok());
+            let back_at = stated.and_then(|seconds| {
+                let at = SystemTime::now().checked_add(Duration::from_secs(seconds))?;
+                i64::try_from(at.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
+            });
             teller.say(account.id, Fault::Limited { back_at }).await;
         }
         // The service's own refusal: the two do not have the same secret.

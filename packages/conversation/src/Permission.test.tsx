@@ -90,6 +90,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 				openStep: () => new Promise((resolve) => (opening = resolve)),
 				stopRunning: async () => {},
 				goOnPaid: async () => {},
+				stopWaiting: async () => {},
 			},
 			agent: "Elia",
 			look: { colour: "coral", character: "owl" },

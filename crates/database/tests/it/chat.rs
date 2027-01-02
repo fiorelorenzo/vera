@@ -10,9 +10,9 @@ use std::{path::Path, str::FromStr};
 use vera_database::{Database, Error, StartWith};
 use vera_domain::conversation::chat_id;
 use vera_protocol::{
-    AccountId, AgentId, Character, Colour, ConversationId, Ending, Figure, Look, MessageId,
-    ModelChoice, ModelKind, ModelPick, ModelProfile, Reach, Refusal, Role, SpaceId, SpaceKind,
-    Summary, Unseen, What, runner::Report,
+    AccountId, ActionId, AgentId, Character, Colour, ConversationId, Ending, Figure, Look,
+    MessageId, ModelChoice, ModelKind, ModelPick, ModelProfile, Notice, Reach, Refusal, Role,
+    SpaceId, SpaceKind, Summary, Unseen, What, runner::Report,
 };
 
 struct Story {
@@ -777,4 +777,78 @@ async fn whether_paid_accounts_go_on_is_for_each_person_alone_to_say_and_see() {
     assert!(forged.is_err(), "a colleague allowed his money");
     drop(tx);
     t.db.go_on_paid(s.luca, job).await.unwrap();
+}
+
+/// A job that goes on by itself and stops at the limit again does so a few times, and then waits for its person.
+#[tokio::test]
+async fn a_job_goes_on_by_itself_only_a_few_times_and_is_its_persons_to_stop() {
+    let t = Fresh::new().await;
+    let s = story(&t.db).await;
+    let runner = computer(&t, &s).await;
+    let mut job = Working::new(&t, &s, runner).await;
+    let failed = || What::Turn {
+        ending: Ending::Failed,
+        error: None,
+        model: None,
+        usage: Default::default(),
+        paid: None,
+    };
+    // A minute from now: the wait is longer than that, whatever the provider said.
+    let soon = || {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        i64::try_from(now.unwrap().as_millis()).unwrap() + 60_000
+    };
+    let id = job.id;
+    let resumes = async || summary(&t.db, s.luca, id).await.resumes_at;
+    for _ in 0..3 {
+        t.db.wait_for_plan(s.luca, job.id, soon()).await.unwrap();
+        assert_eq!(resumes().await, None, "waiting while the turn is under way");
+        job.report(&t, failed()).await;
+        assert!(resumes().await.unwrap() > soon() + 200_000);
+        t.db.resume(s.luca, job.id, true).await.unwrap();
+        assert_eq!(resumes().await, None);
+    }
+    t.db.wait_for_plan(s.luca, job.id, soon()).await.unwrap();
+    job.report(&t, failed()).await;
+    assert_eq!(resumes().await, None, "a fourth time by itself");
+    let page = t.db.read(s.luca, job.id, 0).await.unwrap();
+    assert!(page.events.iter().any(|e| matches!(
+        e.what,
+        What::Notice {
+            notice: Notice::StillLimited { tries: 3 }
+        }
+    )));
+
+    // Its person's yes starts the count again, is shown to them alone, and a no to the switch takes it back.
+    t.db.go_on_paid(s.luca, job.id).await.unwrap();
+    assert!(summary(&t.db, s.luca, job.id).await.paying);
+    t.db.set_paid_goes_on(s.luca, false).await.unwrap();
+    assert!(!summary(&t.db, s.luca, job.id).await.paying);
+    t.db.go_on_paid(s.luca, job.id).await.unwrap();
+    t.db.stop_paying(s.luca, job.id).await.unwrap();
+    assert!(!summary(&t.db, s.luca, job.id).await.paying);
+
+    // Stopped while it waits, it waits no more.
+    t.db.wait_for_plan(s.luca, job.id, soon()).await.unwrap();
+    job.report(&t, failed()).await;
+    assert!(resumes().await.is_some());
+    let last = t.db.read(s.luca, job.id, 0).await.unwrap().events.len() as i64;
+    t.db.stop(s.luca, job.id, ActionId::new(), last)
+        .await
+        .unwrap();
+    assert_eq!(resumes().await, None);
+
+    // A yes in the chat, which has no end, has one.
+    let chat = chat_id(s.luca, s.elia);
+    open_chat(&t.db, s.luca, chat, s.own, s.elia).await.unwrap();
+    t.db.go_on_paid(s.luca, chat).await.unwrap();
+    let ends: bool = sqlx::query_scalar(
+        "select paid_until < now() + interval '6 hours' from conversation where id = $1",
+    )
+    .bind(chat.0)
+    .fetch_one(&mut t.place.connect().await.unwrap())
+    .await
+    .unwrap();
+    assert!(ends);
+    t.end().await;
 }

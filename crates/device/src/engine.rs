@@ -500,6 +500,7 @@ impl Engine {
         let at = now();
         let summary = Summary {
             resumes_at: None,
+            paying: false,
             id: conversation,
             space,
             title: title.clone(),

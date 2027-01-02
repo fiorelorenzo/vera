@@ -656,15 +656,34 @@ async fn add(
             // Nor a step still running.
             end_steps(tx, conversation).await?;
             event(tx, conversation, what).await?;
-            // One that ended well, or was stopped, waits for no plan.
+            // One that ended well, or was stopped, waits for no plan. One that failed at a limit waits for it, not
+            // less than a few minutes, and only so many times in a row: then it says so and waits for its person.
+            let failed = *ending == Ending::Failed;
+            let given_up: bool = sqlx::query_scalar(
+                "select $2 and limit_back is not null and resumed >= $3 from conversation where id = $1",
+            )
+            .bind(conversation.0)
+            .bind(failed)
+            .bind(RESUMES)
+            .fetch_one(&mut *tx)
+            .await?;
+            if given_up {
+                let notice = Notice::StillLimited {
+                    tries: u32::from(RESUMES.unsigned_abs()),
+                };
+                event(tx, conversation, &What::Notice { notice }).await?;
+            }
             sqlx::query(
                 "update conversation
-                 set turned = last, resumes_at = case when $2 then coalesce(limit_back, resumes_at) end,
-                     limit_back = null
+                 set turned = last, resumed = case when $2 then resumed else 0 end, limit_back = null,
+                     resumes_at = case when $2 and not $3 then
+                         case when limit_back is null then resumes_at
+                             else greatest(limit_back, now() + interval '5 minutes') end end
                  where id = $1",
             )
             .bind(conversation.0)
-            .bind(*ending == Ending::Failed)
+            .bind(failed)
+            .bind(given_up)
             .execute(&mut *tx)
             .await?;
             ended(tx, conversation, *ending).await?;
@@ -757,6 +776,9 @@ async fn withdraw(
     }
     Ok(())
 }
+
+/// How many times in a row a job goes on by itself at the hour its plan restarts.
+const RESUMES: i16 = 3;
 
 /// Whether the same report would fail the same way again: what it asks is not allowed, or does not fit the tables.
 fn comes_back(error: &Error) -> bool {

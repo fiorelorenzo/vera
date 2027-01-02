@@ -12,6 +12,8 @@ export type Actions = {
 	stopRunning(running: string): Promise<void>;
 	/** A job that waits for its plan goes on with what is paid by use: this one, or from now on every one. */
 	goOnPaid(always: boolean): Promise<void>;
+	/** Takes back the waiting: the job does not start again by itself. */
+	stopWaiting(): Promise<void>;
 };
 
 /** What changes while the work goes on. Only what draws it listens, so that a long conversation is not drawn again. */

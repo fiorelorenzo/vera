@@ -349,7 +349,10 @@ impl Database {
             "select c.id, c.agent_id, case when s.kind = 'team' then s.id end,
                     exists (select from plan_yes y where y.space_id = s.id and y.account_id = me()),
                     exists (select from command k where k.conversation_id = c.id and not k.done),
-                    c.turned, c.resumes_at <= now(), coalesce(c.paid_until > now(), false)
+                    c.turned,
+                    -- Each within a minute of its hour, so that those of one hour do not all start in one instant.
+                    c.resumes_at + (abs(hashtext(c.id::text) % 60)) * interval '1 second' <= now(),
+                    coalesce(c.paid_until > now(), false)
              from conversation c join space s on s.id = c.space_id
              where c.agent_id is not null and c.computer_id = $1 and c.author_id = me()",
         )

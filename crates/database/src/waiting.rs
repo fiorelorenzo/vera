@@ -28,14 +28,21 @@ impl Database {
         Ok(())
     }
 
-    /// A waiting job goes on, once: its computer is given the order, before the words that waited.
-    pub async fn resume(&self, me: AccountId, conversation: ConversationId) -> Result<()> {
+    /// A waiting job goes on, once: its computer is given the order, before the words that waited. `by_itself` when
+    /// its hour came, and not because its person changed something: those are counted.
+    pub async fn resume(
+        &self,
+        me: AccountId,
+        conversation: ConversationId,
+        by_itself: bool,
+    ) -> Result<()> {
         let mut tx = self.seen_by(me).await?;
         let waited = sqlx::query(
-            "update conversation set resumes_at = null
+            "update conversation set resumes_at = null, resumed = case when $2 then resumed + 1 else 0 end
              where id = $1 and author_id = me() and resumes_at is not null",
         )
         .bind(conversation.0)
+        .bind(by_itself)
         .execute(&mut *tx)
         .await?;
         if waited.rows_affected() == 1 {
@@ -46,13 +53,13 @@ impl Database {
         Ok(())
     }
 
-    /// The person says what is paid by use may go on with this one: for the life of a job, and for a chat, which has
-    /// no end, until the plan it waits for restarts.
+    /// The person says what is paid by use may go on with this one: for the life of a job. A chat has no end, so there
+    /// it holds until the plan it waits for restarts, or for a plan's usual window when no hour is known.
     pub async fn go_on_paid(&self, me: AccountId, conversation: ConversationId) -> Result<()> {
         let mut tx = self.seen_by(me).await?;
         let said = sqlx::query(
-            "update conversation
-             set paid_until = coalesce(case when $2 then resumes_at end, 'infinity')
+            "update conversation set resumed = 0, paid_until =
+                 case when $2 then coalesce(resumes_at, now() + interval '5 hours') else 'infinity' end
              where id = $1 and author_id = me() and agent_id is not null",
         )
         .bind(conversation.0)
@@ -62,6 +69,17 @@ impl Database {
         if said.rows_affected() == 0 {
             return Err(Error::No(Refusal::Unknown));
         }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The person takes that yes back.
+    pub async fn stop_paying(&self, me: AccountId, conversation: ConversationId) -> Result<()> {
+        let mut tx = self.seen_by(me).await?;
+        sqlx::query("update conversation set paid_until = null where id = $1 and author_id = me()")
+            .bind(conversation.0)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }

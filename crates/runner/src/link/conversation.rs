@@ -708,8 +708,11 @@ impl Conversation {
                     let job = self.job();
                     if let Some(folder) = self.unshared() {
                         self.notice(Notice::NotShared { folder });
-                    } else if let Err(error) =
-                        self.engine.say(self.person, self.id, &job, GO_ON).await
+                    // By the order's own id: given again after a crash, it is not said twice.
+                    } else if let Err(error) = self
+                        .engine
+                        .deliver(self.person, self.id, &job, order.0, GO_ON, false)
+                        .await
                     {
                         self.failed(&error);
                     }
@@ -1811,6 +1814,7 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::AskPlan { .. }
         | Notice::DiskFull
         | Notice::MoreRunsLater { .. }
+        | Notice::StillLimited { .. }
         | Notice::Unknown => {}
     }
     notice

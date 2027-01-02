@@ -16,17 +16,24 @@ const all = words({
 	it: {
 		at: (time: string) => `Riparte alle ${time}`,
 		on: (day: string) => `Riparte ${day}`,
+		byItselfAt: (time: string) => `Riparte da solo alle ${time}`,
+		byItselfOn: (day: string) => `Riparte da solo ${day}`,
 	},
 	en: {
 		at: (time: string) => `Restarts at ${time}`,
 		on: (day: string) => `Restarts ${day}`,
+		byItselfAt: (time: string) => `Restarts by itself at ${time}`,
+		byItselfOn: (day: string) => `Restarts by itself ${day}`,
 	},
 });
 
-/** When a plan answers again: the hour when it is today, and otherwise the day. */
-export function useRestarts(): (at: number) => string {
+/** When a plan answers again: the hour when it is today, and otherwise the day. With `byItself`, said of a job that
+ * is waiting for it. */
+export function useRestarts(): (at: number, byItself?: boolean) => string {
 	const say = useWords(all);
 	const format = useFormats();
-	return (at) =>
-		new Date(at).toDateString() === new Date().toDateString() ? say.at(format.time(at)) : say.on(format.weekday(at));
+	return (at, byItself) =>
+		new Date(at).toDateString() === new Date().toDateString()
+			? say[byItself ? "byItselfAt" : "at"](format.time(at))
+			: say[byItself ? "byItselfOn" : "on"](format.weekday(at));
 }

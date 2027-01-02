@@ -156,9 +156,14 @@ export async function model(call: Call, upstream: typeof fetch | undefined, inUs
 			const asked = /retry-after-ms=(\d+)/.exec(data ?? "")?.[1];
 			const wait = asked ? Number(asked) : verdict.limitedUntil! - Date.now();
 			const seconds = Math.max(1, Math.ceil(wait / 1000));
-			return failure(429, "rate_limit_error", words || "the limit of this account is reached", {
-				"retry-after": `${seconds}`,
-			});
+			// Only a wait the provider stated is passed on: without one the store blocks for a guessed minute, and the
+			// server would take that minute for an hour to start the work again.
+			return failure(
+				429,
+				"rate_limit_error",
+				words || "the limit of this account is reached",
+				asked ? { "retry-after": `${seconds}` } : undefined,
+			);
 		}
 
 		// Taken out line by line, since an answer arrives in lines and a token has no line break.
