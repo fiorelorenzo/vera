@@ -456,7 +456,7 @@ export function Models({
 			name={named(signing.sign_in.provider)}
 			inside={inside}
 			way={doing(signing)}
-			previous={accounts?.find((a) => a.id === signing.sign_in.replaces)?.who ?? undefined}
+			old={replacedBy(signing)}
 			// With no list to hold it, there is nothing to wait for.
 			listed={!accounts || !!failed || accounts.some((a) => a.id === signing.sign_in.account)}
 			others={otherKinds(signing)}
