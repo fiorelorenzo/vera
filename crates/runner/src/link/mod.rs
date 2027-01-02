@@ -334,12 +334,24 @@ impl Conversations {
     }
 }
 
+/// The ports of this computer where services of Vera listen, as whoever installed them here told the runner: the
+/// server knows of its database and account service, and a runner does not.
+const SERVICE_PORTS: &str = "VERA_SERVICE_PORTS";
+
+fn service_ports() -> Vec<u16> {
+    let told = std::env::var(SERVICE_PORTS).unwrap_or_default();
+    told.split(',')
+        .filter_map(|port| port.trim().parse().ok())
+        .collect()
+}
+
 /// Runs the computer's agents for the server until `stop` is done, or the server will not have the computer.
 pub async fn run(link: Link, stop: impl Future<Output = ()>) -> Result<(), Failed> {
     let host = link.host;
     let mut server = Server::new(&link.server, &link.token)?;
     let (engine, happened) = Engine::start_held(link.engine).await?;
     server.missing = engine.missing().map(lacking);
+    engine.joined_to(&link.server, &service_ports());
     let books = engine.data().join("link");
     std::fs::create_dir_all(&books)?;
     let out = Out::default();

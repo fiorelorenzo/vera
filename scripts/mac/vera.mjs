@@ -343,7 +343,8 @@ function writeServices(cfg) {
 				name: "runner",
 				program: path.join(runner, "bin/Vera"),
 				args: ["work", "--data", runner],
-				env: { VERA_SUPERVISOR: control(cfg) },
+				// The ports of Vera here, which the runner closes to every job.
+				env: { VERA_SUPERVISOR: control(cfg), VERA_SERVICE_PORTS: Object.values(cfg.ports).join(",") },
 				env_file: speaks("runner.env"),
 				when: [speaks("runner.env"), path.join(runner, "token")],
 				unless: speaks("runner.held"),
