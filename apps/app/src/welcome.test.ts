@@ -150,6 +150,7 @@ test.runIf(process.env.VERA_PICTURES)(
 			"own-starting": out({ is: "starting" }),
 			"own-name": out(NEW),
 			"own-back": out({ is: "known", name: "Luca Ferri" }),
+			"own-today": { state: world({ account_of: NOBODY }) },
 			"own-settings": { state: world({ account_of: NOBODY }) },
 		};
 		for (const lang of ["it", "en"] as const)
@@ -157,6 +158,7 @@ test.runIf(process.env.VERA_PICTURES)(
 				for (const width of [390, 1280])
 					for (const [name, seed] of Object.entries(screens)) {
 						const page = await open(seed, { lang, theme, width });
+						if (name === "own-today") await has(page, lang === "it" ? "Solo su questo Mac" : "Only on this Mac");
 						if (name === "own-settings") {
 							await page.waitForSelector("nav li");
 							await press(page, lang === "it" ? "Il tuo menu" : "Your menu");

@@ -41,6 +41,12 @@
 	font: var(--text-caption);
 	padding: var(--space-1) var(--space-3);
 }
+/* A window as narrow as a phone has no room for it on the line: settings say it. */
+@container (max-width: 30rem) {
+	.only {
+		display: none;
+	}
+}
 .right .jobs[aria-expanded="true"] {
 	background: var(--surface);
 }
