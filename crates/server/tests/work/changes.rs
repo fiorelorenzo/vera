@@ -158,7 +158,8 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
         ),
         write("note.txt", "Chiedere a Luca Ferri.\n"),
         bash("sh check.sh"),
-        bash("git add prenota.sh && git commit -q -m orario"),
+        // The identity is said here: a computer may have none of its own.
+        bash("git add prenota.sh && git -c user.name='Sara Riva' -c user.email=sara@example.com commit -q -m orario"),
         call("describe_changes", description),
         "@@say fatto".into(),
     ]
@@ -245,7 +246,7 @@ async fn a_change_is_seen_commented_brought_into_the_project_and_published() {
             "prenota.sh",
             "#!/bin/sh\n# legge l'ora\nora=$1\necho \"$ora Europe/Rome, Italia\"\n",
         ),
-        bash("git commit -q -am paese"),
+        bash("git -c user.name='Sara Riva' -c user.email=sara@example.com commit -q -am paese"),
         call(
             "answer_comment",
             json!({ "id": "a1b2", "answer": "Aggiunto il paese." }),

@@ -697,6 +697,9 @@ async fn every_argument_of_every_tool_of_omp_is_known() {
         "learn",
         "manage_skill",
         "edit",
+        "describe_changes",
+        "answer_comment",
+        "open_pull_request",
     ];
     let mut given = std::collections::BTreeMap::<String, HashSet<String>>::new();
     for tool in tools {
