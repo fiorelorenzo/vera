@@ -132,7 +132,7 @@ test("with no line a message waits with its files, and an agent's file is saved 
 	await page.done();
 }, 60_000);
 
-test("a paste with words and a picture takes both", async () => {
+test("of a paste with words and a picture of them, the words are meant", async () => {
 	const page = await open(world());
 	await openTalk(page, "Catalogo di primavera");
 	const typed = await page.evaluate(() => {
@@ -144,7 +144,26 @@ test("a paste with words and a picture takes both", async () => {
 		return document.querySelector("textarea")?.dispatchEvent(event);
 	});
 	expect(typed).toBe(true);
-	await page.waitForSelector("[data-file]");
+	expect(await page.$$("[data-file]")).toHaveLength(0);
+	await page.done();
+}, 60_000);
+
+test("that the files could not be got back is said until something is sent", async () => {
+	const back = {
+		asked: { kind: "message", conversation: "c2", message: "r1" },
+		conversation: "c2",
+		text: "Sposta a venerdì",
+		why: "outdated",
+		files: [{ id: "f1", name: "nota.txt", bytes: 1, media: "other" }],
+	};
+	const page = await open({ state: { ...atWork([]), returned: [back] }, fails: { refill_files: "offline" } });
+	await openTalk(page, "Visita al cantiere");
+	await press(page, "Modifica", "main button");
+	const line = "Per riprendere i file serve la connessione.";
+	await has(page, line);
+	await page.type(field, "Intanto ciao");
+	await page.keyboard.press("Enter");
+	await page.waitForFunction((line) => !document.body.innerText.includes(line), {}, line);
 	await page.done();
 }, 60_000);
 

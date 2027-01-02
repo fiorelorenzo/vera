@@ -220,6 +220,8 @@ export class Drafts {
 	 * them: the core takes the ones of the field the words were written in. `action` resolves once all is safe there.
 	 */
 	send(field: Field, action: (text: string, files: readonly Attached[]) => Promise<void>): Promise<void> {
+		// What could not be put back is past once something else leaves.
+		this.stuck.delete(field);
 		if (this.moving.has(field)) return Promise.resolve();
 		const text = this.read(field);
 		const files = this.files(field);

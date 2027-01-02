@@ -208,10 +208,12 @@ export function Composer({
 			onPaste={(event) => {
 				const given = [...event.clipboardData.files];
 				if (!given.length) return;
-				// Words that are only the names of the files are not typed; any other words go in, beside the files.
+				// An app that copies formatted words carries a picture of them too: there the words are meant, and nothing is
+				// said of the picture. Words that are only the names of the files are not typed.
 				const text = event.clipboardData.getData("text/plain").trim();
 				const named = given.map((file) => file.name);
-				if (!text || text.split("\n").every((line) => named.includes(line.trim()))) event.preventDefault();
+				if (text && !text.split("\n").every((line) => named.includes(line.trim()))) return;
+				event.preventDefault();
 				add(given);
 			}}
 			note={
