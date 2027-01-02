@@ -1,5 +1,5 @@
 import type { Ask, Decision, RequestId } from "@vera/client";
-import { Button, Icon, Panel, useWords, words } from "@vera/ui";
+import { Button, Dots, Icon, Panel, useWords, words } from "@vera/ui";
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { Call } from "./Call";
 import { useLive } from "./context";
@@ -37,7 +37,7 @@ const all = words({
 		show: "Mostra tutto",
 		noLine: "Per vedere il resto serve la connessione.",
 		other_call: "Il testo ricevuto non corrisponde alla chiamata: si può solo rifiutare.",
-		onWay: "Invio della risposta…",
+		onWay: "Invio della risposta",
 		offline: "La risposta parte quando torna la connessione.",
 		refused: "La risposta non è stata accettata. Riprova.",
 		notSaved: "La risposta non è stata salvata sul dispositivo. Riprova.",
@@ -67,7 +67,7 @@ const all = words({
 		show: "Show all",
 		noLine: "To see the rest a connection is needed.",
 		other_call: "What arrived does not match the call: it can only be refused.",
-		onWay: "Sending the answer…",
+		onWay: "Sending the answer",
 		offline: "The answer leaves when the connection is back.",
 		refused: "The answer was not accepted. Try again.",
 		notSaved: "The answer was not saved on the device. Try again.",
@@ -110,6 +110,8 @@ export function PermissionCard({
 	const [problem, setProblem] = useState<"noLine" | "other_call" | "notSaved">();
 	const [opening, setOpening] = useState(false);
 	const [pressed, setPressed] = useState(false);
+	/** Which of the two was pressed, which is the one that carries the mark of the wait. */
+	const [chose, setChose] = useState<Decision>();
 	const whole = opened?.of === ask ? opened.text : undefined;
 	const shown = whole ?? ask.input;
 	const call = useRef<HTMLDivElement>(null);
@@ -134,6 +136,7 @@ export function PermissionCard({
 	const decide = (event: MouseEvent, decision: Decision) => {
 		if (busy || !still.accepts(event) || (decision !== "deny" && why)) return;
 		setPressed(true);
+		setChose(decision);
 		setProblem(undefined);
 		// Whoever answers from here goes on reading from the end.
 		card.current?.dispatchEvent(new CustomEvent("vera-answered", { bubbles: true }));
@@ -181,11 +184,17 @@ export function PermissionCard({
 				foot={
 					live.yours && (
 						<>
-							<Button kind="quiet" aria-disabled={busy || undefined} onClick={(event) => decide(event, "deny")}>
+							<Button
+								kind="quiet"
+								busy={busy && chose === "deny"}
+								aria-disabled={busy || undefined}
+								onClick={(event) => decide(event, "deny")}
+							>
 								{no}
 							</Button>
 							<Button
 								kind="main"
+								busy={busy && chose === "allow"}
 								aria-disabled={busy || !!why || undefined}
 								aria-describedby={why ? reason : undefined}
 								onClick={(event) => decide(event, "allow")}
@@ -245,6 +254,13 @@ export function PermissionCard({
 				<p role="status" className={look.why}>
 					{still.early ? say.early : ""}
 					{onWay ? (live.offline ? say.offline : say.onWay) : ""}
+					{/* Where a button was pressed here, the mark is on it. */}
+					{onWay && !chose && (
+						<>
+							{" "}
+							<Dots />
+						</>
+					)}
 					{refusal ? say.refused : ""}
 					{problem ? say[problem] : ""}
 				</p>

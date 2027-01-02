@@ -3,7 +3,18 @@
  * else it is `SignIn`.
  */
 import { enterAsOwner, type Failure, type Owner, owner } from "@vera/client";
-import { announce, Button, Field, LanguageContext, type Mood, Notice, useWords, words } from "@vera/ui";
+import {
+	announce,
+	Button,
+	Field,
+	LanguageContext,
+	type Mood,
+	Notice,
+	useWaiting,
+	useWords,
+	Waiting,
+	words,
+} from "@vera/ui";
 import { type FormEvent, useContext, useEffect, useState } from "react";
 import { failureOf, failures } from "./failures";
 import { type Outside, SignIn } from "./SignIn";
@@ -13,6 +24,8 @@ import look from "./Way.module.css";
 const all = words({
 	it: {
 		starting: "Vera si sta avviando…",
+		opening: "Apro Vera",
+		soon: "Può volerci qualche secondo",
 		shut: "Vera non si apre",
 		restart: "Riavvia il Mac per farla ripartire.",
 		ask: "Come ti chiami?",
@@ -26,6 +39,8 @@ const all = words({
 	},
 	en: {
 		starting: "Vera is starting…",
+		opening: "Opening Vera",
+		soon: "It can take a few seconds",
 		shut: "Vera does not open",
 		restart: "Restart the Mac to start it again.",
 		ask: "What is your name?",
@@ -53,7 +68,9 @@ type Props = {
 };
 
 export function Welcome({ access, arriving, onArrived, onEntering }: Props) {
+	const say = useWords(all);
 	const [who, setWho] = useState<Owner>();
+	const asking = useWaiting(!who);
 	useEffect(() => {
 		let live = true;
 		let timer = 0;
@@ -72,6 +89,12 @@ export function Welcome({ access, arriving, onArrived, onEntering }: Props) {
 			window.clearTimeout(timer);
 		};
 	}, []);
+	if (asking)
+		return (
+			<Way arriving={false} onArrived={onArrived} mood="busy" attending={false}>
+				<Waiting className={look.said ?? ""}>{say.opening}</Waiting>
+			</Way>
+		);
 	if (!who) return null;
 	if (who.is === "absent") return <SignIn access={access} arriving={arriving} onArrived={onArrived} />;
 	const note = access.is === "entering" ? null : access.note;
@@ -134,6 +157,12 @@ function Own({
 			<h1>{title}</h1>
 			{/* Said as the name is asked: what one goes without, not as a warning. */}
 			{who.is === "new" && <p>{say.without}</p>}
+			{/* It says by itself that it does not open, so the line says nothing of being long. */}
+			{starting && !long && (
+				<Waiting long={false} className={look.said ?? ""}>
+					{say.soon}
+				</Waiting>
+			)}
 			{starting && long && <p>{say.restart}</p>}
 			{why && <Notice tone="warning">{why}</Notice>}
 			{who.is !== "starting" && (

@@ -72,7 +72,7 @@ test("a permission is answered once, with the keyboard, and says that the answer
 	await page.$eval("[data-request] footer button:last-of-type", (e) => (e as HTMLElement).focus());
 	await page.keyboard.press("Enter");
 	await page.keyboard.press("Enter");
-	await has(page, "Invio della risposta…");
+	await has(page, "Invio della risposta");
 	expect(await calls(page, "decide")).toEqual([{ conversation: "c1", request: "r1", decision: "allow" }]);
 	await page.done();
 }, 30_000);

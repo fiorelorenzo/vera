@@ -1,5 +1,5 @@
 import type { Work } from "@vera/client";
-import { Face, type FaceState, IconButton, plural, useWords, words } from "@vera/ui";
+import { Dots, Face, type FaceState, IconButton, plural, useWords, words } from "@vera/ui";
 import { useLive } from "./context";
 import { sentence, toolWords } from "./tools";
 import look from "./Work.module.css";
@@ -14,7 +14,6 @@ const all = words({
 		stopped: "Fermato",
 		used: plural({ one: "{n} passaggio", other: "{n} passaggi" }),
 		stop: "Ferma",
-		stopping: "Fermo in corso…",
 	},
 	en: {
 		helpers: "Helpers",
@@ -25,7 +24,6 @@ const all = words({
 		stopped: "Stopped",
 		used: plural({ one: "{n} step", other: "{n} steps" }),
 		stop: "Stop",
-		stopping: "Stopping…",
 	},
 });
 
@@ -63,6 +61,12 @@ export function Helpers({ helpers }: { helpers: readonly Helper[] }) {
 								{say[helper.state]}
 								{now && `. ${say.used(now.steps)}`}
 								{now?.doing && `. ${sentence(tools, now.doing, null)}`}
+								{helper.state === "working" && (
+									<>
+										{" "}
+										<Dots />
+									</>
+								)}
 							</small>
 						</span>
 						{live.yours && helper.state === "working" && running && (

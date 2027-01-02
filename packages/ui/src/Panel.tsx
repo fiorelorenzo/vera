@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { Dots } from "./Dots";
 import { Icon } from "./Icon";
 import { useWords, words } from "./language";
 import look from "./Panel.module.css";
+import { useWaiting } from "./waits";
 
 const all = words({ it: { undo: "Annulla" }, en: { undo: "Undo" } });
 
@@ -58,6 +60,7 @@ export function Folded({
 }) {
 	const say = useWords(all);
 	const line = useRef<HTMLParagraphElement>(null);
+	const waiting = useWaiting(busy);
 	useEffect(() => {
 		if (takeFocus) line.current?.focus();
 	}, [takeFocus]);
@@ -75,6 +78,7 @@ export function Folded({
 					onClick={busy ? undefined : onUndo}
 				>
 					{say.undo}
+					{waiting && <Dots />}
 				</button>
 			)}
 		</div>

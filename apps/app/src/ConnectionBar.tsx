@@ -1,5 +1,5 @@
 import { type Connection, networkBack } from "@vera/client";
-import { announce, Notice, plural, useWords, words } from "@vera/ui";
+import { announce, Notice, plural, useLong, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 
 const all = words({
@@ -7,6 +7,7 @@ const all = words({
 		offline: "Nessuna connessione",
 		offlineMore: "Puoi scrivere: i messaggi partono quando torna.",
 		connecting: "Connessione al server in corso…",
+		slow: "Sta impiegando più del solito.",
 		signedOut: "Il server non accetta questo accesso. I messaggi restano sul dispositivo.",
 		outdated: "Questa versione di Vera è troppo vecchia per il server. Aggiornala: i messaggi restano sul dispositivo.",
 		tooMany: "Scollegato: ci sono troppi tuoi dispositivi collegati.",
@@ -18,6 +19,7 @@ const all = words({
 		offline: "No connection",
 		offlineMore: "You can write: your messages leave when it is back.",
 		connecting: "Connecting to the server…",
+		slow: "It is taking longer than usual.",
 		signedOut: "The server does not accept this sign-in. Your messages stay on the device.",
 		outdated: "This version of Vera is too old for the server. Update it: your messages stay on the device.",
 		tooMany: "Disconnected: too many of your devices are connected.",
@@ -54,6 +56,8 @@ export function ConnectionBar({
 	const [left, setLeft] = useState(0);
 	/** What had reached the server when the line was lost. */
 	const before = useRef(0);
+	/** A try the person asked for, and whether it has started. */
+	const [tried, setTried] = useState<"asked" | "trying">();
 	if (connection === "offline" && !down) {
 		setDown(true);
 		before.current = sent;
@@ -104,16 +108,30 @@ export function ConnectionBar({
 		too_many_devices: say.tooMany,
 		back: `${say.back} ${say.sent(left)}`,
 	};
+	// Connecting for long is said, with the way to try again.
+	const long = useLong(shown === "connecting");
+	if (long) text.connecting = `${say.connecting} ${say.slow}`;
 	const spoken = shown && text[shown];
 	useEffect(() => {
 		if (spoken) announce(spoken);
 	}, [spoken]);
 
 	if (!shown) return null;
-	const retry = { label: say.retry, icon: "renew" as const, onAct: () => void networkBack() };
+	// The person's own try is seen on the button until it is over.
+	if (tried === "asked" && connection === "connecting") setTried("trying");
+	if (tried === "trying" && connection !== "connecting") setTried(undefined);
+	const retry = {
+		label: say.retry,
+		icon: "renew" as const,
+		busy: tried === "trying",
+		onAct: () => {
+			setTried("asked");
+			void networkBack();
+		},
+	};
 	if (shown === "offline")
 		return (
-			<Notice tone="bar" title={say.offline} action={retry}>
+			<Notice tone="bar" waiting title={say.offline} action={retry}>
 				{say.offlineMore}
 			</Notice>
 		);
@@ -124,7 +142,12 @@ export function ConnectionBar({
 			</Notice>
 		);
 	return (
-		<Notice tone="bar" icon={shown === "back" ? "check" : shown === "connecting" ? "busy" : "warning"}>
+		<Notice
+			tone="bar"
+			icon={shown === "back" ? "check" : "warning"}
+			waiting={shown === "connecting"}
+			{...(long ? { action: retry } : {})}
+		>
 			{text[shown]}
 		</Notice>
 	);
