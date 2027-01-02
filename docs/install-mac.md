@@ -53,7 +53,7 @@ The app is built on your Mac and not downloaded, so macOS opens it without the w
 
 ## In the background
 
-One background item of Vera, "Vera", does all that runs in the background: a launchd agent of yours whose program is the app's own. It starts the database, the server, the account service, the computer's runner and the app, starts again what stops, copies the database every day and keeps the logs short; a copy that failed or a disk nearly full is said on Oggi in the app.
+One background item of Vera, "Vera", does all that runs in the background: a launchd agent of yours whose program is the app's own. It starts the database, the server, the account service, the computer's runner and the app, starts again what stops, copies the database every day and keeps the logs short; a copy that failed or a disk nearly full is said on Oggi in the app. If the app stays without an answer, its screen has "Restart Vera", which starts this item again.
 
 ## What macOS asks
 

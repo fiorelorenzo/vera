@@ -263,3 +263,22 @@ async fn where_a_device_got_in_from_is_forgotten_when_its_wait_ends_with_nobody_
     sql(&t, &kept(0)).await;
     t.end().await;
 }
+
+#[tokio::test]
+async fn the_word_of_a_device_that_signed_out_lasts_ninety_days() {
+    let t = Fresh::new().await;
+    let db = &t.db;
+    let (luca, _) = db.open_account("Luca", "luca@example.com").await.unwrap();
+    for (days, held_again) in [(89, false), (91, true)] {
+        let device = enter(db, luca, None, false).await;
+        let word = db.leave(luca, device.session).await.unwrap();
+        sql(
+            &t,
+            &format!("update known_device set made_at = now() - interval '{days} days'"),
+        )
+        .await;
+        let back = enter(db, luca, Some(&word), true).await;
+        assert_eq!(held(db, &back.token).await, held_again, "after {days} days");
+    }
+    t.end().await;
+}
