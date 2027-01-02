@@ -465,7 +465,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 	},
 	"finger-offered": {
 		seed: { state: world({ conversations: [{ ...world().conversations[0], stands: "done" }] }) },
-		go: (page) => page.waitForSelector("dialog[open]").then(() => {}),
+		go: (page, lang) => has(page, lang === "it" ? "la prossima volta" : "next time").then(() => {}),
 	},
 	"sign-out-asked": {
 		seed: {
