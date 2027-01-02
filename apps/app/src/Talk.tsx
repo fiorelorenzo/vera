@@ -46,6 +46,7 @@ import {
 	announce,
 	Button,
 	EmptyState,
+	Greeting,
 	IconButton,
 	Notice,
 	Skeleton,
@@ -77,6 +78,13 @@ const all = words({
 		retry: "Riprova",
 		later: "Il resto arriva quando torna la connessione.",
 		empty: "Ancora nessun messaggio.",
+		hello: (name: string) =>
+			`Ciao, sono ${name}. Posso scrivere documenti e leggere le cartelle che scegli. Quello che scrivo lo trovi nella cartella Vera del computer.`,
+		mail: "Scrivi una mail",
+		mailAsk:
+			"Aiutami a scrivere una mail per chiedere un preventivo. Chiedimi quello che ti serve e salvala in un documento.",
+		list: "Fai la lista della settimana",
+		listAsk: "Aiutami a fare la lista delle cose da fare questa settimana e salvala in un documento.",
 		unreadable: "Questa conversazione non si può leggere dalla copia sul dispositivo. Chiudi Vera e riaprila.",
 		goneTitle: "Conversazione non disponibile",
 		gone: "Non esiste più, oppure non hai più accesso.",
@@ -123,6 +131,12 @@ const all = words({
 		retry: "Retry",
 		later: "The rest arrives when the connection is back.",
 		empty: "No messages yet.",
+		hello: (name: string) =>
+			`Hello, I am ${name}. I can write documents and read the folders you choose. What I write is in the Vera folder on your computer.`,
+		mail: "Write an email",
+		mailAsk: "Help me write an email asking for a quote. Ask me what you need and save it in a document.",
+		list: "Make this week's list",
+		listAsk: "Help me list what I have to do this week and save it in a document.",
 		unreadable: "This conversation cannot be read from the copy on the device. Close Vera and open it again.",
 		goneTitle: "Conversation not available",
 		gone: "It no longer exists, or you no longer have access.",
@@ -434,6 +448,34 @@ export function Talk({
 			))}
 		</>
 	);
+	// A press sends the words, and one is enough. What is written in the field stays.
+	const tried = useRef(false);
+	const attempt = (text: string) => () => {
+		if (tried.current) return;
+		tried.current = true;
+		const sending = retry(id, text).then(() => setSent((n) => n + 1));
+		sending.catch(() => {
+			tried.current = false;
+		});
+		act(sending);
+	};
+	// A try whose words are in the conversation, or came back, has done its part: taken away again, it can be pressed.
+	useEffect(() => {
+		if (messages?.length || returned.length) tried.current = false;
+	}, [messages?.length, returned.length]);
+	const empty =
+		listed?.chat && yours && agent ? (
+			<Greeting
+				look={agent.look}
+				text={say.hello(agent.name)}
+				tries={[
+					{ label: say.mail, onTry: attempt(say.mailAsk) },
+					{ label: say.list, onTry: attempt(say.listAsk) },
+				]}
+			/>
+		) : (
+			<p className={look.quiet}>{say.empty}</p>
+		);
 	const foot = (
 		<>
 			{!gone &&
@@ -519,9 +561,7 @@ export function Talk({
 									long={{ action: { label: say.retry, onAct: () => setTries(tries + 1) } }}
 								/>
 							)}
-							{!gone && !opening && messages?.length === 0 && !behind && returned.length === 0 && (
-								<p className={look.quiet}>{say.empty}</p>
-							)}
+							{!gone && !opening && messages?.length === 0 && !behind && returned.length === 0 && empty}
 							{after}
 						</Thread>
 					)}
