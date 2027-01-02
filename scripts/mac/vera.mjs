@@ -967,7 +967,7 @@ async function update(cfg) {
 		// An install of before the door left its person an invitation, and their address nowhere else: the first one.
 		if (!cfg.door && sql(cfg, "vera", "select count(*) from account") === "0") {
 			const first = "select email from invite where space_id is null order by made_at, id limit 1";
-			cfg.ownerEmail = sql(cfg, "vera", first) || undefined;
+			cfg.ownerEmail ??= sql(cfg, "vera", first) || undefined;
 		}
 		cfg.door = true;
 	});
