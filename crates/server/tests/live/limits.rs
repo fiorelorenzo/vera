@@ -328,13 +328,16 @@ async fn a_piece_is_read_once_for_all_who_watch() {
             assert_eq!(arrived, piece);
         }
     }
+    // A fourth would be logged within this, as the three are by now.
     time::sleep(Duration::from_millis(500)).await;
+    // The read of a part alone. What a device reads as it catches up on events takes the text so far too, and its
+    // line in the log, read by a thread of its own, can come after the log was cleared: it made a fourth.
     let reads = server
         .log
         .lock()
         .unwrap()
         .iter()
-        .filter(|line| line.contains("from draft"))
+        .filter(|line| line.contains("min(from_byte)") && line.contains("from draft"))
         .count();
     assert_eq!(reads, 3);
     t.end().await;
