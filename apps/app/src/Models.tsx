@@ -708,7 +708,8 @@ function Account({
 		? [say.yourPlan, known].filter(Boolean).join(" ")
 		: known || (account.connection === "key" ? say.key : say.byUse);
 	const detail = [account.label ? name : undefined, plan, account.who].filter(Boolean).join(", ");
-	const chip = { expired: say.expired, limited: say.limited, off: say.off, ok: undefined }[account.state];
+	// Switched off is said in a line of its own: it is too long to stand beside a name.
+	const chip = { expired: say.expired, limited: say.limited, off: undefined, ok: undefined }[account.state];
 
 	return (
 		<article aria-label={shown} data-account={account.id} data-state={account.state}>
@@ -723,7 +724,7 @@ function Account({
 						</span>
 					) : (
 						// Nothing to see where it works; said to who does not see.
-						<span className="unseen">{say.works}</span>
+						account.state === "ok" && <span className="unseen">{say.works}</span>
 					)
 				}
 				open={open}
@@ -733,6 +734,7 @@ function Account({
 				}}
 				always={
 					<>
+						{account.state === "off" && <p className={look.quiet}>{say.off}</p>}
 						{account.state === "limited" && account.limited_until !== null && (
 							<p className={look.limited}>
 								{" "}

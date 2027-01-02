@@ -94,7 +94,8 @@
 }
 .reserves li > span:nth-child(2) {
 	flex: 1;
-	min-width: 0;
+	/* The two buttons go under the name before it is squeezed. */
+	min-width: calc(3 * var(--button));
 	overflow-wrap: anywhere;
 }
 .reserves small {
