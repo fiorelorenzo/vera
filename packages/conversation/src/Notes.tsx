@@ -135,8 +135,7 @@ const all = words({
 		jobStopped: "Work stopped: the tool",
 		wroteElsewhere: "wrote somewhere else than expected:",
 		diskFull: "The computer's disk is full: free some room, then send again.",
-		noAccount:
-			"You have no model account connected yet: your words wait. Connect one in Settings, Models.",
+		noAccount: "You have no model account connected yet: your words wait. Connect one in Settings, Models.",
 		askPlan:
 			"The team cannot pay for this work yet: your words wait. To use your own subscription, say yes in Settings, Models.",
 		theirAccount: "Who started the work has to see to their model account.",
