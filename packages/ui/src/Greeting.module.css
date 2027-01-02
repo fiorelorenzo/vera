@@ -1,0 +1,19 @@
+.greeting {
+	display: grid;
+	justify-items: center;
+	gap: var(--space-3);
+	margin: auto;
+	padding: var(--space-4);
+	text-align: center;
+}
+.greeting p {
+	margin: 0;
+	max-width: var(--measure);
+	text-wrap: balance;
+}
+.tries {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: var(--space-2);
+}

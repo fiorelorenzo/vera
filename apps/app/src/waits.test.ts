@@ -302,7 +302,7 @@ const STATES: Record<string, State> = {
 		seed: { state: world(), slow: { create_agent: 60_000 } },
 		go: async (page) => {
 			await press(page, "Nuovo agente");
-			await page.type("main form input[type=text]", "Ada");
+			await page.locator("main form input[type=text]").fill("Ada");
 			await press(page, "Crea Ada");
 		},
 		mark: "main form button[type=submit] > [data-wait]",
@@ -519,7 +519,7 @@ const FAILURES: Record<string, Failing> = {
 		seed: failing(world(), "create_agent", "offline"),
 		go: async (page) => {
 			await press(page, "Nuovo agente");
-			await page.type("main form input[type=text]", "Ada");
+			await page.locator("main form input[type=text]").fill("Ada");
 			await press(page, "Crea Ada");
 		},
 		mark: "main form [data-wait]",
@@ -694,7 +694,7 @@ test("a wait is said to who does not see it, and a busy button keeps its name", 
 	await announced(page, "Carico i dispositivi…");
 	await press(page, "Chiudi");
 	await press(page, "Nuovo agente");
-	await page.type("main form input[type=text]", "Ada");
+	await page.locator("main form input[type=text]").fill("Ada");
 	await press(page, "Crea Ada");
 	const button = await page.waitForSelector("main form button[type=submit][data-busy]");
 	expect((await page.accessibility.snapshot({ root: button as never }))?.name).toBe("Crea Ada");
