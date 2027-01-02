@@ -617,6 +617,15 @@ Never in password fields. Voice prepares a payment, a message to others and a pu
 * **Screen.** The person shows one window, a part or everything, from the shortcut or the widget. The window shown has an outline in the agent's colour. Fields recognised as private are covered before the picture leaves. It ends when the panel closes. The agent can mark a point on the screen.
 * **Meetings.** The computer's audio and the microphone become text while people speak, with who said what. A sentence to warn the participants is ready. At the end: what was decided and what to do, as cards to approve. By default the audio is deleted and the text stays. The law on recording others differs by country and has to be checked.
 
+## Files and pictures
+
+* In the field a file is attached by pasting it, dropping it on the window or choosing it with the plus; on a phone the system offers its photos and camera there. Each one stays above the field with its name, its picture if it is one, and a cross.
+* Words and files leave together, in order, also when they wait for the agent to finish or for a connection.
+* The agent sees a picture. With a model that cannot, it is told where the file is. Other files are put in the job's folder.
+* In the conversation a picture is drawn and opens large; a PDF opens with the system's program; any file is saved to Downloads with one press and can be dragged out of the window.
+* A file the agent makes for the person comes the same way, beside its work. A path written in an answer gives nothing.
+* Not built yet: asking another model of the job to look when its own cannot, marking on a picture, choosing from Drive, photos or Notion, and the phone app.
+
 ## Waits
 
 No wait is a still screen, a still word or a greyed button. There are three ways to show one, with one rhythm, and no screen draws its own:

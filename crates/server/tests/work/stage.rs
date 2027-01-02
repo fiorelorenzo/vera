@@ -70,7 +70,7 @@ pub struct Computer {
     pub folder: Folder,
     /// The tools its jobs are given.
     pub tools: &'static str,
-    models: PathBuf,
+    pub models: PathBuf,
     omp: PathBuf,
     pub runner: Option<Child>,
 }
@@ -86,7 +86,7 @@ impl Computer {
             token,
             data,
             folder: Folder::new("project"),
-            tools: "read,glob,grep,write,bash,ask,task,wait",
+            tools: "read,glob,grep,write,bash,ask,give_file,task,wait",
             models,
             omp: omp.into(),
             runner: None,

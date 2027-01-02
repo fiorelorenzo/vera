@@ -154,7 +154,7 @@ async function order(seed: number): Promise<string | undefined> {
 
 	const open = () =>
 		new Drafts(
-			[...disk.drafts].map(([conversation, text]) => ({ conversation, text })),
+			[...disk.drafts].map(([conversation, text]) => ({ conversation, text, files: [] })),
 			() => {},
 		);
 	let drafts = open();
@@ -242,6 +242,7 @@ async function order(seed: number): Promise<string | undefined> {
 			asked: { kind: "message", conversation: m.conversation, message: m.id },
 			conversation: m.conversation,
 			text: m.text,
+			files: [],
 			why: "not_allowed",
 		});
 		if (starting.length && chance() < 0.5) {
@@ -249,7 +250,13 @@ async function order(seed: number): Promise<string | undefined> {
 			done.push(`refuse conversation ${conversation}`);
 			const theirs = disk.messages.filter((m) => m.conversation === conversation);
 			disk.returned.push(
-				{ asked: { kind: "conversation", conversation }, conversation, text: "a name", why: "not_allowed" },
+				{
+					asked: { kind: "conversation", conversation },
+					conversation,
+					text: "a name",
+					files: [],
+					why: "not_allowed",
+				},
 				...theirs.map(message),
 			);
 			disk.messages = disk.messages.filter((m) => m.conversation !== conversation);

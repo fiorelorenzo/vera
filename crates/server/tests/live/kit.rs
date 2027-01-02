@@ -300,6 +300,7 @@ impl Device {
             conversation,
             message,
             text: text.into(),
+            files: Vec::new(),
         })
         .await;
         self.taken(message).await

@@ -169,7 +169,7 @@ export function Start({
 						/>
 					)
 				}
-				onSend={async (text) => {
+				onSend={async (text, files) => {
 					if (!space) throw new Error("there is no space to start in");
 					let conversation: ConversationId;
 					if (!job && agent) {
@@ -179,7 +179,8 @@ export function Start({
 					} else {
 						// A job comes from the chat it was asked from only if it goes to that chat's agent.
 						const from = agent && agent.id === fixed?.id ? origin : undefined;
-						conversation = await begin(drafts, space.id, limits.title, text, agent?.id, from, pending);
+						const named = files[0]?.name;
+						conversation = await begin(drafts, space.id, limits.title, text, agent?.id, from, pending, named);
 					}
 					setWanted(undefined);
 					onStarted(conversation, agent?.id);

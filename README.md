@@ -18,6 +18,7 @@ People who want agents to do real work on their own machines and accounts, witho
 - **Agents and jobs.** Each agent has a chat; longer work becomes a job that goes on while you do something else, also with the app closed.
 - **One place for what waits for you.** Today shows the questions and permission requests of every agent.
 - **Follow and steer.** See each step, write while it works, stop it.
+- **Files and pictures.** Paste, drop or choose them; the agent sees pictures and hands back the files it makes.
 - **You decide how far it goes.** [Three permission modes](docs/safety.md#what-is-asked), and a wall around what a job can read, write and reach (macOS and Linux).
 - **Your own models.** Connect a Claude or ChatGPT plan, or one of many other providers that [omp](https://github.com/can1357/oh-my-pi), its engine, knows. Your account is yours alone.
 - **Your machines.** This computer, or [a server](docs/computers.md) joined with one command.

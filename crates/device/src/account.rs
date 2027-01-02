@@ -6,11 +6,14 @@ use reqwest::{Method, StatusCode, Url};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::time::Duration;
 use ts_rs::TS;
+use vera_protocol::{ConversationId, FileId};
 
 /// A request that takes longer than this is not going to be answered.
 const PATIENCE: Duration = Duration::from_secs(15);
 /// A sign-in is answered when it changes, or after 25 seconds: longer than that, and it is lost.
 const SIGN_IN_PATIENCE: Duration = Duration::from_secs(40);
+/// A part of a file, or a whole one coming down, on a slow line.
+const FILE_PATIENCE: Duration = Duration::from_secs(180);
 
 /// What the server says when it refuses.
 #[derive(Deserialize)]
@@ -182,6 +185,52 @@ impl Api {
     ) -> Result<(StatusCode, Vec<u8>), Failure> {
         self.answer(method, path, Some(token), body, SIGN_IN_PATIENCE)
             .await
+    }
+
+    /// A part of a file on its way to the server: the status and what it said.
+    pub(crate) async fn send_part(
+        &self,
+        token: &str,
+        (conversation, file): (ConversationId, FileId),
+        (name, total, from): (&str, u64, u64),
+        part: &[u8],
+    ) -> Result<(StatusCode, Vec<u8>), Failure> {
+        let mut url = self.url(&format!("/api/files/{}/{}", conversation.0, file.0));
+        url.query_pairs_mut()
+            .append_pair("name", name)
+            .append_pair("total", &total.to_string())
+            .append_pair("from", &from.to_string());
+        let answer = self
+            .http
+            .put(url)
+            .timeout(FILE_PATIENCE)
+            .bearer_auth(token)
+            .header("content-type", "application/octet-stream")
+            .body(part.to_vec())
+            .send()
+            .await
+            .map_err(|_| Failure::Offline)?;
+        let status = answer.status();
+        let body = answer.bytes().await.map_err(|_| Failure::Offline)?;
+        Ok((status, body.into()))
+    }
+
+    /// The content of a file of a conversation.
+    pub(crate) async fn file(
+        &self,
+        token: &str,
+        conversation: ConversationId,
+        file: FileId,
+    ) -> Result<Vec<u8>, Failure> {
+        let path = format!("/api/files/{}/{}", conversation.0, file.0);
+        let (status, body) = self
+            .answer(Method::GET, &path, Some(token), None::<&()>, FILE_PATIENCE)
+            .await?;
+        if status.is_success() {
+            Ok(body)
+        } else {
+            Err(refusal(status, &body))
+        }
     }
 
     /// A request whose answer is read.

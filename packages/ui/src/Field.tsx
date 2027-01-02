@@ -108,6 +108,7 @@ export function MessageField({
 	onSend,
 	talk,
 	before,
+	files,
 	busy = false,
 	disabled = false,
 	note,
@@ -125,6 +126,8 @@ export function MessageField({
 	talk?: Talk | undefined;
 	/** What goes left of the text, like the button that attaches. */
 	before?: ReactNode;
+	/** What leaves with the words, above them: with it there is something to send also with no words. */
+	files?: ReactNode;
 	/** The message is leaving: it cannot be sent again. */
 	busy?: boolean;
 	/** What the person should know about what is written, before they send it. */
@@ -136,7 +139,7 @@ export function MessageField({
 	stop?: { label: string; shortcut: string; onStop(): void; busy?: boolean } | undefined;
 }) {
 	const say = useWords(all);
-	const written = value.trim() !== "";
+	const written = value.trim() !== "" || !!files;
 	const about = useId();
 	/* A field one writes in shows its caret. The ring is for who came to it from another control with the keyboard. */
 	const [ring, setRing] = useState(false);
@@ -161,7 +164,8 @@ export function MessageField({
 					{note}
 				</p>
 			)}
-			<div className={look.message} data-ring={ring || undefined}>
+			<div className={look.message} data-ring={ring || undefined} data-files={files ? "" : undefined}>
+				{files && <div className={look.files}>{files}</div>}
 				{before}
 				{/* The hidden copy of the text behind the field gives it its height. */}
 				<div className={look.grow} data-value={value || placeholder}>

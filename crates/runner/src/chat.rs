@@ -47,7 +47,7 @@ pub struct Chat {
     #[arg(
         long,
         value_delimiter = ',',
-        default_value = "read,glob,grep,edit,write,bash,ask,task,wait"
+        default_value = "read,glob,grep,edit,write,bash,ask,give_file,task,wait"
     )]
     tools: Vec<String>,
     /// What the agent does before it asks: `always`, `commands` or `never`.
@@ -203,7 +203,15 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
                 // The end of what is typed: the work in hand is finished first.
                 None => ended = true,
             },
-            Some(one) = happened.recv() => show(&mut std::io::stdout().lock(), one.event, &mut asked)?,
+            Some(one) = happened.recv() => {
+                // No server to hand a file to: the agent is told at once.
+                if let vera_runner::Event::Handing(handing) = &one.event {
+                    engine
+                        .given(person, conversation, &handing.id, vera_runner::Handed::NotSent)
+                        .await?;
+                }
+                show(&mut std::io::stdout().lock(), one.event, &mut asked)?;
+            }
             () = &mut interrupted => break,
         }
         if ended {
@@ -434,7 +442,9 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
                 .map_or(Ok(()), |error| writeln!(out, "! {error}"))
         }
         Event::Closed(Some(why)) => writeln!(out, "! omp ended: {why}"),
+        Event::Handing(handing) => writeln!(out, "· made {}", handing.name),
         Event::Heard(_)
+        | Event::Give(_)
         // The engine's own.
         | Event::Gate(_)
         | Event::Working

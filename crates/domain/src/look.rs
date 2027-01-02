@@ -27,19 +27,21 @@ pub fn fits(look: &Look) -> bool {
 
 /// A `data:` address of a still WebP or JPEG whose every frame is small.
 fn picture(address: &str) -> bool {
-    let read = |prefix: &str, sizes: fn(&[u8]) -> Option<()>| {
+    let small = |width, height| {
+        let fits = |side| (1..=LARGEST_SIDE).contains(&side);
+        fits(width) && fits(height)
+    };
+    let read = |prefix: &str, sizes: fn(&[u8], &Fits<'_>) -> Option<()>| {
         let written = address.strip_prefix(prefix)?;
-        sizes(&BASE64_STANDARD.decode(written).ok()?)
+        sizes(&BASE64_STANDARD.decode(written).ok()?, &small)
     };
     read("data:image/webp;base64,", webp)
         .or_else(|| read("data:image/jpeg;base64,", jpeg))
         .is_some()
 }
 
-fn small(width: u32, height: u32) -> Option<()> {
-    let fits = |side| (1..=LARGEST_SIDE).contains(&side);
-    (fits(width) && fits(height)).then_some(())
-}
+/// Whether a picture of this width and height can be drawn where it is wanted.
+pub(crate) type Fits<'a> = dyn Fn(u32, u32) -> bool + 'a;
 
 fn le(bytes: &[u8]) -> u32 {
     bytes
@@ -48,8 +50,8 @@ fn le(bytes: &[u8]) -> u32 {
         .fold(0, |number, &byte| number << 8 | u32::from(byte))
 }
 
-/// Every chunk of a WebP that declares a size declares a small one, there is a picture to draw, and none moves.
-fn webp(bytes: &[u8]) -> Option<()> {
+/// Every chunk of a WebP that declares a size declares one that fits, there is a picture to draw, and none moves.
+pub(crate) fn webp(bytes: &[u8], fits: &Fits<'_>) -> Option<()> {
     let mut rest = bytes
         .strip_prefix(b"RIFF")
         .and_then(|rest| rest.get(4..))
@@ -64,14 +66,14 @@ fn webp(bytes: &[u8]) -> Option<()> {
                 if data.first()? & 0b10 != 0 {
                     return None;
                 }
-                small(le(data.get(4..7)?) + 1, le(data.get(7..10)?) + 1)?;
+                fits(le(data.get(4..7)?) + 1, le(data.get(7..10)?) + 1).then_some(())?;
             }
             b"VP8 " => {
                 // A still picture is a key frame, which starts with this code and then its size.
                 if data.first()? & 1 != 0 || data.get(3..6)? != [0x9d, 0x01, 0x2a] {
                     return None;
                 }
-                small(le(data.get(6..8)?) & 0x3fff, le(data.get(8..10)?) & 0x3fff)?;
+                fits(le(data.get(6..8)?) & 0x3fff, le(data.get(8..10)?) & 0x3fff).then_some(())?;
                 drawn = true;
             }
             b"VP8L" => {
@@ -79,7 +81,7 @@ fn webp(bytes: &[u8]) -> Option<()> {
                     return None;
                 }
                 let both = le(data.get(1..5)?);
-                small((both & 0x3fff) + 1, ((both >> 14) & 0x3fff) + 1)?;
+                fits((both & 0x3fff) + 1, ((both >> 14) & 0x3fff) + 1).then_some(())?;
                 drawn = true;
             }
             b"ANIM" | b"ANMF" => return None,
@@ -91,8 +93,8 @@ fn webp(bytes: &[u8]) -> Option<()> {
     drawn.then_some(())
 }
 
-/// Every frame a JPEG declares, up to its end, is small, and there is at least one.
-fn jpeg(bytes: &[u8]) -> Option<()> {
+/// Every frame a JPEG declares, up to its end, fits, and there is at least one.
+pub(crate) fn jpeg(bytes: &[u8], fits: &Fits<'_>) -> Option<()> {
     let mut rest = bytes.strip_prefix(&[0xff, 0xd8])?;
     let mut framed = false;
     loop {
@@ -108,7 +110,7 @@ fn jpeg(bytes: &[u8]) -> Option<()> {
         let length = usize::from(u16::from_be_bytes([*rest.first()?, *rest.get(1)?]));
         let data = rest.get(2..length)?;
         match marker {
-            // Sizes said later or in other ways than by a frame: none is needed by a face.
+            // Sizes said later or in other ways than by a frame: none is needed.
             0xdc | 0xde | 0xdf => return None,
             // The frames. The others of this range hold tables.
             0xc0..=0xcf if !matches!(marker, 0xc4 | 0xc8 | 0xcc) => {
@@ -118,7 +120,7 @@ fn jpeg(bytes: &[u8]) -> Option<()> {
                         *data.get(at + 1)?,
                     ])))
                 };
-                small(side(3)?, side(1)?)?;
+                fits(side(3)?, side(1)?).then_some(())?;
                 framed = true;
             }
             _ => {}
