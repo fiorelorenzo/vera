@@ -119,7 +119,7 @@ const NEW = { is: "new", suggested: "Luca Ferri" };
 const SAID = "main > div > p > [data-wait]";
 const connect = async (page: Page) => {
 	await settings(page);
-	const tile = await page.waitForSelector("[data-setting=connect] button ::-p-text(Copilot)");
+	const tile = await page.waitForSelector("[data-setting=connect] button ::-p-text(Gemini)");
 	await tile?.click();
 };
 
