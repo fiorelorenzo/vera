@@ -5,6 +5,8 @@
 import type { AuthGatewayClientScope } from "@oh-my-pi/pi-ai/auth-gateway/clients";
 import { createAuthGatewayRouter } from "@oh-my-pi/pi-ai/auth-gateway/server";
 import type { AuthCredential } from "@oh-my-pi/pi-ai/auth-storage";
+import { isUsageLimit } from "@oh-my-pi/pi-ai/error";
+import { extractProviderRetryHint } from "@oh-my-pi/pi-ai/utils/retry-after";
 import { modelsOf, storageOf, type Verdict } from "./account";
 import { hide, type InUse, secretsOf, short } from "./secrets";
 
@@ -68,15 +70,35 @@ function wordsOf(data: string | undefined): string | undefined {
  * A provider that is down is left at once: omp's libraries would ask it again and again here, for minutes, while the
  * job has another model to pass to. omp itself, which knows the job's chain, decides whether to ask again.
  */
-function once(upstream: typeof fetch | undefined): typeof fetch {
+function once(upstream: typeof fetch | undefined, verdict: Verdict): typeof fetch {
 	const asked = async (input: string | URL | Request, init?: RequestInit) => {
 		const answer = await (upstream ?? fetch)(input, init);
+		// Claude's reset of the window it refuses at: omp reads it, and keeps it out of what it says of the refusal. It
+		// is on every answer, so it counts only on one refused because that window is spent.
+		if (answer.status === 429 && answer.headers.get("anthropic-ratelimit-unified-status") === "rejected") {
+			const reset = Number(answer.headers.get("anthropic-ratelimit-unified-reset"));
+			if (reset > 0) verdict.resetsAt = reset * 1000;
+		}
 		if (answer.status < 500) return answer;
 		const headers = new Headers(answer.headers);
 		headers.set("x-should-retry", "false");
 		return new Response(answer.body, { status: answer.status, headers });
 	};
 	return Object.assign(asked, { preconnect: fetch.preconnect });
+}
+
+/**
+ * How many seconds from now the provider said its limit ends, wherever it says it: the header omp's gateway sets on an
+ * answer that failed whole, what omp's words keep of one that had begun (`retry-after-ms`, `retry-after`, "try again
+ * in"), or Claude's reset. Nothing when it said no hour: omp then blocks for a guessed minute, and the server would
+ * take that minute for an hour to start the work again.
+ */
+function statedWait(provider: string, header: string | null, words: string, verdict: Verdict): number | undefined {
+	const ms =
+		Number(header) * 1000 ||
+		extractProviderRetryHint(provider, words) ||
+		(verdict.resetsAt ? verdict.resetsAt - Date.now() : 0);
+	return ms > 0 ? Math.ceil(ms / 1000) : undefined;
 }
 
 export async function model(call: Call, upstream: typeof fetch | undefined, inUse: InUse): Promise<Response> {
@@ -100,7 +122,7 @@ export async function model(call: Call, upstream: typeof fetch | undefined, inUs
 	}
 	const router = createAuthGatewayRouter({
 		storage,
-		fetch: once(upstream),
+		fetch: once(upstream, verdict),
 		resolveModel: (id, options) => {
 			const found = list.find((m) => `${name}/${m.id}` === id);
 			return found && (options?.accepts?.(found) ?? true) ? found : undefined;
@@ -147,22 +169,20 @@ export async function model(call: Call, upstream: typeof fetch | undefined, inUs
 		const data = streamed ? firstWord(held) : held;
 		// Each form marks an error its own way.
 		const refused = !response.ok || /"type":\s*"error"|^\s*\{"error"/.test(data ?? "");
-		if (refused && (verdict.rejected || verdict.limitedUntil)) {
+		const words = refused ? (wordsOf(data) ?? "") : "";
+		// Said by a status, or only in the words of an answer that had already begun.
+		const limited = refused && (verdict.limitedUntil !== undefined || isUsageLimit(new Error(words)));
+		if (verdict.rejected ? refused : limited) {
 			await reader.cancel();
 			close();
-			const words = short(hide(wordsOf(data) ?? "", secrets));
-			if (verdict.rejected) return failure(401, "authentication_error", words || "the provider refused this sign-in");
-			// omp writes the wait the provider asked for in the words of the error.
-			const asked = /retry-after-ms=(\d+)/.exec(data ?? "")?.[1];
-			const wait = asked ? Number(asked) : verdict.limitedUntil! - Date.now();
-			const seconds = Math.max(1, Math.ceil(wait / 1000));
-			// Only a wait the provider stated is passed on: without one the store blocks for a guessed minute, and the
-			// server would take that minute for an hour to start the work again.
+			const said = short(hide(words, secrets));
+			if (verdict.rejected) return failure(401, "authentication_error", said || "the provider refused this sign-in");
+			const seconds = statedWait(provider, response.headers.get("retry-after"), words, verdict);
 			return failure(
 				429,
 				"rate_limit_error",
-				words || "the limit of this account is reached",
-				asked ? { "retry-after": `${seconds}` } : undefined,
+				said || "the limit of this account is reached",
+				seconds ? { "retry-after": `${seconds}` } : undefined,
 			);
 		}
 
