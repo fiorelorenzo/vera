@@ -101,6 +101,7 @@ pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
     };
     let link = Link {
         may_work,
+        shared_folders: std::sync::Arc::new(|| None),
         server: serve.server,
         token,
         engine: Config {

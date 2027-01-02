@@ -12,6 +12,7 @@ import {
 import { asking, LiveContext, named, Request } from "@vera/conversation";
 import { announce, Notice, Skeleton, useWaiting, useWords, words } from "@vera/ui";
 import { Fragment, useEffect, useState } from "react";
+import { type Folders, useNewFolder } from "./Folder";
 import { NO_STATE, useLive } from "./live";
 
 const all = words({
@@ -41,6 +42,7 @@ export function Asked({
 	connection,
 	over,
 	onModels,
+	folders,
 }: {
 	talk: Listed;
 	agent: Agent | undefined;
@@ -50,6 +52,7 @@ export function Asked({
 	/** The screen has moved on: only what became of its request is said. */
 	over: boolean;
 	onModels(team?: SpaceId): void;
+	folders: Folders;
 }) {
 	const say = useWords(all);
 	const [watched, setWork] = useState<{ work: readonly Work[]; state: WorkState }>();
@@ -70,6 +73,7 @@ export function Asked({
 			() => setFailed(true),
 		);
 	}, [talk.id, tries]);
+	const newFolder = useNewFolder(folders);
 	const live = useLive(talk.id, {
 		name: agent?.name ?? name,
 		look: agent?.look,
@@ -79,6 +83,7 @@ export function Asked({
 		yours: talk.yours,
 		openModels: onModels,
 		resumesAt: talk.resumes_at,
+		newFolder,
 	});
 
 	/** The request on the card, and the one that was there before it. */
@@ -92,7 +97,10 @@ export function Asked({
 	const last = find(open ? shown.before : shown.now);
 	// Every answer that did not count is said, not only the last: two quick ones may both be refused.
 	const lost = state.refused.flatMap(({ send }) => {
-		const of = send.do === "decide" || send.do === "answer" || send.do === "dismiss" ? find(send.request) : undefined;
+		const of =
+			send.do === "decide" || send.do === "answer" || send.do === "dismiss" || send.do === "work_in"
+				? find(send.request)
+				: undefined;
 		return of?.closed && "action" in send ? [{ of, action: send.action }] : [];
 	});
 	const card = (one: Asking) => {
@@ -111,6 +119,7 @@ export function Asked({
 	};
 	return (
 		<LiveContext value={live}>
+			{newFolder.dialogs}
 			{/* The yes is the colour of the agent, as in its conversation. */}
 			<div data-colour={agent?.look.colour}>
 				{last?.closed && !lost.some(({ of }) => of === last) && card(last)}

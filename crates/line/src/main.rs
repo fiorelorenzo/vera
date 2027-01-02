@@ -9,7 +9,7 @@ mod talk;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
@@ -634,6 +634,7 @@ async fn list(home: &Home, out: &Out) -> Result<u8, Stop> {
             for (request, ask) in open_requests(&live.work) {
                 asks.push(match ask {
                     Ask::Permission { call, .. } => format!("  permission {}: {call}", request.0),
+                    Ask::Folder { name, .. } => format!("  folder {}: {name}", request.0),
                     _ => format!("  question {}", request.0),
                 });
             }
@@ -1203,6 +1204,16 @@ fn shown(request: RequestId, ask: &Ask, whole: Option<&str>) -> Result<String, S
                 }
             }
         }
+        Ask::Folder { name, path, copy } => {
+            text.push(format!("folder {}: {name}", request.0));
+            match path {
+                Some(path) => text.push(format!("path: {path}")),
+                None => text.push("not shared by the computer".to_owned()),
+            }
+            if *copy {
+                text.push("the work is on a copy that comes back as commits".to_owned());
+            }
+        }
         Ask::Unknown => {
             return Err(Stop::failed(
                 "it asks something this program is too old to show",
@@ -1273,6 +1284,39 @@ async fn answer(
         }
         (Ask::Permission { .. }, _) => {
             return Err(Stop::failed("a permission takes `allow` or `deny`"));
+        }
+        (Ask::Folder { path, .. }, Some(Verdict::Allow)) => {
+            let computer = live
+                .state
+                .now
+                .as_ref()
+                .and_then(|now| now.computer.as_ref());
+            // The card says where by the last folders alone: the whole path is one the computer shares.
+            let shared = computer.and_then(|computer| {
+                let (machine, path) = (computer.machine.as_ref()?, path.as_ref()?);
+                let path = machine
+                    .folders
+                    .iter()
+                    .find(|folder| folder.work && Path::new(&folder.path).ends_with(path))?
+                    .path
+                    .clone();
+                Some(JobFolder {
+                    computer: computer.id,
+                    path,
+                })
+            });
+            let Some(folder) = shared else {
+                return Err(Stop::failed(
+                    "the folder is not shared: it can only be denied here",
+                ));
+            };
+            device.work_in(id, request, folder).await?;
+        }
+        (Ask::Folder { .. }, Some(Verdict::Deny)) => {
+            device.decide(id, request, Decision::Deny).await?;
+        }
+        (Ask::Folder { .. }, _) => {
+            return Err(Stop::failed("a folder takes `allow` or `deny`"));
         }
         (Ask::Question { .. }, Some(Verdict::Dismiss)) => {
             device.dismiss_question(id, request).await?;

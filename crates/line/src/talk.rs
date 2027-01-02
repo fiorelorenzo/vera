@@ -158,6 +158,7 @@ fn told(work: &Work) -> String {
                     let first = questions.first().map_or("", |q| q.text.as_str());
                     format!("question {}: {first}", request.0)
                 }
+                Ask::Folder { name, .. } => format!("folder {}: {name}", request.0),
                 Ask::Unknown => format!("request {}", request.0),
             };
             match closed {
@@ -171,6 +172,11 @@ fn told(work: &Work) -> String {
             }
         }
         Did::Stop { .. } => "stop".into(),
+        Did::Offer { given, .. } => match given {
+            Some(true) => "a rule was given".into(),
+            Some(false) => "a rule was declined".into(),
+            None => "a rule is proposed".into(),
+        },
         Did::Judged { tool, asked, .. } => {
             let how = if *asked { "asked" } else { "let through" };
             format!("checked {tool}: {how}")

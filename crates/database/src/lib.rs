@@ -24,6 +24,7 @@ mod provider_accounts;
 mod requests;
 mod roles;
 mod rotation;
+mod rules;
 mod runner;
 mod secret;
 mod secrets;

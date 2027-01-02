@@ -1,0 +1,44 @@
+.offer {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+	border-radius: var(--radius-panel);
+	background: var(--surface-2);
+	padding: var(--space-3) var(--space-4);
+	min-width: 0;
+}
+.offer p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+.offer > p:first-child,
+.line {
+	display: flex;
+	gap: var(--space-2);
+	--icon: var(--line);
+}
+.offer svg,
+.line svg {
+	flex: none;
+}
+.offer code {
+	font: var(--text-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.kind,
+.line,
+.status {
+	font: var(--text-small);
+	color: var(--muted);
+}
+/* Empty, it takes no room. */
+.status:empty {
+	margin-top: calc(-1 * var(--space-1));
+}
+.choice {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}

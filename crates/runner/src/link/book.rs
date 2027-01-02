@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     hash::{DefaultHasher, Hash, Hasher},
     io,
     path::Path,
@@ -43,6 +43,15 @@ pub(crate) struct Book {
     /// The number of the last report that ended a turn: a stop asked before the server had it was for that turn.
     pub turned: i64,
     pub requests: Vec<Asking>,
+    /// The folders the person said no to when the agent proposed them, in lower case.
+    #[serde(default)]
+    pub declined: BTreeSet<String>,
+    /// They said no to one since their last words: nothing more is proposed for this work.
+    #[serde(default)]
+    pub quiet: bool,
+    /// They said yes to one, and the work is to go on there.
+    #[serde(default)]
+    pub moving: bool,
     pub behind: Vec<Running>,
     pub helpers: BTreeMap<String, HelperState>,
     /// Whole inputs and outputs of steps not confirmed.
@@ -112,6 +121,9 @@ pub(crate) struct Asking {
     pub live: Option<String>,
     /// The person's answer, given while nothing was asking: it goes to the same request when it is asked again.
     pub verdict: Option<Verdict>,
+    /// The name of the folder, when what is asked is to work in it.
+    #[serde(default)]
+    pub proposal: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -67,7 +67,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
 import { Failed } from "./Failed";
-import { FolderButton, FolderChip, type Folders } from "./Folder";
+import { FolderButton, FolderChip, type Folders, useNewFolder } from "./Folder";
 import { folderChoices, same } from "./folders";
 import { NO_STATE, useLive } from "./live";
 import look from "./Talk.module.css";
@@ -111,6 +111,8 @@ const all = words({
 		notDone: "La richiesta non è stata salvata sul dispositivo. Riprova.",
 		refused_decide: "La risposta non è stata accettata.",
 		refused_answer: "La risposta non è stata accettata.",
+		refused_answer_offer: "La risposta non è stata accettata.",
+		refused_work_in: "La risposta non è stata accettata.",
 		refused_dismiss: "La domanda non si è potuta chiudere.",
 		refused_stop: "Il lavoro non si è potuto fermare.",
 		refused_send_now: "Il messaggio non si è potuto inviare subito.",
@@ -164,6 +166,8 @@ const all = words({
 		notDone: "The request was not saved on the device. Try again.",
 		refused_decide: "The answer was not accepted.",
 		refused_answer: "The answer was not accepted.",
+		refused_answer_offer: "The answer was not accepted.",
+		refused_work_in: "The answer was not accepted.",
 		refused_dismiss: "The question could not be closed.",
 		refused_stop: "The work could not be stopped.",
 		refused_send_now: "The message could not be sent at once.",
@@ -394,6 +398,7 @@ export function Talk({
 	handlers.current = { letGo, sendNow: (message) => act(sendNow(id, message.id)) };
 
 	const judged = work.some((one) => one.did === "judged");
+	const newFolder = useNewFolder(folders);
 	const live = useLive(id, {
 		name: agent?.name ?? say.agent,
 		look: agent?.look,
@@ -403,6 +408,7 @@ export function Talk({
 		yours,
 		openModels: onModels,
 		resumesAt: listed?.resumes_at ?? null,
+		newFolder,
 	});
 	const standing = standingOf(work, state, working);
 	const waitingSteps = work
@@ -555,6 +561,7 @@ export function Talk({
 	return (
 		<FilesContext value={files}>
 			<LiveContext value={live}>
+				{newFolder.dialogs}
 				<StatusContext value={status}>
 					<div className={look.talk}>
 						{/* The cards in the conversation have headings of their own, under this one. */}

@@ -9,8 +9,8 @@
 
 use crate::{
     AccountId, ActionId, AgentId, Ask, ComputerId, ConversationId, Decision, Ending, FileRef,
-    Machine, MessageId, Missing, Permissions, Piece, Progress, Refusal, Reply, RequestId, Update,
-    What,
+    Machine, MessageId, Missing, Permissions, Piece, Progress, Refusal, Reply, RequestId, RuleId,
+    Update, What,
 };
 use serde::{Deserialize, Serialize};
 
@@ -82,6 +82,8 @@ pub enum FromRunner {
 pub enum ToRunner {
     /// Folders the person took back in the app: the computer drops them.
     Unshare { folders: Vec<String> },
+    /// Every rule of the computer's person that holds on this computer, after the welcome and when they change.
+    Rules { rules: Vec<Allowed> },
     /// The folder chosen for a conversation changed: it holds from the next words, as in `Hold`.
     Folder {
         conversation: ConversationId,
@@ -148,6 +150,22 @@ pub enum ToRunner {
         #[serde(default)]
         update: Option<Update>,
     },
+}
+
+/// A rule as the computer that applies it holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Allowed {
+    pub rule: RuleId,
+    /// Only this agent's calls.
+    pub agent: AgentId,
+    /// The folder of the work it holds in.
+    pub folder: String,
+    /// See [`crate::Same::key`].
+    pub key: String,
+    /// See [`crate::Same::seen`]: as at the person's last yes.
+    pub seen: String,
+    /// Milliseconds since 1970.
+    pub until: i64,
 }
 
 /// A conversation a computer has.
