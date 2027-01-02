@@ -20,6 +20,7 @@ mod link;
 mod models;
 mod standing;
 mod store;
+mod upload;
 mod view;
 
 use std::fmt::Write as _;
@@ -30,8 +31,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use vera_protocol::{
-    AgentId, Asked, ConversationId, Decision, FromDevice, JobFolder, MessageId, Mode, Reach, Reply,
-    RequestId, SpaceId,
+    AgentId, Asked, ConversationId, Decision, FileId, FileRef, FromDevice, JobFolder, MessageId,
+    Mode, Reach, Reply, RequestId, SpaceId,
 };
 
 use engine::{Act, Command, Engine, New};
@@ -73,6 +74,8 @@ pub enum Error {
     Unknown,
     #[error("the text is too long")]
     TooLong,
+    #[error("there is no line to the server")]
+    Offline,
     #[error("the core of the device has stopped")]
     Closed,
 }
@@ -114,6 +117,8 @@ pub struct Device {
     devices: watch::Receiver<u32>,
     back: Arc<Notify>,
     seen: watch::Sender<bool>,
+    /// Where files are fetched from.
+    files: upload::Server,
     engine: JoinHandle<()>,
 }
 
@@ -132,7 +137,11 @@ impl Device {
         let account = store.account()?;
         let (connection, watching) = watch::channel(Connection::Connecting);
         let (devices, changed_devices) = watch::channel(0);
-        let engine = Engine::load(store, connection, devices)?;
+        let files = upload::Server {
+            api: account::Api::new(&config.server).map_err(|_| Error::Address)?,
+            token: config.token.clone(),
+        };
+        let engine = Engine::load(store, connection, devices, files.clone())?;
         let (commands, commanded) = mpsc::unbounded_channel();
         let (news, heard) = mpsc::channel(64);
         let back = Arc::new(Notify::new());
@@ -152,6 +161,7 @@ impl Device {
             devices: changed_devices,
             back,
             seen,
+            files,
             engine: tokio::spawn(engine.run(commanded, heard, link)),
         })
     }
@@ -283,6 +293,73 @@ impl Device {
             .await
     }
 
+    /// Puts a file in the field of a conversation, or in the one that starts a new one: it is kept sealed on the
+    /// device and leaves with the next words written there. `TooLong` for one too large, or one too many.
+    pub async fn attach(
+        &self,
+        field: Option<ConversationId>,
+        name: String,
+        content: Vec<u8>,
+    ) -> Result<FileRef, Error> {
+        self.ask(|reply| Command::Attach(field, name, content, reply))
+            .await
+    }
+
+    /// Takes a file out of its field.
+    pub async fn detach(&self, file: FileId) -> Result<(), Error> {
+        self.ask(|reply| Command::Detach(file, reply)).await
+    }
+
+    /// The files of one field go to another, as when a conversation was started and its first words could not be kept.
+    pub async fn move_files(
+        &self,
+        from: Option<ConversationId>,
+        to: Option<ConversationId>,
+    ) -> Result<(), Error> {
+        self.ask(|reply| Command::MoveFiles(from, to, reply)).await
+    }
+
+    /// The content of a file: the device's own when it has it, else the server's, which is then kept. `conversation`
+    /// is nothing for one still in the field of a new conversation. `Offline` when there is no line to ask on.
+    pub async fn content(
+        &self,
+        conversation: Option<ConversationId>,
+        file: &FileRef,
+    ) -> Result<Vec<u8>, Error> {
+        if let Some(content) = self.ask(|reply| Command::Content(file.id, reply)).await? {
+            return Ok(content);
+        }
+        let conversation = conversation.ok_or(Error::Unknown)?;
+        let content = self
+            .files
+            .api
+            .file(&self.files.token, conversation, file.id)
+            .await
+            .map_err(|failure| match failure {
+                Failure::Unknown => Error::Unknown,
+                _ => Error::Offline,
+            })?;
+        // A core that has stopped keeps nothing, and says so at the next thing asked of it.
+        let kept = Command::Keep(conversation, file.clone(), content.clone());
+        drop(self.commands.send(kept));
+        Ok(content)
+    }
+
+    /// Puts files of a message back in a field, as new ones: the words were given back to be sent again.
+    pub async fn refill(
+        &self,
+        field: Option<ConversationId>,
+        conversation: ConversationId,
+        files: Vec<FileRef>,
+    ) -> Result<Vec<FileRef>, Error> {
+        let mut again = Vec::new();
+        for file in files {
+            let content = self.content(Some(conversation), &file).await?;
+            again.push(self.attach(field, file.name, content).await?);
+        }
+        Ok(again)
+    }
+
     /// Everything that was begun and not sent.
     pub async fn drafts(&self) -> Result<Vec<Draft>, Error> {
         self.ask(Command::Drafts).await
@@ -294,8 +371,12 @@ impl Device {
         conversation: Option<ConversationId>,
         text: String,
     ) -> Result<(), Error> {
-        self.ask(|reply| Command::SetDraft(Draft { conversation, text }, reply))
-            .await
+        let draft = Draft {
+            conversation,
+            text,
+            files: Vec::new(),
+        };
+        self.ask(|reply| Command::SetDraft(draft, reply)).await
     }
 
     /// Writes a message that waits until the agent's work in hand is done.

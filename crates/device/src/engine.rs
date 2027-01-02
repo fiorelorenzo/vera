@@ -5,21 +5,24 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 use uuid::Uuid;
-use vera_domain::conversation::{
-    Conversation, Message, Outcome, State, breaks, chat_id, fresh, place,
+use vera_domain::{
+    conversation::{Conversation, Message, Outcome, State, breaks, chat_id, fresh, place},
+    files,
 };
 use vera_protocol::{
-    AccountId, ActionId, AgentId, Asked, Author, ConversationId, Ending, Event, FromDevice,
-    JobFolder, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Mode, Now, Piece, Reach, Refusal,
-    RequestId, Space, SpaceId, SpaceKind, Summary, ToDevice, VERSION, What,
+    AccountId, ActionId, AgentId, Asked, Author, ConversationId, Ending, Event, FileId, FileRef,
+    FromDevice, JobFolder, LARGEST_FILE, LONGEST_MESSAGE, LONGEST_TITLE, MOST_FILES, MessageId,
+    Mode, Now, Piece, Reach, Refusal, RequestId, Space, SpaceId, SpaceKind, Summary, ToDevice,
+    VERSION, What,
 };
 
 use crate::Error;
 use crate::link::{FromLink, Out};
 use crate::store::{Item, Store};
+use crate::upload;
 use crate::view::{
     Change, Connection, Detail, Draft, Held, Listed, ListedComputer, Listing, RefusedAction,
     Returned, Stands, Team, WorkChange, WorkPage, WorkState, changes, work_changes,
@@ -62,6 +65,23 @@ pub(crate) enum Command {
     Work(ConversationId, mpsc::UnboundedSender<Vec<WorkChange>>),
     Team(mpsc::UnboundedSender<Team>),
     Detail(ConversationId, String, oneshot::Sender<Option<Detail>>),
+    /// A file is put in a field.
+    Attach(
+        Option<ConversationId>,
+        String,
+        Vec<u8>,
+        oneshot::Sender<Result<FileRef, Error>>,
+    ),
+    Detach(FileId, oneshot::Sender<Result<(), Error>>),
+    MoveFiles(
+        Option<ConversationId>,
+        Option<ConversationId>,
+        oneshot::Sender<Result<(), Error>>,
+    ),
+    /// The content of a file, when this device has it.
+    Content(FileId, oneshot::Sender<Result<Option<Vec<u8>>, Error>>),
+    /// A file that came from the server is kept.
+    Keep(ConversationId, FileRef, Vec<u8>),
 }
 
 /// A conversation the person starts.
@@ -181,6 +201,27 @@ pub(crate) struct Engine {
     now: HashMap<ConversationId, Now>,
     /// Who waits for the whole of a step.
     details: HashMap<(ConversationId, String), Vec<oneshot::Sender<Option<Detail>>>>,
+    /// Where files go.
+    server: upload::Server,
+    /// What the uploads say: the other end is taken by `run`.
+    upload_news: (
+        mpsc::UnboundedSender<upload::News>,
+        Option<mpsc::UnboundedReceiver<upload::News>>,
+    ),
+    /// The one file on its way, of the head of the queue.
+    uploading: Option<Uploading>,
+    /// The files the server has all of, of messages that have still to leave.
+    uploaded: HashSet<(ConversationId, FileId)>,
+    /// What is known of the files of what waits in the queue.
+    files: HashMap<FileId, FileRef>,
+}
+
+struct Uploading {
+    key: Key,
+    file: FileId,
+    /// How many bytes of it the server holds.
+    held: u64,
+    task: AbortHandle,
 }
 
 impl Engine {
@@ -188,6 +229,7 @@ impl Engine {
         store: Store,
         connection: watch::Sender<Connection>,
         devices: watch::Sender<u32>,
+        server: upload::Server,
     ) -> Result<Self, Error> {
         let chats = store
             .conversations()?
@@ -213,13 +255,26 @@ impl Engine {
             asking.entry(conversation).or_default().insert(request);
         }
         let turns = store.turns()?.into_iter().collect();
+        let queue = store.queue()?;
+        let mut files = HashMap::new();
+        for id in queue.iter().flat_map(Item::files) {
+            if let Some((_, file)) = store.file(*id)? {
+                files.insert(*id, file);
+            }
+        }
+        let (news, heard) = mpsc::unbounded_channel();
         Ok(Self {
             asking,
             turns,
             account: store.account()?,
             spaces: store.spaces()?,
             team: store.team()?,
-            queue: store.queue()?,
+            queue,
+            files,
+            server,
+            upload_news: (news, Some(heard)),
+            uploading: None,
+            uploaded: HashSet::new(),
             chats,
             answers,
             store,
@@ -259,8 +314,17 @@ impl Engine {
     ) {
         let mut tick = interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let Some(mut uploads) = self.upload_news.1.take() else {
+            return;
+        };
         loop {
             tokio::select! {
+                Some(news) = uploads.recv() => {
+                    if let Err(error) = self.hear_upload(news) {
+                        tracing::error!(%error, "what became of a file could not be kept");
+                    }
+                    self.changed = true;
+                }
                 command = commands.recv() => {
                     let Some(command) = command else { break };
                     // Nothing on the screen comes from a draft, and one is written at each key.
@@ -326,6 +390,24 @@ impl Engine {
                 drop(reply.send(self.leave(conversation, text, None, false)));
             }
             Command::Dismiss(asked, reply) => drop(reply.send(self.dismiss(asked))),
+            Command::Attach(field, name, content, reply) => {
+                drop(reply.send(self.attach(field, &name, &content)));
+            }
+            Command::Detach(file, reply) => drop(reply.send(self.detach(file))),
+            Command::MoveFiles(from, to, reply) => {
+                drop(reply.send(self.store.write(|copy| copy.move_files(from, to))));
+            }
+            Command::Content(file, reply) => drop(reply.send(self.store.content(file))),
+            Command::Keep(conversation, file, content) => {
+                // One of a conversation that is gone leaves nothing behind.
+                if self.chats.contains_key(&conversation)
+                    && let Err(error) = self
+                        .store
+                        .write(|copy| copy.keep_file(conversation, false, &file, &content))
+                {
+                    tracing::error!(%error, "a file could not be kept");
+                }
+            }
             Command::Drafts(reply) => drop(reply.send(self.store.drafts())),
             Command::SetDraft(draft, reply) => drop(reply.send(self.set_draft(draft))),
             Command::Act(act, reply) => drop(reply.send(self.act(act))),
@@ -356,6 +438,41 @@ impl Engine {
             return Err(Error::Unknown);
         }
         self.store.draft(&draft)
+    }
+
+    fn attach(
+        &mut self,
+        field: Option<ConversationId>,
+        name: &str,
+        content: &[u8],
+    ) -> Result<FileRef, Error> {
+        if field.is_some_and(|id| !self.chats.contains_key(&id)) {
+            return Err(Error::Unknown);
+        }
+        let bytes = content.len() as u64;
+        if bytes > LARGEST_FILE || self.store.attached(field)?.len() >= MOST_FILES {
+            return Err(Error::TooLong);
+        }
+        let media = files::media(content);
+        let file = FileRef {
+            id: FileId::new(),
+            name: files::name(name, media),
+            bytes,
+            media,
+        };
+        let field = field.unwrap_or(ConversationId(Uuid::nil()));
+        self.store
+            .write(|copy| copy.keep_file(field, true, &file, content))?;
+        Ok(file)
+    }
+
+    /// The cross on a file in a field: one already in the queue stays with its message.
+    fn detach(&mut self, file: FileId) -> Result<(), Error> {
+        if self.queue.iter().any(|item| item.files().contains(&file)) {
+            return Ok(());
+        }
+        self.store.write(|copy| copy.drop_file(file))?;
+        self.store.scrub()
     }
 
     /// The conversation in memory, the one opened last.
@@ -423,6 +540,9 @@ impl Engine {
         };
         self.store.write(|copy| {
             copy.enqueue(&item)?;
+            for file in item.files() {
+                copy.sent(*file, item.conversation())?;
+            }
             emptied.as_ref().map_or(Ok(()), |draft| copy.draft(draft))
         })?;
         self.queue.push(item);
@@ -579,16 +699,26 @@ impl Engine {
             return Err(Error::Unknown);
         }
         let message = MessageId::new();
+        // The files of the field the words were written in leave with them.
+        let attached = match &written {
+            Some(field) => self.store.attached(field.conversation)?,
+            None => Vec::new(),
+        };
+        let files: Vec<FileId> = attached.iter().map(|file| file.id).collect();
+        self.files
+            .extend(attached.into_iter().map(|file| (file.id, file)));
         let send = match later {
             false => FromDevice::Say {
                 conversation,
                 message,
                 text,
+                files,
             },
             true => FromDevice::Queue {
                 conversation,
                 message,
                 text,
+                files,
             },
         };
         // Together, so that a stop in between cannot leave the text both waiting to leave and in its field.
@@ -604,7 +734,19 @@ impl Engine {
                 message,
             } => {
                 let key = (conversation, message.0);
-                self.store.write(|copy| copy.dequeue(key))?;
+                let files: Vec<FileId> = self
+                    .queue
+                    .iter()
+                    .filter(|item| item.key() == key && item.taken.is_none())
+                    .flat_map(Item::files)
+                    .copied()
+                    .collect();
+                self.store.write(|copy| {
+                    for file in files {
+                        copy.drop_file(file)?;
+                    }
+                    copy.dequeue(key)
+                })?;
                 self.unqueue(key);
             }
             // It only ever existed here, so it goes with everything written into it.
@@ -618,6 +760,7 @@ impl Engine {
                 self.store.write(|copy| {
                     copy.forget(conversation)?;
                     copy.draft(&emptied(Some(conversation)))?;
+                    copy.drop_files(conversation, true, &[])?;
                     all.iter().try_for_each(|key| copy.dequeue(*key))
                 })?;
                 all.into_iter().for_each(|key| self.unqueue(key));
@@ -630,6 +773,7 @@ impl Engine {
                 self.store.write(|copy| {
                     if gone {
                         copy.draft(&emptied(Some(conversation)))?;
+                        copy.drop_files(conversation, true, &[])?;
                     }
                     copy.dequeue(key)
                 })?;
@@ -774,6 +918,7 @@ impl Engine {
 
     /// What was waiting for an answer on the line that is gone waits no more.
     fn forget_the_line(&mut self) {
+        self.stop_upload();
         self.welcoming = None;
         self.reading.clear();
         self.mended.clear();
@@ -904,11 +1049,20 @@ impl Engine {
             .collect();
         // Never on the server: what was begun in it is the person's and has no other copy.
         let never_there = self.starting(conversation);
+        // The files of what is given back go with it.
+        let kept: Vec<FileId> = self
+            .queue
+            .iter()
+            .filter(|item| back.contains(&item.key()) || item.refused.is_some())
+            .flat_map(Item::files)
+            .copied()
+            .collect();
         self.store.write(|copy| {
             copy.forget(conversation)?;
             if !never_there {
                 copy.draft(&emptied(Some(conversation)))?;
             }
+            copy.drop_files(conversation, !never_there, &kept)?;
             back.iter().try_for_each(|key| copy.refused(*key, why))?;
             done.iter().try_for_each(|key| copy.dequeue(*key))
         })?;
@@ -1292,10 +1446,15 @@ impl Engine {
     fn postpone(&mut self, key: Key) {
         if self.sending.is_some_and(|(sending, _)| sending == key) {
             self.sending = None;
-            let wait = Duration::from_secs(1 << self.postponed.min(6)).min(LONGEST_LATER);
-            self.later = Some(Instant::now() + wait);
-            self.postponed += 1;
+            self.wait_longer();
         }
+    }
+
+    /// Holds the queue for a while that grows each time.
+    fn wait_longer(&mut self) {
+        let wait = Duration::from_secs(1 << self.postponed.min(6)).min(LONGEST_LATER);
+        self.later = Some(Instant::now() + wait);
+        self.postponed += 1;
     }
 
     /// Started here and not on the server yet.
@@ -1307,21 +1466,54 @@ impl Engine {
 
     /// Takes an item out of the queue in memory. The copy has already been told.
     fn unqueue(&mut self, key: Key) {
+        if self.uploading.as_ref().is_some_and(|up| up.key == key) {
+            self.stop_upload();
+        }
+        for item in self.queue.iter().filter(|item| item.key() == key) {
+            for file in item.files() {
+                self.uploaded.remove(&(key.0, *file));
+                self.files.remove(file);
+            }
+        }
         self.queue.retain(|item| item.key() != key);
         if self.sending.is_some_and(|(sending, _)| sending == key) {
             self.sending = None;
         }
     }
 
-    /// Sends what can be sent: the head of the queue, and the requests for what is missing.
+    /// Sends what can be sent: the head of the queue, its files before its words, and the requests for what is
+    /// missing.
     fn pump(&mut self) {
-        let Some(out) = &self.out else { return };
-        if self.sending.is_none()
-            && self.later.is_none_or(|at| at <= Instant::now())
-            && let Some(item) = self.queue.iter().find(|item| item.to_send())
-        {
-            out.send(&item.send);
-            self.sending = Some((item.key(), Instant::now()));
+        if self.out.is_none() {
+            return;
+        }
+        let head = self
+            .sending
+            .is_none()
+            .then(|| self.later.is_none_or(|at| at <= Instant::now()))
+            .filter(|&free| free)
+            .and_then(|_| self.queue.iter().find(|item| item.to_send()));
+        let file = head.and_then(|item| {
+            let key = item.key();
+            let mut files = item.files().iter();
+            let next = files.find(|file| !self.uploaded.contains(&(key.0, **file)))?;
+            Some((key, *next))
+        });
+        match (file, head) {
+            (Some((key, file)), _) => {
+                if self.uploading.is_none()
+                    && let Err(error) = self.upload(key, file)
+                {
+                    tracing::error!(%error, "a file of the copy could not be read");
+                }
+            }
+            (None, Some(item)) => {
+                if let Some(out) = &self.out {
+                    out.send(&item.send);
+                    self.sending = Some((item.key(), Instant::now()));
+                }
+            }
+            (None, None) => {}
         }
         // The open conversations first, the one in front before the others.
         for at in (0..self.open.len()).rev() {
@@ -1341,6 +1533,118 @@ impl Engine {
             };
             self.ask(id);
         }
+    }
+
+    /// Starts sending a file of the message `key`.
+    fn upload(&mut self, key: Key, file: FileId) -> Result<(), Error> {
+        let (Some(content), Some(known)) = (self.store.content(file)?, self.files.get(&file))
+        else {
+            let message = MessageId(key.1);
+            let asked = Asked::Message {
+                conversation: key.0,
+                message,
+            };
+            return self.refused(asked, Refusal::Unknown);
+        };
+        let send = upload::send(
+            self.server.clone(),
+            key,
+            file,
+            known.name.clone(),
+            content,
+            self.upload_news.0.clone(),
+        );
+        self.uploading = Some(Uploading {
+            key,
+            file,
+            held: 0,
+            task: tokio::spawn(send).abort_handle(),
+        });
+        Ok(())
+    }
+
+    fn stop_upload(&mut self) {
+        if let Some(uploading) = self.uploading.take() {
+            uploading.task.abort();
+        }
+    }
+
+    fn hear_upload(&mut self, news: upload::News) -> Result<(), Error> {
+        let Some(uploading) = &mut self.uploading else {
+            return Ok(());
+        };
+        if (uploading.key, uploading.file) != (news.key, news.file) {
+            return Ok(());
+        }
+        match news.went {
+            upload::Went::Held(held) => {
+                uploading.held = held;
+                return Ok(());
+            }
+            upload::Went::Done => {
+                self.uploaded.insert((news.key.0, news.file));
+                self.postponed = 0;
+            }
+            upload::Went::Later => self.wait_longer(),
+            upload::Went::No(why) => {
+                self.uploading = None;
+                let asked = Asked::Message {
+                    conversation: news.key.0,
+                    message: MessageId(news.key.1),
+                };
+                return self.refused(asked, why);
+            }
+        }
+        self.uploading = None;
+        Ok(())
+    }
+
+    /// How much of the files of an item has left, out of 100. Nothing for one with no files.
+    fn progress(&self, item: &Item) -> Option<u8> {
+        let key = item.key();
+        let (mut whole, mut gone) = (0, 0);
+        for file in item.files() {
+            let bytes = self.files.get(file).map_or(0, |file| file.bytes);
+            whole += bytes;
+            if self.uploaded.contains(&(key.0, *file)) {
+                gone += bytes;
+            } else if let Some(up) = &self.uploading
+                && (up.key, up.file) == (key, *file)
+            {
+                gone += up.held.min(bytes);
+            }
+        }
+        (!item.files().is_empty())
+            .then(|| u8::try_from((gone * 100).checked_div(whole).unwrap_or(100)).unwrap_or(100))
+    }
+
+    /// The messages of a conversation that have not arrived back from the server, as the page draws them.
+    fn waiting(&self, conversation: ConversationId) -> Vec<Message> {
+        // Nothing can be written before the server has said once who the person is.
+        let Some(account) = self.account else {
+            return Vec::new();
+        };
+        self.queue
+            .iter()
+            .filter(|item| item.refused.is_none() && item.conversation() == conversation)
+            .filter_map(|item| {
+                let (message, text) = item.words()?;
+                Some(Message {
+                    id: message,
+                    author: Author::Person(account),
+                    at: item.at,
+                    text: text.into(),
+                    state: State::Waiting,
+                    files: self.files_of(item),
+                    sending: self.progress(item),
+                })
+            })
+            .collect()
+    }
+
+    fn files_of(&self, item: &Item) -> Vec<FileRef> {
+        let known = |file| self.files.get(file).cloned();
+        item.files().iter().filter_map(known).collect()
     }
 
     /// Whether something of a conversation has to be asked for.
@@ -1431,8 +1735,8 @@ impl Engine {
                 self.listed = Some(listing);
             }
         }
-        for open in &mut self.open {
-            let waiting = waiting(&self.queue, self.account, open.id);
+        let waiting: Vec<_> = self.open.iter().map(|open| self.waiting(open.id)).collect();
+        for (open, waiting) in self.open.iter_mut().zip(waiting) {
             for watcher in &mut open.watchers {
                 let first = watcher.page.is_none();
                 let page = watcher.page.get_or_insert_default();
@@ -1553,11 +1857,13 @@ impl Engine {
                         conversation,
                         message,
                         text,
+                        ..
                     }
                     | FromDevice::Queue {
                         conversation,
                         message,
                         text,
+                        ..
                     } => (
                         Asked::Message {
                             conversation: *conversation,
@@ -1582,6 +1888,7 @@ impl Engine {
                     asked,
                     conversation: item.conversation(),
                     text: text.clone(),
+                    files: self.files_of(item),
                     why,
                 })
             })
@@ -1601,33 +1908,8 @@ fn emptied(field: Option<ConversationId>) -> Draft {
     Draft {
         conversation: field,
         text: String::new(),
+        files: Vec::new(),
     }
-}
-
-/// The messages of a conversation that have not arrived back from the server, as the page draws them.
-fn waiting(
-    queue: &[Item],
-    account: Option<AccountId>,
-    conversation: ConversationId,
-) -> Vec<Message> {
-    // Nothing can be written before the server has said once who the person is.
-    let Some(account) = account else {
-        return Vec::new();
-    };
-    queue
-        .iter()
-        .filter(|item| item.refused.is_none() && item.conversation() == conversation)
-        .filter_map(|item| {
-            let (message, text) = item.words()?;
-            Some(Message {
-                id: message,
-                author: Author::Person(account),
-                at: item.at,
-                text: text.into(),
-                state: State::Waiting,
-            })
-        })
-        .collect()
 }
 
 /// What stands beside the work of an open conversation.
