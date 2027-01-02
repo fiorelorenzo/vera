@@ -40,6 +40,8 @@
 		offered: [],
 		profiles: {},
 		choices: {},
+		/* Nothing for a person who has not both a plan and an account paid by use. */
+		paidGoesOn: null,
 		usage: {},
 		plans: [],
 		signIns: [],
@@ -83,6 +85,7 @@
 			})),
 			offered: state.offered,
 			unlisted: false,
+			paid_goes_on: state.paidGoesOn,
 		};
 	};
 	const listing = () => ({
@@ -409,6 +412,11 @@
 			state.choices[agent ?? ""] = choice;
 			save();
 			return choicesOf(agent);
+		},
+		set_paid_goes_on: ({ on }) => {
+			state.paidGoesOn = on;
+			save();
+			return choicesOf(null);
 		},
 		forget_model_choice: ({ agent }) => {
 			delete state.choices[agent];

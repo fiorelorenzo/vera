@@ -579,3 +579,76 @@ async fn a_reserve_listed_after_the_first_turn_takes_the_next_failure() {
     drop(computer);
     world.end().await;
 }
+
+/// A plan at its limit and a key: the job stops, its line says where to let the key go on, and the key is asked only
+/// after that yes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_answers_at_the_plans_limit_only_after_a_yes() {
+    let Some(omp) = std::env::var_os("VERA_OMP").map(PathBuf::from) else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "VERA_OMP is not set: ci has to try omp through the server"
+        );
+        eprintln!("skipped: VERA_OMP does not name the pinned omp");
+        return;
+    };
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    world.connect(&sara, "sarapaid", "deepseek").await;
+    world
+        .set(serde_json::json!({ "failing": { "sara": { "status": 429, "retryAfter": 900 } } }))
+        .await;
+    let computer = Computer::new(&world, &sara, &omp).await;
+    let paid = async || {
+        let bearers = world.bearers().await;
+        bearers.iter().any(|bearer| bearer.contains("sarapaid"))
+    };
+
+    let conversation = say(&world, &sara, "Say hello", None).await;
+    let stopped = |events: &[What]| {
+        turned(events)
+            && events.iter().any(|e| {
+                matches!(
+                    e,
+                    What::Notice {
+                        notice: Notice::Account { paid_off: true, .. }
+                    }
+                )
+            })
+    };
+    let events = until(&world, &sara, conversation, stopped).await;
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, What::Ended { text, .. } if !text.is_empty())),
+        "{events:#?}"
+    );
+    assert!(!paid().await, "the key was asked without a yes");
+
+    let (status, said) = world
+        .api(
+            &sara.session,
+            "PUT",
+            "/api/models/choices/paid",
+            Some(serde_json::json!({ "on": true })),
+        )
+        .await;
+    assert_eq!(status, 200, "{said}");
+    world
+        .t
+        .db
+        .say(sara.account, conversation, MessageId::new(), "Say it again")
+        .await
+        .unwrap();
+    let went_on = |events: &[What]| {
+        events.iter().any(
+            |e| matches!(e, What::Ended { text, .. } if text.starts_with("hello from sarapaid")),
+        )
+    };
+    until(&world, &sara, conversation, went_on).await;
+    assert!(paid().await);
+
+    drop(computer);
+    world.end().await;
+}

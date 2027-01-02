@@ -7,6 +7,9 @@ create table model_choice (
 	profile text not null check (profile in ('fast', 'balanced', 'best')),
 	-- The chains changed by hand, as JSON: accounts by id and models by name. The other kinds follow the profile.
 	chains text not null check (octet_length(chains) <= 16384),
+	-- Whether the chains nobody made by hand may go on with what is paid by use when the plans cannot. One answer for
+	-- all the person's agents, so it is on their own row alone.
+	paid_goes_on boolean not null default false check (agent_id is null or not paid_goes_on),
 	-- When it was last chosen.
 	made_at timestamptz not null default now(),
 	unique nulls not distinct (account_id, agent_id)
@@ -38,10 +41,10 @@ drop trigger tell on permission_default;
 drop function tell_judge();
 alter table permission_default drop column model;
 
--- The token of a job names the accounts of its chains and no others, and says whether a turn of the conversation has a
--- model to pass to: without one, what stops it is said where it is refused.
-alter table runner_token add column reserved boolean not null default false;
-grant select (reserved), update (secrets, reserved) on runner_token to vera_app;
+-- The token of a job names the accounts of its chains and no others, and which of them a turn of the conversation has,
+-- one for each model of its own chain: with nothing to pass to, what stops it is said where it is refused.
+alter table runner_token add column own uuid[] not null default '{}';
+grant select (own), update (secrets, own) on runner_token to vera_app;
 
 create or replace function account_kinds() returns table (kind text, by_column text, born text, always boolean)
 language sql immutable as $$

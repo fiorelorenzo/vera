@@ -47,6 +47,8 @@ export const setTeamPlan = (space: SpaceId, yes: boolean) => invoke<void>("set_t
 export const modelChoices = (agent: AgentId | null) => invoke<ModelChoices>("model_choices", { agent });
 export const setModelChoice = (agent: AgentId | null, choice: ModelChoice) =>
 	invoke<ModelChoices>("set_model_choice", { agent, choice });
+/** Whether the chains go on with what is paid by use when the plans cannot. */
+export const setPaidGoesOn = (on: boolean) => invoke<ModelChoices>("set_paid_goes_on", { on });
 /** The agent takes the person's own choice again. */
 export const forgetModelChoice = (agent: AgentId) => invoke<void>("forget_model_choice", { agent });
 

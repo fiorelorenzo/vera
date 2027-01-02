@@ -101,7 +101,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2026-12-30 | Staying signed in | Only the access of each site is kept, encrypted. No full profile |
 | 2026-12-30 | The whole screen of a computer | Opens only when a program needs it |
 | 2026-12-30 | What an administrator cannot take away | Private chats, passwords and the confirmation of payments |
-| 2026-12-30 | Subscription used up and a reserve paid by use | Goes on by use within the limit, and says so |
+| 2026-12-30 | Subscription used up and a reserve paid by use | Goes on by use within the limit, and says so. Only with an account the person chose for it: put in the chain by hand, or with the one yes in Models and accounts, off until given |
 | 2026-12-30 | Cloud computers and the limit in money | They count, since they are paid by use |
 | 2026-12-30 | Calling an agent while using other programs | A shortcut on the computer and a widget on the phone |
 | 2026-12-30 | A choice that can be undone and gets no answer | The agent goes on with its advice at the time it said, and says so. Never for payments, messages or publications. This replaces the rule of 29 December for these choices |
@@ -290,7 +290,7 @@ One place with a search, a list of pages on the left on the desktop and one page
 
 | Page | What it does |
 | -- | -- |
-| Models and accounts | Three profiles (fast, balanced, best). Under them each kind of work with its model and the reserves used when a limit is reached. Accounts show their limits and when they restart |
+| Models and accounts | Three profiles (fast, balanced, best). Under them each kind of work with its model and the reserves used when a limit is reached. With a subscription and an account paid by use, one switch, off until turned on, lets that account go on when the subscriptions cannot: without it a profile never takes it. Accounts show their limits and when they restart |
 | Connectors | Every service with its accounts, the agents that may use it and one of three permissions. An expired access comes first and is marked in the list. New services start read only, for one agent |
 | Memory | Subjects as circles sized by how much is known, facts with their source and date, corrected in place or forgotten with undo. Two facts that disagree become one question |
 | Skills | Instructions in plain words, who uses them, where they come from. A change made by an agent is shown and can be undone |
@@ -495,7 +495,7 @@ A project shows three groups: to start, in progress, for you. On the phone "for 
 | Slow connection | The conversation is there at once from the local copy. After a few seconds the agent says that the answer is on its way |
 | A model does not answer | One line says which model stopped and which reserve took over, and another when it returns |
 | Spending limit | Only for work paid by use. That work continues on the person's subscription if there is one, otherwise it stops and asks: raise the limit with the fingerprint, or stay stopped. Work on a subscription is never stopped by it. Nothing done is lost, and deadlines still arrive |
-| Subscription paused | The reserve chosen for that kind of work takes over. If it is paid by use, the limit in money applies from there. With no reserve, the work resumes when the subscription restarts, at the time shown |
+| Subscription paused | The reserve chosen for that kind of work takes over. If it is paid by use, the limit in money applies from there. A reserve paid by use is there only if the person chose it; without one the line says where to let it go on. With no reserve, the work resumes when the subscription restarts, at the time shown |
 | A piece of work that fails | What was tried and when, what is safe, the deadline, and a way to continue |
 | Answered from another device | The request closes by itself and says where it was answered |
 | Nothing to do | The agents sleep, with the next appointment and what is ready for it |

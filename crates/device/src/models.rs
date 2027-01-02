@@ -21,7 +21,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
     AccountLabel, AgentId, ModelAccount, ModelChoice, ModelChoices, ModelProvider, ModelSignIn,
-    ModelUsage, SignInStatus, SignInTyped, SpaceId, StartSignIn,
+    ModelUsage, PaidGoesOn, SignInStatus, SignInTyped, SpaceId, StartSignIn,
 };
 
 use crate::account::{Api, Failure, refusal};
@@ -166,6 +166,12 @@ impl Gate {
     pub async fn forget_model_choice(&self, agent: AgentId) -> Result<(), Failure> {
         self.done(Method::DELETE, &choices_of(Some(agent)), None::<&()>)
             .await
+    }
+
+    /// Whether the chains go on with what is paid by use when the plans cannot, and what each kind of work gets then.
+    pub async fn set_paid_goes_on(&self, on: bool) -> Result<ModelChoices, Failure> {
+        let path = "/api/models/choices/paid";
+        self.ask(Method::PUT, path, Some(&PaidGoesOn { on })).await
     }
 
     /// The sign-ins under way and the ones that ended and were not dismissed, now and after every change.

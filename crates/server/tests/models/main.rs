@@ -1057,7 +1057,7 @@ async fn a_job_whose_account_cannot_answer_says_so_in_its_conversation() {
             1,
             &Opens {
                 accounts: accounts.to_vec(),
-                reserved: true,
+                own: accounts.to_vec(),
             },
             Duration::from_secs(600),
         )
@@ -1081,6 +1081,7 @@ async fn a_job_whose_account_cannot_answer_says_so_in_its_conversation() {
             Notice::Account {
                 provider,
                 fault: Fault::Limited { back_at: Some(_) },
+                ..
             } if provider == "anthropic"
         )
     };

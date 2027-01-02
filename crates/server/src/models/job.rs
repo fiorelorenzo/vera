@@ -18,8 +18,8 @@ pub struct Plan {
     /// The accounts of those names, which the job's token opens.
     pub accounts: Vec<SecretId>,
     pub chains: Chains,
-    /// The conversation's own chain has a model to pass to.
-    pub reserved: bool,
+    /// The accounts of the conversation's own chain, one for each of its models.
+    pub own: Vec<SecretId>,
     /// The first choice of the conversation's own turns.
     pub first: Option<ModelPick>,
     pub notice: Option<Notice>,
@@ -27,6 +27,17 @@ pub struct Plan {
     pub pending: bool,
     /// No model can be named because a list did not come: words wait, and what a turn under way has stays.
     pub unlisted: bool,
+}
+
+/// What the models of a job are chosen by.
+pub struct Wanted<'a> {
+    pub choice: &'a ModelChoice,
+    /// The chains may go on with what is paid by use when the plans cannot.
+    pub paid_goes_on: bool,
+    /// The conversation is the person's chat with the agent.
+    pub chat: bool,
+    /// What the job's own turns had first until now.
+    pub before: Option<&'a ModelPick>,
 }
 
 /// Why a pick that cannot answer cannot.
@@ -55,24 +66,23 @@ impl Models {
     }
 
     /// What a job runs on, of the person's `accounts`: the chat's turns are a conversation's, a job's are complex
-    /// work. `before` is what the job's own turns had first until now. Nothing is waited for: a list not here yet is
-    /// asked for apart.
+    /// work. Nothing is waited for: a list not here yet is asked for apart.
     pub fn plan(
         self: &Arc<Self>,
         db: &Database,
         person: AccountId,
         accounts: &[ProviderAccount],
-        choice: &ModelChoice,
-        chat: bool,
-        before: Option<&ModelPick>,
+        wanted: &Wanted<'_>,
     ) -> Plan {
+        let choice = wanted.choice;
         let mine = Owned::new(self, accounts, |account| {
             matches!(self.fault(account), None | Some(Fault::Limited { .. }))
                 .then(|| self.known(db, person, account))
-        });
+        })
+        .going_on(wanted.paid_goes_on);
         let own = mine.chain(
             choice,
-            if chat {
+            if wanted.chat {
                 ModelKind::Chat
             } else {
                 ModelKind::Complex
@@ -82,10 +92,17 @@ impl Models {
         // Every account's list is waited for a little, and not only the first choice's: a job given with part of its
         // chain would have no reserve for its turn, which keeps the models it began with. After that it starts with what
         // is known, and a reserve that comes later joins its chain. With no model to name yet there is nothing to say of
-        // an account still asked: words wait on.
-        let pending = mine.known.values().any(|k| matches!(k, Known::Asking))
-            || first.is_none() && mine.known.values().any(|k| matches!(k, Known::Late));
-        let usable = mine.accounts.iter().find(|a| mine.usable(a));
+        // an account still asked: words wait on. A spared account's list would add no reserve.
+        let still = |is: fn(&Known) -> bool| {
+            let mut known = mine.known.iter();
+            known.any(|(id, known)| !mine.spared(*id) && is(known))
+        };
+        let pending = still(|k| matches!(k, Known::Asking))
+            || first.is_none() && still(|k| matches!(k, Known::Late));
+        let usable = mine
+            .accounts
+            .iter()
+            .find(|a| mine.usable(a) && !mine.spared(a.id));
         let mut plan = Plan {
             pending,
             // With no model to name, words wait as with no account.
@@ -95,27 +112,11 @@ impl Models {
         };
         plan.notice = match (&plan.first, usable) {
             _ if pending => None,
-            (_, None) => {
-                // The one the person chose, or else the first connected, says why.
-                let account = own
-                    .chosen
-                    .as_ref()
-                    .and_then(|pick| mine.account(SecretId(pick.account)))
-                    .or_else(|| mine.accounts.first().copied());
-                Some(account.map_or(Notice::NoAccount, |a| Notice::Account {
-                    provider: a.provider.clone(),
-                    fault: self.fault(a).unwrap_or(Fault::Ended),
-                }))
-            }
-            (None, Some(account)) => Some(Notice::Account {
-                provider: account.provider.clone(),
-                fault: Fault::Unreachable,
-            }),
             // What the person chose, or what answered until now, cannot: said with who answers instead.
-            (Some(first), Some(_)) => own
+            (Some(first), _) => own
                 .chosen
                 .as_ref()
-                .or(before)
+                .or(wanted.before)
                 .filter(|meant| *meant != first)
                 .and_then(|meant| {
                     Some(Notice::FellBack {
@@ -125,11 +126,51 @@ impl Models {
                         paid: mine.by_use(SecretId(first.account)),
                     })
                 }),
+            (None, None) => {
+                // The one the person chose, or else the first connected that the chains may take, says why.
+                let account = own
+                    .chosen
+                    .as_ref()
+                    .and_then(|pick| mine.account(SecretId(pick.account)))
+                    .or_else(|| {
+                        let mut accounts = mine.accounts.iter().copied();
+                        accounts.find(|a| !mine.spared(a.id))
+                    });
+                Some(account.map_or(Notice::NoAccount, |a| Notice::Account {
+                    provider: a.provider.clone(),
+                    fault: self.fault(a).unwrap_or(Fault::Ended),
+                    paid_off: mine.waits_for_yes(None),
+                }))
+            }
+            (None, Some(account)) => Some(Notice::Account {
+                provider: account.provider.clone(),
+                fault: Fault::Unreachable,
+                paid_off: mine.waits_for_yes(None),
+            }),
         };
         if plan.first.is_none() {
             return plan;
         }
-        plan.reserved = own.picks.len() > 1;
+        plan.own = own.picks.iter().map(|p| SecretId(p.account)).collect();
+        // A kind with no model of its own, as when no plan can answer for it, is done with what the job runs on: omp
+        // would take one of the others by itself.
+        let of = |kind| {
+            let picks = mine.chain(choice, kind).picks;
+            if picks.is_empty() {
+                own.picks.clone()
+            } else {
+                picks
+            }
+        };
+        let complex = of(ModelKind::Complex);
+        let simple = of(ModelKind::Simple);
+        let reviewer = of(ModelKind::Reviewer);
+        // The check of permissions spends no money it was not given: with no model it may take, the person is asked.
+        let mut check = mine.chain(choice, ModelKind::Check).picks;
+        if check.is_empty() {
+            let spared = |p: &ModelPick| mine.spared(SecretId(p.account));
+            check = own.picks.iter().filter(|p| !spared(p)).cloned().collect();
+        }
         let mut named = HashSet::new();
         let mut selectors = |picks: &[ModelPick], plan: &mut Plan| -> Vec<String> {
             picks
@@ -144,10 +185,6 @@ impl Models {
                 })
                 .collect()
         };
-        let complex = mine.chain(choice, ModelKind::Complex).picks;
-        let simple = mine.chain(choice, ModelKind::Simple).picks;
-        let reviewer = mine.chain(choice, ModelKind::Reviewer).picks;
-        let check = mine.chain(choice, ModelKind::Check).picks;
         plan.chains = Chains {
             own: selectors(&own.picks, &mut plan),
             complex: selectors(&complex, &mut plan),

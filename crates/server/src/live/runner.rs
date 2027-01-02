@@ -8,7 +8,7 @@ use crate::accounts::Client;
 use crate::{
     App,
     computers::bounded,
-    models::{Models, Plan},
+    models::{Models, Plan, Wanted},
 };
 use axum::{
     extract::{
@@ -143,6 +143,8 @@ struct Look {
     accounts: Vec<ProviderAccount>,
     /// The person's own choice of models, under no agent, and those of the agents that have one.
     choices: Vec<(Option<AgentId>, ModelChoice)>,
+    /// Their chains may go on with what is paid by use when their plans cannot.
+    paid_goes_on: bool,
     looked: HashMap<ConversationId, Looked>,
     /// The tokens of jobs that are still good.
     tokens: HashSet<TokenId>,
@@ -450,6 +452,7 @@ impl Link {
         let look = Look {
             accounts: turn!(self, self.db.provider_accounts(person))?,
             choices: turn!(self, self.db.model_choices(person))?,
+            paid_goes_on: turn!(self, self.db.paid_goes_on(person))?,
             looked: turn!(self, self.db.looked(self.runner))?,
             tokens: turn!(self, self.db.job_tokens(person, computer))?,
         };
@@ -533,14 +536,13 @@ impl Link {
         let choice = of(Some(looked.agent))
             .or_else(|| of(None))
             .unwrap_or(&default);
-        let mut plan = models.plan(
-            &self.db,
-            person,
-            &look.accounts,
+        let wanted = Wanted {
             choice,
-            looked.chat,
-            before.as_ref().and_then(|job| job.first.as_ref()),
-        );
+            paid_goes_on: look.paid_goes_on,
+            chat: looked.chat,
+            before: before.as_ref().and_then(|job| job.first.as_ref()),
+        };
+        let mut plan = models.plan(&self.db, person, &look.accounts, &wanted);
         // A team's words spend nobody's own plan until they have said yes.
         if let Some(space) = looked.asks
             && !plan.providers.is_empty()
@@ -569,7 +571,7 @@ impl Link {
         } else {
             let opens = Opens {
                 accounts: plan.accounts.clone(),
-                reserved: plan.reserved,
+                own: plan.own.clone(),
             };
             let now = Instant::now();
             let lasts = models.job_lasts;

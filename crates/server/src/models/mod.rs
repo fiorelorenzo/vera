@@ -13,7 +13,7 @@ mod route;
 mod service;
 mod signin;
 
-pub use job::Plan;
+pub use job::{Plan, Wanted};
 use lists::Lists;
 
 use crate::{
@@ -460,6 +460,7 @@ pub fn routes(app: App) -> Router<App> {
                 .put(choices::choose)
                 .delete(choices::forget),
         )
+        .route("/api/models/choices/paid", put(choices::go_on_paid))
         .route(
             "/api/spaces/{space}/plan",
             post(api::accept_plan).delete(api::withdraw_plan),

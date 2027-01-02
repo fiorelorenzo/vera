@@ -67,6 +67,12 @@ const all = words({
 		another: "Collega un altro account in Impostazioni, Modelli e account.",
 		unreachable: "non risponde, e non si sa quali modelli abbia.",
 		later: "Riprova tra poco, oppure usa un altro account da Impostazioni, Modelli e account.",
+		// The switch is named as the page of the models names it.
+		reconnectOr: "Collegalo di nuovo, oppure",
+		waitOr: "Aspetta, oppure",
+		anotherOr: "Collega un altro account, oppure",
+		laterOr: "Riprova tra poco, oppure",
+		goOnPaid: "attiva «Se i piani finiscono, continua con gli account a consumo» in Impostazioni, Modelli e account.",
 		newer: "Qui c'è qualcosa che questa versione di Vera non sa mostrare. Aggiorna l'app.",
 		stop: "Lavoro fermato",
 		stoppedAt: "alle",
@@ -140,6 +146,11 @@ const all = words({
 		another: "Connect another account in Settings, Models and accounts.",
 		unreachable: "does not answer, and which models it has is not known.",
 		later: "Try again in a moment, or use another account from Settings, Models and accounts.",
+		reconnectOr: "Connect it again, or",
+		waitOr: "Wait, or",
+		anotherOr: "Connect another account, or",
+		laterOr: "Try again in a moment, or",
+		goOnPaid: "turn on “When plans run out, go on with accounts paid by use” in Settings, Models and accounts.",
 		newer: "There is something here that this version of Vera cannot show. Update the app.",
 		stop: "Work stopped",
 		stoppedAt: "at",
@@ -193,30 +204,32 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 		);
 	};
 	/** What happened to an account, and what the person can do about it. */
-	const account = ({ provider, fault }: Extract<Notice, { notice: "account" }>) => {
-		const [happened, todo] = ((): [string, string] => {
+	const account = ({ provider, fault, paid_off }: Extract<Notice, { notice: "account" }>) => {
+		// What there is to do without a key that waits for a yes, and what comes before that yes.
+		const [happened, todo, or] = ((): [string, string, string] => {
 			switch (fault.is) {
 				case "ended":
-					return [say.ended, say.reconnect];
+					return [say.ended, say.reconnect, say.reconnectOr];
 				case "limited":
 					return [
 						fault.back_at === null ? say.limited : `${say.limitedUntil} ${format.dateTime(fault.back_at)}.`,
 						say.wait,
+						say.waitOr,
 					];
 				case "removed":
-					return [say.removed, say.another];
+					return [say.removed, say.another, say.anotherOr];
 				case "off":
-					return [say.off, say.another];
+					return [say.off, say.another, say.anotherOr];
 				case "unreachable":
-					return [say.unreachable, say.later];
+					return [say.unreachable, say.later, say.laterOr];
 				case "gone":
-					return [say.gone, say.another];
+					return [say.gone, say.another, say.anotherOr];
 				default:
 					fault satisfies never;
-					return [say.unreachable, say.later];
+					return [say.unreachable, say.later, say.laterOr];
 			}
 		})();
-		return there(`${say.account} ${provider} ${happened} ${todo}`);
+		return there(`${say.account} ${provider} ${happened} ${paid_off ? `${or} ${say.goOnPaid}` : todo}`);
 	};
 	/** Which model stopped, why, and which one goes on: one line. */
 	const fellBack = ({ from, to, why, paid }: Extract<Notice, { notice: "fell_back" }>) => {

@@ -3,7 +3,10 @@
 //! else. Taken back, over, its account removed or its provider switched off, the answer under way ends at once,
 //! without the words that close a whole one.
 
-use super::{LARGEST_REQUEST, Models, Running, SENDS_WITHIN, Stop, Unusable, owned::resolve};
+use super::{
+    LARGEST_REQUEST, Models, Running, SENDS_WITHIN, Stop, Unusable,
+    owned::{Owned, resolve},
+};
 use crate::{App, limit::lock};
 use axum::{
     Json,
@@ -96,8 +99,8 @@ struct Teller {
     conversation: Option<ConversationId>,
     /// The accounts the job's token opens.
     accounts: Vec<SecretId>,
-    /// The conversation's own chain has a model to pass to.
-    reserved: bool,
+    /// Those of the conversation's own chain, one for each of its models.
+    own: Vec<SecretId>,
     /// The name the runner asks by, which the conversation says the account by.
     name: Arc<str>,
 }
@@ -111,17 +114,24 @@ impl Teller {
             let accounts = self.db.provider_accounts(self.person).await?;
             let free = accounts.iter().any(|a| {
                 a.id != account
-                    && self.accounts.contains(&a.id)
+                    && self.own.contains(&a.id)
                     && !a.held
                     && self.models.fault(a).is_none()
             });
             // Who takes over says it, naming both, once omp has moved.
-            if free || (self.accounts.len() <= 1 && self.reserved) {
+            if free || (self.accounts.len() <= 1 && self.own.len() > 1) {
                 return Ok(());
             }
+            // Without them nothing is known to be paid by use, and the line says the fault alone.
+            if let Err(error) = self.models.plans().await {
+                tracing::warn!("the providers cannot be asked: {error:#}");
+            }
+            let goes_on = self.db.paid_goes_on(self.person).await?;
+            let mine = Owned::new(&self.models, &accounts, |_| None).going_on(goes_on);
             let notice = Notice::Account {
                 provider: provider.to_owned(),
                 fault,
+                paid_off: mine.waits_for_yes(Some(account)),
             };
             self.db.notice_once(self.person, conversation, notice).await
         };
@@ -524,7 +534,7 @@ pub async fn model(
         person: grant.account,
         conversation: grant.conversation,
         accounts: reach.accounts,
-        reserved: reach.reserved,
+        own: reach.own,
         name: name.clone(),
     };
     let running = match models.start(account.id) {

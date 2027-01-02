@@ -18,4 +18,9 @@ offered: Array<ModelShown>,
 /**
  * An account did not say which models it has: what is shown may lack some.
  */
-unlisted: boolean, };
+unlisted: boolean, 
+/**
+ * Whether the person's chains go on with what is paid by use when their plans cannot: nothing when they have not
+ * both a plan and an account paid by use, and there is nothing to say.
+ */
+paid_goes_on: boolean | null, };

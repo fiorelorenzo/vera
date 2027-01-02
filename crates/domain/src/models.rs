@@ -128,7 +128,8 @@ fn place(profile: ModelProfile, kind: ModelKind, n: usize) -> usize {
 
 /// The chain a profile gives a kind of work: the model of that place in each account, plans before what is paid by
 /// use, then the provider connected first, then its accounts as they were connected. The reviewer reads with another
-/// provider than the one that does the work, where there is one: a second pair of eyes.
+/// provider than the one that does the work, where there is one: a second pair of eyes. Never at the price of money
+/// while a plan can read.
 #[must_use]
 pub fn suggested(profile: ModelProfile, kind: ModelKind, sources: &[Source]) -> Vec<ModelPick> {
     let first_of = |provider: &str| {
@@ -144,7 +145,7 @@ pub fn suggested(profile: ModelProfile, kind: ModelKind, sources: &[Source]) -> 
     if kind == ModelKind::Reviewer
         && let Some(works) = order.first().map(|s| s.provider)
     {
-        order.sort_by_key(|s| s.provider == works);
+        order.sort_by_key(|s| (s.by_use, s.provider == works));
     }
     order
         .into_iter()
@@ -360,6 +361,13 @@ mod tests {
         );
         let reviewer = suggested(ModelProfile::Balanced, ModelKind::Reviewer, &both);
         assert_eq!(reviewer[0].account.as_u128(), 2, "another reads the work");
+        // A plan and a key: the plan reads its own work before the key is paid for a second pair of eyes.
+        let plan_and_key = [
+            source(3, "openai", true, 1, &chatgpt),
+            source(1, "anthropic", false, 2, &claude),
+        ];
+        let reviewer = suggested(ModelProfile::Balanced, ModelKind::Reviewer, &plan_and_key);
+        assert_eq!(reviewer[0].account.as_u128(), 1);
         assert_eq!(
             chain(ModelProfile::Balanced, ModelKind::Check, &both)[0],
             "claude-haiku-5-5"

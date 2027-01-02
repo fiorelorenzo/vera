@@ -71,6 +71,11 @@ pub async fn set_model_choice(
 }
 
 #[tauri::command]
+pub async fn set_paid_goes_on(door: State<'_, Door>, on: bool) -> Result<ModelChoices, Failure> {
+    door.gate.set_paid_goes_on(on).await
+}
+
+#[tauri::command]
 pub async fn forget_model_choice(door: State<'_, Door>, agent: AgentId) -> Result<(), Failure> {
     door.gate.forget_model_choice(agent).await
 }

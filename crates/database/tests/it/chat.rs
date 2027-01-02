@@ -635,3 +635,54 @@ async fn nobody_but_its_person_reads_or_writes_a_choice_of_models() {
         .unwrap();
     assert_eq!(seen, 0);
 }
+
+#[tokio::test]
+async fn whether_paid_accounts_go_on_is_for_each_person_alone_to_say_and_see() {
+    let t = Fresh::new().await;
+    let s = story(&t.db).await;
+    assert!(!t.db.paid_goes_on(s.luca).await.unwrap(), "on before a yes");
+    t.db.set_paid_goes_on(s.luca, true).await.unwrap();
+    // A new choice of models leaves it as it is.
+    t.db.set_model_choice(s.luca, None, &ModelChoice::default())
+        .await
+        .unwrap();
+    assert!(t.db.paid_goes_on(s.luca).await.unwrap());
+
+    // Sara, of the same team, neither sees his yes nor changes it with hers, and he not hers.
+    assert!(!t.db.paid_goes_on(s.sara).await.unwrap());
+    t.db.set_paid_goes_on(s.sara, false).await.unwrap();
+    assert!(t.db.paid_goes_on(s.luca).await.unwrap());
+    let mut tx = t.db.seen_by(s.sara).await.unwrap();
+    let changed = sqlx::query("update model_choice set paid_goes_on = false where account_id = $1")
+        .bind(s.luca.0)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(changed.rows_affected(), 0);
+    drop(tx);
+
+    // Nor does an agent that acts for him.
+    let mut tx = t.db.seen_by(s.luca).await.unwrap();
+    sqlx::query("select set_config('app.agent', $1, true)")
+        .bind(s.elia.0.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let changed = sqlx::query("update model_choice set paid_goes_on = false")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(changed.rows_affected(), 0);
+    drop(tx);
+
+    // One answer for all the agents: none has one of its own.
+    t.db.set_model_choice(s.luca, Some(s.elia), &ModelChoice::default())
+        .await
+        .unwrap();
+    let mut tx = t.db.seen_by(s.luca).await.unwrap();
+    let forged = sqlx::query("update model_choice set paid_goes_on = true where agent_id = $1")
+        .bind(s.elia.0)
+        .execute(&mut *tx)
+        .await;
+    assert!(forged.is_err());
+}

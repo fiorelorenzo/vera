@@ -82,6 +82,34 @@ impl Database {
         Ok(())
     }
 
+    /// Whether the person's chains go on with what is paid by use when their plans cannot. Not until they say so.
+    pub async fn paid_goes_on(&self, me: AccountId) -> Result<bool> {
+        let mut tx = self.seen_by(me).await?;
+        let on: Option<bool> = sqlx::query_scalar(
+            "select paid_goes_on from model_choice where account_id = me() and agent_id is null",
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        Ok(on.unwrap_or_default())
+    }
+
+    /// The person says it, with nothing else of their choice changed.
+    pub async fn set_paid_goes_on(&self, me: AccountId, on: bool) -> Result<()> {
+        let mut tx = self.seen_by(me).await?;
+        // `made_at` moves too: what someone else turned on in a taken over account goes with the rest they chose.
+        sqlx::query(
+            "insert into model_choice (account_id, profile, chains, paid_goes_on) values (me(), $1, '{}', $2)
+             on conflict (account_id, agent_id)
+             do update set paid_goes_on = excluded.paid_goes_on, made_at = now()",
+        )
+        .bind(word(&ModelChoice::default())?)
+        .bind(on)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// The agent works with the person's own choice again.
     pub async fn remove_model_choice(&self, me: AccountId, agent: AgentId) -> Result<()> {
         let mut tx = self.seen_by(me).await?;

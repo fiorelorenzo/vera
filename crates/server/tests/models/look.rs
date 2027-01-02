@@ -315,6 +315,7 @@ async fn whatever_takes_a_token_the_computer_gets_another_or_the_conversation_sa
     let ended = Notice::Account {
         provider: "anthropic".into(),
         fault: Fault::Ended,
+        paid_off: false,
     };
     told(&world, &sara, &computer, conversation, ended).await;
     // What the computer is told follows what the conversation says.
@@ -461,6 +462,7 @@ async fn a_list_that_fails_after_a_reconnection_gives_no_token_and_takes_none_aw
     let unlisted = Notice::Account {
         provider: "anthropic".into(),
         fault: Fault::Unreachable,
+        paid_off: false,
     };
     told(&world, &sara, &computer, conversation, unlisted).await;
     computer.listen(Duration::from_millis(1500)).await;

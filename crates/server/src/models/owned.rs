@@ -22,6 +22,8 @@ pub struct Owned<'a> {
     /// As they were connected.
     pub accounts: Vec<&'a ProviderAccount>,
     pub known: HashMap<SecretId, Known>,
+    /// The person said their chains may go on with what is paid by use when their plans cannot.
+    goes_on: bool,
 }
 
 /// What a kind of work runs on.
@@ -65,7 +67,33 @@ impl<'a> Owned<'a> {
             models,
             accounts,
             known,
+            goes_on: false,
         }
+    }
+
+    /// With the person's yes or no to money spent when their plans cannot go on: no until said.
+    pub fn going_on(mut self, goes_on: bool) -> Self {
+        self.goes_on = goes_on;
+        self
+    }
+
+    /// Money is spent by no reserve the person did not choose: while they have a plan, an account paid by use joins
+    /// only the chains they put it in by hand, unless they said it may go on.
+    pub fn spared(&self, account: SecretId) -> bool {
+        !self.goes_on && self.by_use(account) && self.has_plan()
+    }
+
+    pub fn has_plan(&self) -> bool {
+        self.accounts
+            .iter()
+            .any(|a| !self.models.lists.by_use(&a.provider))
+    }
+
+    /// An account paid by use could answer in place of `failed`, and is kept out only because they have not said it may.
+    pub fn waits_for_yes(&self, failed: Option<SecretId>) -> bool {
+        self.accounts
+            .iter()
+            .any(|a| Some(a.id) != failed && self.models.fault(a).is_none() && self.spared(a.id))
     }
 
     pub fn account(&self, id: SecretId) -> Option<&'a ProviderAccount> {
@@ -115,9 +143,7 @@ impl<'a> Owned<'a> {
             Some(Fault::Limited { .. }) => ModelState::Limited,
             Some(_) => ModelState::Expired,
             None => match self.known.get(&account.id) {
-                Some(Known::Found(catalog))
-                    if !catalog.models.iter().any(|m| m.id == pick.model) =>
-                {
+                Some(Known::Found(models)) if !models.iter().any(|m| m.id == pick.model) => {
                     ModelState::Gone
                 }
                 _ => ModelState::Ready,
@@ -129,18 +155,19 @@ impl<'a> Owned<'a> {
         matches!(self.state(pick), ModelState::Ready | ModelState::Limited)
     }
 
-    /// The accounts that can answer and have said which models they have.
+    /// The accounts a profile may take from: those that can answer, have said which models they have, and are not
+    /// spared.
     fn sources(&self) -> Vec<Source<'_>> {
         self.accounts
             .iter()
-            .filter(|a| self.usable(a))
+            .filter(|a| self.usable(a) && !self.spared(a.id))
             .filter_map(|a| match self.known.get(&a.id)? {
-                Known::Found(catalog) => Some(Source {
+                Known::Found(models) => Some(Source {
                     account: a.id.0,
                     provider: &a.provider,
-                    by_use: catalog.by_use,
+                    by_use: self.by_use(a.id),
                     connected_at: a.made_at,
-                    models: &catalog.models,
+                    models,
                 }),
                 Known::Asking | Known::Late | Known::Failed => None,
             })
@@ -167,17 +194,15 @@ impl<'a> Owned<'a> {
     }
 
     pub fn by_use(&self, account: SecretId) -> bool {
-        self.models
-            .lists
-            .kept(account)
-            .is_some_and(|catalog| catalog.by_use)
+        self.account(account)
+            .is_some_and(|a| self.models.lists.by_use(&a.provider))
     }
 
     /// The name of a model as any account that has it says it.
     pub fn called(&self, model: &str) -> Option<String> {
         self.accounts.iter().find_map(|account| {
-            let catalog = self.models.lists.kept(account.id)?;
-            let model = catalog.models.iter().find(|m| m.id == model)?;
+            let models = self.models.lists.kept(account.id)?;
+            let model = models.iter().find(|m| m.id == model)?;
             Some(model.name.clone())
         })
     }
@@ -187,8 +212,8 @@ impl<'a> Owned<'a> {
         self.models
             .lists
             .kept(SecretId(pick.account))
-            .and_then(|catalog| {
-                let model = catalog.models.iter().find(|m| m.id == pick.model)?;
+            .and_then(|models| {
+                let model = models.iter().find(|m| m.id == pick.model)?;
                 Some(model.name.clone())
             })
             // The account is gone: another that has the model says what it is called.

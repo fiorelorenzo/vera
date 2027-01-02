@@ -96,7 +96,7 @@ const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
 	no_account: { notice: "no_account" },
 	disk_full: { notice: "disk_full" },
 	ask_plan: { notice: "ask_plan", space: "s" },
-	account: { notice: "account", provider: "provider-13", fault: { is: "ended" } },
+	account: { notice: "account", provider: "provider-13", fault: { is: "ended" }, paid_off: false },
 	unknown: { notice: "unknown" },
 };
 

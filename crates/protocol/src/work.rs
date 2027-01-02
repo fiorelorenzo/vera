@@ -421,7 +421,13 @@ pub enum Notice {
     AskPlan { space: SpaceId },
     /// No account of theirs can answer in place of one that cannot: with none,
     /// the words wait or the work stops there.
-    Account { provider: String, fault: Fault },
+    Account {
+        provider: String,
+        fault: Fault,
+        /// An account of theirs paid by use could go on, and does not because they have not said it may.
+        #[serde(default)]
+        paid_off: bool,
+    },
     /// The disk of the computer is full: what was to be done could not be written, and waits.
     DiskFull,
     /// Something this app is too old to understand.

@@ -364,7 +364,10 @@ impl Engine {
             refusals: &refusals,
         };
         let token = self.token(conversation.id).now();
-        let look = job.models.as_deref().map(|listing| Look {
+        // Chains name who checks. With none named for it, no other model of the job's accounts is taken for it: money
+        // would be spent where the person put none.
+        let named = !job.chains.check.is_empty() || job.chains.own.is_empty();
+        let look = job.models.as_deref().filter(|_| named).map(|listing| Look {
             judge: &self.0.judge,
             listing,
             token: &token,

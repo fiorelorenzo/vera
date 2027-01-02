@@ -42,8 +42,8 @@ pub struct Looked {
 pub struct Opens {
     /// The accounts of its chains, and no others.
     pub accounts: Vec<SecretId>,
-    /// A turn of the conversation has a model to pass to when its first cannot answer.
-    pub reserved: bool,
+    /// Those of the conversation's own turns, one for each model of their chain: with one, nothing to pass to.
+    pub own: Vec<SecretId>,
 }
 
 /// What a good token opens of the model accounts.
@@ -54,7 +54,8 @@ pub struct Reach {
     pub accounts: Vec<SecretId>,
     /// The providers of a token that names them, as one given to a person's own device.
     pub providers: Vec<String>,
-    pub reserved: bool,
+    /// See [`Opens::own`].
+    pub own: Vec<SecretId>,
 }
 
 /// Whether the conversation already says of a limit of `provider` that has not ended.
@@ -72,6 +73,7 @@ async fn limit_said(
             fault: Fault::Limited {
                 back_at: Some(back_at),
             },
+            ..
         } = notice
             && of == provider
             && u128::try_from(back_at).is_ok_and(|back_at| back_at > now)
@@ -175,7 +177,7 @@ impl Database {
         }
         sqlx::query(
             "insert into runner_token (id, token, account_id, providers, secrets, conversation_id, computer_id,
-                 reserved, expires_at)
+                 own, expires_at)
              values ($1, $2, me(), '{}', $3, $4, $5, $6, now() + make_interval(secs => $7))",
         )
         .bind(id)
@@ -183,7 +185,7 @@ impl Database {
         .bind(opens.accounts.iter().map(|a| a.0).collect::<Vec<_>>())
         .bind(conversation.0)
         .bind(computer.0)
-        .bind(opens.reserved)
+        .bind(opens.own.iter().map(|a| a.0).collect::<Vec<_>>())
         .bind(lasts.as_secs_f64())
         .execute(&mut *tx)
         .await?;
@@ -201,23 +203,29 @@ impl Database {
     ) -> Result<()> {
         let ids: Vec<Uuid> = tokens.iter().map(|(id, _)| id.0).collect();
         // One array for each token, as JSON: Postgres takes no array of arrays of different lengths.
+        let listed =
+            |accounts: &[SecretId]| json(&accounts.iter().map(|a| a.0).collect::<Vec<_>>());
         let accounts = tokens
             .iter()
-            .map(|(_, opens)| json(&opens.accounts.iter().map(|a| a.0).collect::<Vec<_>>()))
+            .map(|(_, opens)| listed(&opens.accounts))
             .collect::<Result<Vec<_>>>()?;
-        let reserved: Vec<bool> = tokens.iter().map(|(_, opens)| opens.reserved).collect();
+        let own = tokens
+            .iter()
+            .map(|(_, opens)| listed(&opens.own))
+            .collect::<Result<Vec<_>>>()?;
         let mut tx = self.seen_by(actor).await?;
         // Made anew in the record, so that no token ever reaches past the half day the table allows.
         sqlx::query(
             "update runner_token t
-             set secrets = array(select json_array_elements_text(k.accounts::json)::uuid), reserved = k.reserved,
+             set secrets = array(select json_array_elements_text(k.accounts::json)::uuid),
+                 own = array(select json_array_elements_text(k.own::json)::uuid),
                  made_at = now(), expires_at = now() + make_interval(secs => $4)
-             from unnest($1::uuid[], $2::text[], $3::bool[]) k (id, accounts, reserved)
+             from unnest($1::uuid[], $2::text[], $3::text[]) k (id, accounts, own)
              where t.id = k.id and t.expires_at > now()",
         )
         .bind(ids)
         .bind(accounts)
-        .bind(reserved)
+        .bind(own)
         .bind(lasts.as_secs_f64())
         .execute(&mut *tx)
         .await?;
@@ -228,17 +236,25 @@ impl Database {
     /// What this token opens of the model accounts: nothing when it is over or was taken back. Asked every time, so
     /// that taking a token back stops it at once.
     pub async fn model_reach(&self, token: &str) -> Result<Option<Reach>> {
-        type Row = (Uuid, Uuid, f64, Option<Uuid>, Vec<Uuid>, Vec<String>, bool);
+        type Row = (
+            Uuid,
+            Uuid,
+            f64,
+            Option<Uuid>,
+            Vec<Uuid>,
+            Vec<String>,
+            Vec<Uuid>,
+        );
         let found: Option<Row> = sqlx::query_as(
             "select id, account_id, extract(epoch from expires_at - now())::float8, conversation_id, secrets,
-                    providers, reserved
+                    providers, own
              from runner_token where token = $1 and expires_at > now()",
         )
         .bind(Token::hash(token).as_slice())
         .fetch_optional(&self.gate)
         .await?;
         Ok(found.map(
-            |(id, account, seconds, conversation, accounts, providers, reserved)| Reach {
+            |(id, account, seconds, conversation, accounts, providers, own)| Reach {
                 grant: Grant {
                     id: TokenId(id),
                     account: AccountId(account),
@@ -247,7 +263,7 @@ impl Database {
                 },
                 accounts: accounts.into_iter().map(SecretId).collect(),
                 providers,
-                reserved,
+                own: own.into_iter().map(SecretId).collect(),
             },
         ))
     }
@@ -441,6 +457,7 @@ impl Database {
                 Notice::Account {
                     provider,
                     fault: Fault::Limited { back_at: Some(_) },
+                    ..
                 },
         } = &what
             && limit_said(&mut tx, conversation, provider).await?
@@ -502,9 +519,10 @@ mod tests {
         let (second, _) = t.db.add_computer(sara, "Fisso").await.unwrap();
         t.db.give(sara, conversation, first).await.unwrap();
 
+        let account = SecretId(Uuid::now_v7());
         let opens = Opens {
-            accounts: vec![SecretId(Uuid::now_v7())],
-            reserved: true,
+            accounts: vec![account],
+            own: vec![account, account],
         };
         let lasts = Duration::from_secs(60);
         let give = |who, computer, lease| {
@@ -529,22 +547,22 @@ mod tests {
             (sara, Some(conversation))
         );
         assert_eq!(
-            (reach.accounts, reach.reserved),
-            (opens.accounts.clone(), true)
+            (reach.accounts, reach.own),
+            (opens.accounts.clone(), opens.own.clone())
         );
 
         // Kept going it lasts again, and it never names what was taken out.
         let other = SecretId(Uuid::now_v7());
         let kept = Opens {
             accounts: vec![other],
-            reserved: false,
+            own: vec![other],
         };
         t.db.keep_job_tokens(sara, &[(id, kept)], Duration::from_secs(600))
             .await
             .unwrap();
         assert!(t.db.token_lasts(sara, id).await.unwrap().unwrap() > lasts);
         let reach = t.db.model_reach(token.expose()).await.unwrap().unwrap();
-        assert_eq!((reach.accounts, reach.reserved), (vec![other], false));
+        assert_eq!((reach.accounts, reach.own), (vec![other], vec![other]));
 
         // Moved to another computer, it is taken back at once.
         t.db.give(sara, conversation, second).await.unwrap();
@@ -590,7 +608,7 @@ mod tests {
                 1,
                 &Opens {
                     accounts: vec![SecretId(Uuid::now_v7())],
-                    reserved: false,
+                    own: Vec::new(),
                 },
                 Duration::from_secs(60),
             )

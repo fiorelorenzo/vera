@@ -356,4 +356,13 @@ pub struct ModelChoices {
     pub offered: Vec<ModelShown>,
     /// An account did not say which models it has: what is shown may lack some.
     pub unlisted: bool,
+    /// Whether the person's chains go on with what is paid by use when their plans cannot: nothing when they have not
+    /// both a plan and an account paid by use, and there is nothing to say.
+    pub paid_goes_on: Option<bool>,
+}
+
+/// The person's yes or no to [`ModelChoices::paid_goes_on`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaidGoesOn {
+    pub on: bool,
 }

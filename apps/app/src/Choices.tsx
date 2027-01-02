@@ -11,8 +11,9 @@ import {
 	type ModelShown,
 	modelChoices,
 	setModelChoice,
+	setPaidGoesOn,
 } from "@vera/client";
-import { announce, Icon, IconButton, Menu, type MenuItem, Notice, useFormats, useWords, words } from "@vera/ui";
+import { announce, Icon, IconButton, Menu, type MenuItem, Notice, Switch, useFormats, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import look from "./Choices.module.css";
 import { failureOf, failures } from "./failures";
@@ -66,6 +67,9 @@ const all = words({
 		loading: "Chiedo agli account quali modelli hanno…",
 		retry: "Riprova",
 		unlisted: "Un account non dice quali modelli ha.",
+		/* The line of a job that stops without it says these words too. */
+		goesOn: "Se i piani finiscono, continua con gli account a consumo",
+		goesOnMeans: "Vale per tutti i lavori e tutti gli agenti. Quegli account si pagano per quello che usi.",
 		saved: "Scelta salvata.",
 	},
 	en: {
@@ -112,6 +116,8 @@ const all = words({
 		loading: "Asking your accounts which models they have…",
 		retry: "Retry",
 		unlisted: "An account does not say which models it has.",
+		goesOn: "When plans run out, go on with accounts paid by use",
+		goesOnMeans: "For all work and all agents. Those accounts are paid for what you use.",
 		saved: "Choice saved.",
 	},
 });
@@ -175,6 +181,11 @@ export function Choices({
 			if (ok) announce(say.saved);
 		});
 	};
+	// Not shown as said before the server has it: money hangs on it.
+	const goOn = (on: boolean) =>
+		void read(() => setPaidGoesOn(on)).then((ok) => {
+			if (ok) announce(say.saved);
+		});
 	const custom = !!shown && Object.keys(shown.choice.chains).length > 0;
 	const everyone = () => {
 		if (!agent) return;
@@ -246,6 +257,12 @@ export function Choices({
 							</button>
 						))}
 					</fieldset>
+					{/* The person's own, not one agent's: shown with their own choice. */}
+					{!agent && shown.paid_goes_on !== null && (
+						<div className={look.paid}>
+							<Switch label={say.goesOn} detail={say.goesOnMeans} checked={shown.paid_goes_on} onChange={goOn} />
+						</div>
+					)}
 					<h3>{custom ? say.custom : say.each}</h3>
 					<p className={look.quiet}>{say.next}</p>
 					{shown.unlisted && (

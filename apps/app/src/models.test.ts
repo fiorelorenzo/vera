@@ -31,7 +31,7 @@ import {
 	tooSmall,
 	violations,
 } from "../test/harness";
-import { ACCOUNTS, models, OFFERED, PAGE, PROVIDERS, SIGN_INS, signing, TEAM, USAGE } from "../test/models";
+import { ACCOUNTS, models, OFFERED, PAGE, PROFILES, PROVIDERS, SIGN_INS, signing, TEAM, USAGE } from "../test/models";
 
 serveApp();
 
@@ -442,6 +442,44 @@ describe("the choice of models", () => {
 		await page.done();
 	}, 60_000);
 
+	const yes = "section[aria-labelledby=choices] input[role=switch]";
+	const checked = (page: Page) => page.$eval(yes, (e) => (e as HTMLInputElement).checked);
+
+	test("asks one yes about money, off until given", async () => {
+		const page = await onModels({ state: withAgents({ paidGoesOn: false }) });
+		await has(page, "Se i piani finiscono, continua con gli account a consumo");
+		expect(await checked(page)).toBe(false);
+		await page.click(yes);
+		await announced(page, "Scelta salvata.");
+		expect(await calls(page, "set_paid_goes_on")).toEqual([{ on: true }]);
+		expect(await checked(page)).toBe(true);
+		// It is the person's, not one agent's.
+		await page.click('button[aria-label="Scelta per: Tutti gli agenti"]');
+		await choose(page, "Ada");
+		await page.waitForSelector('button[aria-label="Scelta per: Ada"]');
+		await page.waitForFunction((yes) => !document.querySelector(yes), {}, yes);
+		await page.done();
+	}, 60_000);
+
+	test("asks nothing about money of a person who has not both a plan and a key", async () => {
+		const page = await onModels();
+		await page.waitForSelector(chip("Conversazione", "principale"));
+		expect(await page.$(yes)).toBeNull();
+		await page.done();
+	}, 60_000);
+
+	test("says in a job that stopped without it where that yes is, and goes there", async () => {
+		const page = await open(STOPPED, {});
+		await openTalk(page, "Catalogo di primavera");
+		await has(
+			page,
+			"Aspetta, oppure attiva «Se i piani finiscono, continua con gli account a consumo» in Impostazioni",
+		);
+		await page.click("[data-notice=account] a");
+		await page.waitForSelector(yes);
+		await page.done();
+	}, 60_000);
+
 	test("says nothing to choose with no account, and what to do first", async () => {
 		const page = await onModels({ state: models({ accounts: [] }) });
 		await has(page, "Prima collegane uno qui sotto");
@@ -453,13 +491,52 @@ describe("the choice of models", () => {
 
 // ---- Every state, in both languages and themes, on a phone and a desktop.
 
-type State = { seed: Seeded; go?(page: Page, lang: Lang): Promise<void> };
+/** Without `talk` the state is a state of the page of the models. */
+type State = { seed: Seeded; talk?: string; go?(page: Page, lang: Lang): Promise<void> };
+
+/** A job that stopped at the limit of a plan, with a key that waits for a yes. */
+const STOPPED: Seeded = {
+	state: {
+		...(atWork([
+			did("m2", {
+				did: "notice",
+				notice: {
+					notice: "account",
+					provider: "anthropic",
+					fault: { is: "limited", back_at: NOW + 7_200_000 },
+					paid_off: true,
+				},
+			}),
+		]) as object),
+		providers: PROVIDERS,
+		accounts: ACCOUNTS,
+		offered: OFFERED,
+		profiles: PROFILES,
+		paidGoesOn: false,
+	},
+};
+
+/** What the profiles take while the key waits: nothing of it. */
+const UNPAID = Object.fromEntries(
+	Object.entries(PROFILES).map(([profile, kinds]) => [
+		profile,
+		Object.fromEntries(
+			Object.entries(kinds).map(([kind, chain]) => [
+				kind,
+				(chain as { account: string }[]).filter((pick) => pick.account !== "a4"),
+			]),
+		),
+	]),
+);
 
 const say = (lang: Lang, it: string, en: string) => (lang === "it" ? it : en);
 
 const STATES: Record<string, State> = {
 	accounts: { seed: { state: models({ plans: ["s2"] }) } },
 	empty: { seed: { state: models({ accounts: [] }) } },
+	"money-off": { seed: { state: models({ paidGoesOn: false, profiles: UNPAID }) } },
+	"money-on": { seed: { state: models({ paidGoesOn: true }) } },
+	"money-stopped": { seed: STOPPED, talk: "Catalogo di primavera" },
 	// A chain changed by hand, with places that cannot answer now, for an agent with a choice of its own.
 	"choices-states": {
 		seed: {
@@ -558,8 +635,10 @@ const STATES: Record<string, State> = {
 async function show(name: string, shown: Shown) {
 	const state = STATES[name] as State;
 	const page = await open(state.seed, shown);
-	await settings(page, shown.lang);
-	if (name === "loading") await has(page, shown.lang === "en" ? "Loading your accounts" : "Carico i tuoi account");
+	if (state.talk) await openTalk(page, state.talk);
+	else await settings(page, shown.lang);
+	if (state.talk) await page.waitForSelector("[data-notice]");
+	else if (name === "loading") await has(page, shown.lang === "en" ? "Loading your accounts" : "Carico i tuoi account");
 	else if (name === "no-accounts-service") await page.waitForSelector("[data-tone=warning]");
 	else await page.waitForSelector("#accounts");
 	await state.go?.(page, shown.lang ?? "it");

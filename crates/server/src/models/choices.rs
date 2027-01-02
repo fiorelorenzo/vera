@@ -14,7 +14,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 use vera_domain::models::offered;
 use vera_protocol::{
-    AccountId, AgentId, ModelChoice, ModelChoices, ModelKind, ModelPick, ModelRow,
+    AccountId, AgentId, ModelChoice, ModelChoices, ModelKind, ModelPick, ModelRow, PaidGoesOn,
 };
 
 #[derive(Deserialize)]
@@ -57,12 +57,19 @@ async fn shown(
             }),
     )
     .await;
+    let goes_on = app.db.paid_goes_on(me).await?;
+    // So that it is known how each is paid, also of those that cannot answer and were not asked for a list.
+    if let Err(error) = models.plans().await {
+        tracing::warn!("the providers cannot be asked: {error:#}");
+    }
     let mine = Owned::new(models, &accounts, |account| {
         listed
             .iter()
             .find(|(id, _)| *id == account.id)
             .map(|(_, known)| known.clone())
-    });
+    })
+    .going_on(goes_on);
+    let paid = mine.accounts.iter().any(|a| mine.by_use(a.id));
 
     let rows = ModelKind::ALL
         .into_iter()
@@ -83,11 +90,11 @@ async fn shown(
         .accounts
         .iter()
         .filter_map(|account| match mine.known.get(&account.id)? {
-            Known::Found(catalog) => Some((account, catalog)),
+            Known::Found(models) => Some((account, models)),
             Known::Asking | Known::Late | Known::Failed => None,
         })
-        .flat_map(|(account, catalog)| {
-            offered(&catalog.models).into_iter().map(|model| ModelPick {
+        .flat_map(|(account, models)| {
+            offered(models).into_iter().map(|model| ModelPick {
                 account: account.id.0,
                 model: model.id.clone(),
             })
@@ -99,6 +106,7 @@ async fn shown(
         rows,
         offered: all,
         unlisted: mine.known.values().any(|k| matches!(k, Known::Failed)),
+        paid_goes_on: (paid && mine.has_plan()).then_some(goes_on),
         choice,
     })
 }
@@ -126,6 +134,20 @@ pub async fn choose(
         .await
         .map_err(known)?;
     shown(&app, &models, me.account, agent).await.map(Json)
+}
+
+/// Whether the person's chains go on with what is paid by use when their plans cannot: theirs alone, for every agent.
+pub async fn go_on_paid(
+    State(app): State<App>,
+    Signed(me): Signed,
+    Json(said): Json<PaidGoesOn>,
+) -> Result<Json<ModelChoices>, Fail> {
+    let models = models_of(&app)?;
+    app.db
+        .set_paid_goes_on(me.account, said.on)
+        .await
+        .map_err(known)?;
+    shown(&app, &models, me.account, None).await.map(Json)
 }
 
 /// The agent takes the person's own choice again.

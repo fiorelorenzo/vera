@@ -26,13 +26,8 @@ const FRESH: Duration = Duration::from_secs(600);
 /// to be known.
 const WAITED_FOR: Duration = Duration::from_secs(5);
 
-/// What an account has.
-#[derive(Debug, Clone)]
-pub struct Catalog {
-    pub models: Arc<[Listed]>,
-    /// Paid by use, and not by a plan with a limit of its own.
-    pub by_use: bool,
-}
+/// The models an account says it has.
+pub type Catalog = Arc<[Listed]>;
 
 #[derive(Debug, Clone)]
 pub enum Known {
@@ -54,7 +49,8 @@ pub struct Lists {
     kept: Mutex<HashMap<SecretId, Entry>>,
     /// Told when a list comes, or does not.
     came: broadcast::Sender<()>,
-    /// The providers paid by a plan, which omp says and changes only with it.
+    /// The providers paid by a plan, which omp says and changes only with it. Asked before the first list, so that of
+    /// every account that has one it is known how it is paid.
     plans: OnceCell<HashSet<String>>,
 }
 
@@ -72,6 +68,13 @@ impl Lists {
     /// Lets the lists that did not come be asked for again.
     pub fn again(&self) {
         lock(&self.kept).retain(|_, entry| !matches!(entry.known, Known::Failed));
+    }
+
+    /// Paid by use, and not by a plan with a limit of its own: false while nothing is known of any provider.
+    pub fn by_use(&self, provider: &str) -> bool {
+        self.plans
+            .get()
+            .is_some_and(|plans| !plans.contains(provider))
     }
 
     pub fn listen(&self) -> broadcast::Receiver<()> {
@@ -111,6 +114,23 @@ impl Lists {
 }
 
 impl Models {
+    /// The providers paid by a plan: what is paid by use is every other.
+    pub(super) async fn plans(&self) -> anyhow::Result<&HashSet<String>> {
+        self.lists
+            .plans
+            .get_or_try_init(|| async {
+                let providers = self.service.providers().await?;
+                anyhow::Ok(
+                    providers
+                        .into_iter()
+                        .filter(|p| p.plan)
+                        .map(|p| p.provider)
+                        .collect(),
+                )
+            })
+            .await
+    }
+
     /// What is known of the account, asked for apart where it is not, or not lately.
     pub(super) fn known(
         self: &Arc<Self>,
@@ -204,6 +224,7 @@ impl Models {
             class: String,
             revision: Vec<u32>,
         }
+        self.plans().await?;
         let (account, credential) = self
             .credential(db, person, account, None)
             .await
@@ -227,23 +248,6 @@ impl Models {
             })
             .collect();
         anyhow::ensure!(!models.is_empty(), "the list is empty");
-        let plans = self
-            .lists
-            .plans
-            .get_or_try_init(|| async {
-                let providers = self.service.providers().await?;
-                anyhow::Ok(
-                    providers
-                        .into_iter()
-                        .filter(|p| p.plan)
-                        .map(|p| p.provider)
-                        .collect(),
-                )
-            })
-            .await?;
-        Ok(Catalog {
-            models: models.into(),
-            by_use: !plans.contains(&account.provider),
-        })
+        Ok(models.into())
     }
 }

@@ -317,6 +317,33 @@ async fn with_no_model_the_rules_decide_and_the_rest_is_asked() {
     engine.shutdown().await;
 }
 
+/// Chains that name nobody for the check: no other model of the job's accounts is paid for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_chains_that_name_no_check_no_model_of_the_job_is_asked_to_look() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    let looks = Looks::start().await;
+    let (person, conversation) = (world.person(), ConversationId::new());
+    engine.permit(conversation, auto());
+    let mut job = job(&world, Some(&looks), &["bash"]);
+    job.chains.own = vec!["scripted/scripted".into()];
+    let words = script(&[bash("python3 -c 'print(1)'")]);
+    engine
+        .say(person, conversation, &job, &words)
+        .await
+        .unwrap();
+    let cards = answered(&engine, &mut heard, person, conversation, Decision::Allow).await;
+    let why: Vec<_> = cards.iter().map(|card| card.why.clone()).collect();
+    assert_eq!(why, [Some(Grounds::NoModel)]);
+    assert_eq!(looks.told(), Vec::<String>::new());
+    engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn yolo_asks_nothing_and_ask_asks_as_before_also_in_the_middle_of_a_turn() {
     let Some(world) = World::new().await else {

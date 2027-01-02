@@ -286,11 +286,11 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 				did("m2", { did: "notice", notice: { notice: "ask_plan", space: "s1" } }),
 				did("m2", {
 					did: "notice",
-					notice: { notice: "account", provider: "anthropic", fault: { is: "ended" } },
+					notice: { notice: "account", provider: "anthropic", fault: { is: "ended" }, paid_off: false },
 				}),
 				did("m2", {
 					did: "notice",
-					notice: { notice: "account", provider: "openai", fault: { is: "unreachable" } },
+					notice: { notice: "account", provider: "openai", fault: { is: "unreachable" }, paid_off: false },
 				}),
 			]),
 		},
