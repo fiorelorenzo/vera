@@ -67,7 +67,10 @@ async fn every_page_in_both_languages_themes_and_widths() {
         violations: Vec::new(),
     };
 
-    let mut world = World::new().await;
+    // Each look at the pages is somebody else's, at an address of their own: the tries of all of them together are
+    // more than one address is given in a minute.
+    let mut world = World::with(&[("VERA_BEHIND_PROXY", "true")]).await;
+    let mut address = 0;
     let luca = world.newcomer("Luca").await;
     let me = world.sign_in(&luca, "Portatile", "desktop").await;
     let north = world.team(me.account, "Studio Nord").await;
@@ -114,6 +117,11 @@ async fn every_page_in_both_languages_themes_and_widths() {
                 let theme = if dark { "dark" } else { "light" };
                 camera.now = format!("{language}-{theme}-{width}");
                 camera.width = width;
+                address += 1;
+                for tab in [&visitor, &sara, &anna, &luca] {
+                    let from = format!("192.0.2.{address}");
+                    world.browser.from(tab, &from).await;
+                }
                 for tab in [&visitor, &sara] {
                     world.browser.look(tab, language, dark, width).await;
                 }
