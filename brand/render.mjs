@@ -308,9 +308,12 @@ async function everything(name) {
 	await write(join(here, "consent-120.png"), shape.full(120), 120, { opaque: true });
 	for (const [screen, column] of Object.entries(SCREENS)) {
 		for (const theme of ["light", "dark"]) {
-			const picture = readFileSync(join(root, `docs/images/${screen}-${theme}.png`));
-			put(join(site, `screens/${screen}-${theme}.webp`), await draw.part(picture, [0, 0, 1800, 1200]));
-			put(join(site, `screens/${screen}-${theme}-phone.webp`), await draw.part(picture, column));
+			/* Each page of the site shows the screens in its own language. */
+			for (const name of [`${screen}-${theme}`, `${screen}-${theme}-it`]) {
+				const picture = readFileSync(join(root, `docs/images/${name}.png`));
+				put(join(site, `screens/${name}.webp`), await draw.part(picture, [0, 0, 1800, 1200]));
+				put(join(site, `screens/${name}-phone.webp`), await draw.part(picture, column));
+			}
 		}
 	}
 	await draw.close();

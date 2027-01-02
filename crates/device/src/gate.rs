@@ -132,6 +132,14 @@ struct Asked {
     language: String,
 }
 
+/// One of the two pages a person reads before they make an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Legal {
+    Privacy,
+    Terms,
+}
+
 /// What the way in shows: what the server offers, and what this device remembers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
@@ -446,6 +454,19 @@ impl Gate {
     /// The same, with a recovery code, for whoever has no mailbox any more.
     pub async fn come_back(&self, language: &str, theme: &str) -> Result<String, Failure> {
         self.in_browser("/way-back", language, theme).await
+    }
+
+    /// The address of what the server says of privacy, or of its terms: read by whoever is not in yet.
+    pub fn legal_page(&self, page: Legal, language: &str, theme: &str) -> Result<String, Failure> {
+        let server = self.settings.server.as_deref().ok_or(Failure::NoServer)?;
+        let mut url = Api::new(server)?.url(match page {
+            Legal::Privacy => "/privacy",
+            Legal::Terms => "/terms",
+        });
+        url.query_pairs_mut()
+            .append_pair("lang", language)
+            .append_pair("theme", theme);
+        Ok(url.into())
     }
 
     async fn in_browser(&self, path: &str, language: &str, theme: &str) -> Result<String, Failure> {

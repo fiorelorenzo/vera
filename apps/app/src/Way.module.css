@@ -58,7 +58,8 @@
 @media (prefers-reduced-motion: reduce) {
 	.way > h1,
 	.way > p,
-	.way > .actions {
+	.way > .actions,
+	.way > .legal {
 		animation: none;
 	}
 }
@@ -111,11 +112,19 @@
 	font: var(--text-small);
 	text-align: center;
 }
-.actions .link {
+.actions .link,
+.legal .link {
 	justify-self: center;
 	color: var(--muted);
 	font: var(--text-small);
 	text-decoration: underline;
+}
+/* What is read before making an account, under everything else. */
+.way > .legal {
+	display: flex;
+	justify-content: center;
+	gap: var(--space-4);
+	animation: come var(--move-rise) var(--ease) var(--come-button) backwards;
 }
 .way > p strong {
 	color: var(--ink);

@@ -160,6 +160,7 @@ pub fn run() {
             way::sign_in,
             way::sign_in_outside,
             way::come_back,
+            way::read_page,
             way::save_finger,
             way::passkeys,
             way::remove_passkey,

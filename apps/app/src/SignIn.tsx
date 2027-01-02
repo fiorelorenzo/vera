@@ -14,6 +14,7 @@ import {
 	forgetInvitation,
 	forgetNumbers,
 	nameNewcomer,
+	readPage,
 	signIn,
 	signInOutside,
 	typeNumbers,
@@ -65,6 +66,8 @@ const all = words({
 		resendIn: "Puoi rimandarla tra {n} s",
 		resent: "Mandata di nuovo.",
 		lost: "Non hai più la mail? Usa un codice",
+		privacy: "Privacy",
+		terms: "Termini",
 		address: "Cambia indirizzo",
 		ask: "Come ti chiami?",
 		askMore: "Così i tuoi agenti sanno come salutarti.",
@@ -112,6 +115,8 @@ const all = words({
 		resendIn: "You can send it again in {n} s",
 		resent: "Sent again.",
 		lost: "No mailbox any more? Use a code",
+		privacy: "Privacy",
+		terms: "Terms",
 		address: "Change address",
 		ask: "What is your name?",
 		askMore: "So that your agents know how to greet you.",
@@ -304,6 +309,9 @@ export function SignIn({
 	}[step];
 	const ignored = !!without && step === "start";
 	const codeError = step === "numbers" && (failed === "wrong_numbers" || failed === "numbers_over");
+	// An account made on a server elsewhere: what it does with the person's data is read before. On the person's own
+	// machine, where one can go on without, nothing leaves it.
+	const online = !without && (door?.outside || door?.mail);
 
 	let under: ReactNode;
 	if (step === "waiting") {
@@ -481,6 +489,20 @@ export function SignIn({
 						{say.without}
 					</Button>
 					<p className={look.hint}>{say.withoutMore}</p>
+				</div>
+			)}
+			{step === "start" && online && (
+				<div className={look.legal}>
+					{(["privacy", "terms"] as const).map((page) => (
+						<Button
+							key={page}
+							kind="quiet"
+							className={look.link ?? ""}
+							onClick={() => void run(() => readPage(page, shown()))}
+						>
+							{say[page]}
+						</Button>
+					))}
 				</div>
 			)}
 		</Way>

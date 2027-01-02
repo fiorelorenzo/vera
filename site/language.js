@@ -1,6 +1,6 @@
 "use strict";
-// The language of the visitor's browser, Italian or English, until they choose one. The choice is the only thing this
-// site remembers, and it stays in the browser.
+// The language of the visitor's browser, Italian or English, until they choose one; a link from the app says its own
+// with `?lang=`. The choice is the only thing this site remembers, and it stays in the browser.
 const KEY = "vera-language";
 const speak = (language) => {
 	document.documentElement.lang = language;
@@ -18,7 +18,7 @@ const kept = () => {
 };
 const preferred = () =>
 	navigator.languages.map((one) => one.slice(0, 2)).find((one) => one === "it" || one === "en") ?? "en";
-const chosen = kept();
+const chosen = new URLSearchParams(location.search).get("lang") ?? kept();
 // Read in the head, before anything is drawn: the page never shows the other language first.
 speak(chosen === "it" || chosen === "en" ? chosen : preferred());
 

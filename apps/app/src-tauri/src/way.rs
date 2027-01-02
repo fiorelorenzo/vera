@@ -3,7 +3,7 @@
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
-use vera_device::{Access, Entrance, Failure, Owner, Standing, Todo};
+use vera_device::{Access, Entrance, Failure, Legal, Owner, Standing, Todo};
 use vera_protocol::{
     Account, Approved, ComputerId, DeviceSession, Invitation, JoinAsking, Passkey, Permissions,
     SessionId,
@@ -158,6 +158,19 @@ pub async fn come_back(
     theme: String,
 ) -> Result<(), Failure> {
     let address = door.gate.come_back(&language, &theme).await?;
+    browse(&app, &address)
+}
+
+/// Opens what the server says of privacy, or of its terms, for whoever is about to make an account there.
+#[tauri::command]
+pub async fn read_page(
+    app: AppHandle,
+    door: State<'_, Door>,
+    page: Legal,
+    language: String,
+    theme: String,
+) -> Result<(), Failure> {
+    let address = door.gate.legal_page(page, &language, &theme)?;
     browse(&app, &address)
 }
 

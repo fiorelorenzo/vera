@@ -96,6 +96,8 @@ describe("on one's own machine", () => {
 		const offered = { mail: true, outside: "Google", finger: null, numbers_sent_to: null };
 		const page = await open(out(NEW, { entrance: offered }));
 		await title(page, "Crea il tuo account");
+		// An account on the person's own machine: there is no one else's privacy to read.
+		expect(await page.$$eval("button", (all) => all.map((button) => button.textContent))).not.toContain("Privacy");
 		await press(page, NO_ACCOUNT);
 		await title(page, "Come ti chiami?");
 		await has(page, without);
