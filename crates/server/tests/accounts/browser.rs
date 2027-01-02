@@ -268,6 +268,15 @@ impl Browser {
         kept["credentials"].as_array().unwrap().len()
     }
 
+    /// Has the tab's requests come from `address`, as a server behind a proxy is told.
+    pub async fn from(&mut self, tab: &Tab, address: &str) {
+        let session = Some(tab.session.as_str());
+        self.call("Network.enable", json!({}), session).await;
+        let headers = json!({ "headers": { "x-forwarded-for": address } });
+        self.call("Network.setExtraHTTPHeaders", headers, session)
+            .await;
+    }
+
     /// The languages the browser asks for, its theme and the width of its window.
     pub async fn look(&mut self, tab: &Tab, language: &str, dark: bool, width: u32) {
         let identity = json!({ "userAgent": self.agent, "acceptLanguage": language });

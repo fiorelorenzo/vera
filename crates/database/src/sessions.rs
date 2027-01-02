@@ -3,7 +3,9 @@
 use crate::{Database, Result, secret, words::Word};
 use sqlx::types::Uuid;
 use std::time::Duration;
-use vera_protocol::{AccountId, ComputerId, DeviceKind, DeviceSession, LetIn, SessionId};
+use vera_protocol::{
+    AccountId, ComputerId, DeviceKind, DeviceSession, LetIn, ProgramDevice, SessionId,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Session {
@@ -99,6 +101,25 @@ impl Database {
                 })
             })
             .collect()
+    }
+
+    /// The devices of `account` that are programs, the newest first.
+    pub async fn programs(&self, account: AccountId) -> Result<Vec<ProgramDevice>> {
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "select id, name from session where account_id = $1 and kind = $2 and expires_at > now()
+             order by made_at desc, id",
+        )
+        .bind(account.0)
+        .bind(DeviceKind::Program.word())
+        .fetch_all(&self.gate)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name)| ProgramDevice {
+                id: SessionId(id),
+                name,
+            })
+            .collect())
     }
 
     /// Signs out one device of `account`. Its connections are closed by whoever serves them, and the database takes back

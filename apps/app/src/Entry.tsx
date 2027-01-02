@@ -1,6 +1,8 @@
 import { type Access, watchAccess } from "@vera/client";
+import { useWaiting } from "@vera/ui";
 import { useEffect, useState } from "react";
 import { App } from "./App";
+import { OPENING, Opening } from "./Opening";
 import type { Outside } from "./SignIn";
 import { ANSWER_MS, Stopped } from "./Stopped";
 import { Welcome } from "./Welcome";
@@ -23,6 +25,10 @@ export function Entry() {
 		if (signedOut) history.replaceState(null, "");
 	}, [signedOut]);
 
+	const opening = useWaiting(!access, OPENING);
+	// Only the app has a second wait, which goes on from this one.
+	if (access && access.is !== "signed_in") OPENING.since = undefined;
+
 	// Who comes in is greeted on the way: the screen stays a moment over Today, and leaves.
 	const [last, setLast] = useState<Outside>();
 	const [arriving, setArriving] = useState(false);
@@ -37,7 +43,7 @@ export function Entry() {
 	}
 
 	if (broken) return <Stopped why="broken" />;
-	if (!access) return null;
+	if (!access) return opening ? <Opening /> : null;
 	if (access.is === "stopped") return <Stopped why={access.problem} />;
 	const greeted = outside ?? (arriving ? last : undefined);
 	return (

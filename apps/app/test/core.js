@@ -376,7 +376,7 @@
 		devices: () => state.devices,
 		watch_standing: ({ to }) => watch({ what: "standing", channel: to.id }, structuredClone(state.todo)),
 		watch_team: ({ to }) =>
-			watch({ what: "team", channel: to.id }, state.team ?? { agents: [], computers: state.computers }),
+			watch({ what: "team", channel: to.id }, state.team ?? { agents: [], computers: state.computers, programs: [] }),
 		sign_out_device: ({ device, name }) =>
 			ask("sign_out_device", { what: "sign_out", device, name }, () =>
 				signedOut(state.devices.filter((d) => d.id === device)),
@@ -395,12 +395,12 @@
 					? { ...c, machine: { ...c.machine, folders: c.machine.folders.filter((f) => f.path !== folder) } }
 					: c,
 			);
-			each("team", () => ({ agents: [], computers: state.computers }));
+			each("team", () => ({ agents: [], computers: state.computers, programs: [] }));
 		},
 		remove_computer: ({ computer, name }) =>
 			ask("remove_computer", { what: "remove", computer, name }, () => {
 				state.computers = state.computers.filter((c) => c.id !== computer);
-				each("team", () => ({ agents: [], computers: state.computers }));
+				each("team", () => ({ agents: [], computers: state.computers, programs: [] }));
 			}),
 		give_up: ({ todo }) => {
 			drop(todo);
@@ -436,7 +436,7 @@
 		},
 		create_agent: ({ name, look }) => {
 			const id = `a${next++}`;
-			const team = state.team ?? { agents: [], computers: state.computers };
+			const team = state.team ?? { agents: [], computers: state.computers, programs: [] };
 			state.team = { ...team, agents: [...team.agents, { id, name, look, space: null }] };
 			save();
 			each("team", () => state.team);

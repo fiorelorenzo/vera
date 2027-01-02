@@ -1,5 +1,6 @@
 import { type ReactNode, useId } from "react";
 import { Button, IconButton } from "./Button";
+import { Dots } from "./Dots";
 import { Icon, type IconName } from "./Icon";
 import look from "./Status.module.css";
 
@@ -15,10 +16,13 @@ export function Notice({
 	children,
 	action,
 	icon = tone === "bar" ? "offline" : "warning",
+	waiting = false,
 }: {
 	tone: "bar" | "warning" | "danger";
 	/** When the drawing of the tone would say something else, as for a connection that is back. */
 	icon?: IconName;
+	/** Something is going on: the mark of a wait takes the place of the drawing. */
+	waiting?: boolean;
 	title?: string;
 	children: ReactNode;
 	/** With `icon` the button is the drawing, and `label` its name. */
@@ -26,7 +30,7 @@ export function Notice({
 }) {
 	return (
 		<div className={look.notice} data-tone={tone}>
-			<Icon name={icon} />
+			{waiting ? <Dots /> : <Icon name={icon} />}
 			<p>
 				{title && <strong>{title} </strong>}
 				{children}

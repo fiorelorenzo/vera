@@ -3,21 +3,35 @@ import {
 	type CSSProperties,
 	type MouseEvent,
 	type PointerEvent,
+	type ReactNode,
 	useEffect,
 	useId,
 	useRef,
 	useState,
 } from "react";
 import look from "./Button.module.css";
+import { Dots } from "./Dots";
 import { Icon, type IconName } from "./Icon";
 import { useWords, words } from "./language";
 import { isOutside, isVirtualClick, isVirtualPointer } from "./pointer";
 import { useTip } from "./Tip";
+import { useWaiting } from "./waits";
 
 const all = words({
 	it: { hold: "Tieni premuto per confermare", again: "Premi di nuovo per confermare" },
 	en: { hold: "Hold to confirm", again: "Press again to confirm" },
 });
+
+/** In the place of the words, which keep their room and their name: nothing around the button moves. */
+const held = (waiting: boolean, children: ReactNode) =>
+	waiting ? (
+		<>
+			<span className={look.under}>{children}</span>
+			<Dots className={look.over} />
+		</>
+	) : (
+		children
+	);
 
 /** Main: the one thing a surface is for. Second: another way. Quiet: leaving it alone. */
 export type ButtonKind = "main" | "second" | "quiet";
@@ -44,6 +58,7 @@ export function Button({
 	busy,
 	onClick,
 	tip,
+	children,
 	...button
 }: Acting & {
 	kind?: ButtonKind;
@@ -51,6 +66,7 @@ export function Button({
 	tip?: string | undefined;
 }) {
 	const shown = useTip(tip ?? "", !tip || !!button.disabled);
+	const waiting = useWaiting(!!busy);
 	return (
 		<>
 			<button
@@ -59,7 +75,10 @@ export function Button({
 				{...whileBusy({ busy, onClick })}
 				{...shown.handlers(button)}
 				className={`${look.button} ${look[kind]} ${className}`}
-			/>
+				data-busy={waiting || undefined}
+			>
+				{held(waiting, children)}
+			</button>
 			{shown.node}
 		</>
 	);
@@ -81,6 +100,7 @@ export function IconButton({
 	tip?: string | boolean;
 }) {
 	const shown = useTip(typeof tip === "string" ? tip : label, tip === false || !!button.disabled);
+	const waiting = useWaiting(!!busy);
 	return (
 		<>
 			<button
@@ -90,8 +110,9 @@ export function IconButton({
 				{...shown.handlers(button)}
 				aria-label={label}
 				className={`${look.icon} ${className}`}
+				data-busy={waiting || undefined}
 			>
-				<Icon name={busy ? "busy" : icon} />
+				{waiting ? <Dots /> : <Icon name={icon} />}
 			</button>
 			{shown.node}
 		</>
@@ -128,6 +149,7 @@ export function HeldButton({
 	/** The pointer that just went down is a screen reader's. */
 	const spoken = useRef(false);
 	const off = disabled || busy;
+	const waiting = useWaiting(busy);
 
 	const release = () => {
 		clearTimeout(timer.current);
@@ -163,6 +185,7 @@ export function HeldButton({
 				className={`${look.button} ${look.main} ${look.held} ${className}`}
 				style={{ ...button.style, "--hold": `${HOLD_MS}ms` } as CSSProperties}
 				disabled={disabled}
+				data-busy={waiting || undefined}
 				data-held=""
 				data-holding={holding || undefined}
 				onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
@@ -208,7 +231,7 @@ export function HeldButton({
 					}
 				}}
 			>
-				{children}
+				{held(waiting, children)}
 			</button>
 			<span id={hint} className="unseen">
 				{say.hold}

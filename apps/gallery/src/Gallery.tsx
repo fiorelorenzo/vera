@@ -39,6 +39,7 @@ import {
 import { type ReactNode, useId, useState } from "react";
 import look from "./Gallery.module.css";
 import picture from "./picture.svg";
+import { WaitStates } from "./WaitGallery";
 import { WorkStates } from "./WorkGallery";
 
 const all = words({
@@ -351,6 +352,9 @@ export function Gallery() {
 						{say.broke}
 					</Notice>
 				</div>
+			</Section>
+			<Section name="Dots, Waiting, Skeleton">
+				<WaitStates />
 			</Section>
 			<Section name="Progress">
 				<div className={look.surface} data-colour="blue">

@@ -52,6 +52,8 @@ pub enum Note {
     Membership { account: AccountId },
     /// It was closed.
     Session { session: SessionId },
+    /// A program of this person was let in, or is no longer.
+    Program { account: AccountId },
     /// The mode of a conversation the computer has changed.
     Mode {
         computer: ComputerId,
@@ -124,6 +126,9 @@ impl Note {
                 from: words.next()?.parse().ok()?,
             },
             "membership" => Self::Membership {
+                account: AccountId(id()?),
+            },
+            "program" => Self::Program {
                 account: AccountId(id()?),
             },
             "session" => Self::Session {

@@ -12,9 +12,6 @@ pub struct Public {
     pub origin: String,
     /// Every request comes through a proxy that adds the address of its client as the last one of X-Forwarded-For.
     pub behind_proxy: bool,
-    /// A switch of development, off unless `VERA_DEVELOPMENT_SIGN_IN` is `true`: the sign-in page of a server on
-    /// this machine may send its code to a program of this machine instead of the app.
-    pub programs_sign_in: bool,
 }
 
 impl Public {
@@ -25,20 +22,11 @@ impl Public {
             Ok("") | Err(_) => None,
             Ok(_) => bail!("VERA_BEHIND_PROXY is true or false"),
         };
-        let programs_sign_in = match std::env::var("VERA_DEVELOPMENT_SIGN_IN").as_deref() {
-            Ok("true") => true,
-            Ok("false" | "") | Err(_) => false,
-            Ok(_) => bail!("VERA_DEVELOPMENT_SIGN_IN is true or false"),
-        };
         let url = std::env::var("VERA_URL").context("set VERA_URL to the address people reach")?;
-        let public = Self::of(&url, behind_proxy)?;
-        Ok(Self {
-            programs_sign_in,
-            ..public
-        })
+        Self::of(&url, behind_proxy)
     }
 
-    pub(crate) fn of(text: &str, behind_proxy: Option<bool>) -> anyhow::Result<Self> {
+    fn of(text: &str, behind_proxy: Option<bool>) -> anyhow::Result<Self> {
         let url = Url::parse(text).context("VERA_URL is not an address")?;
         let secure = url.scheme() == "https" || url.scheme() == "http" && local(&url);
         if !secure {
@@ -58,7 +46,6 @@ impl Public {
             origin: url.origin().ascii_serialization(),
             url,
             behind_proxy,
-            programs_sign_in: false,
         })
     }
 

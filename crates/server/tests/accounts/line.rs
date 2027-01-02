@@ -1,91 +1,115 @@
-//! `vera-line` signs in to a server on its machine with nothing carried back by hand: the person uses their passkey
-//! and the page sends the one-time answer to the program that waits (RFC 8252).
+//! `vera-line` gets into an install on its machine by the owner's door: only into an account its person made, as a
+//! program that the app is told of at once and sends away like any other device.
 
-use crate::{browser::Tab, world::World, world::challenge};
-use serde_json::Value;
+use crate::{app::Folder, app::Kept, owner::Install};
+use serde_json::{Value, json};
 use std::path::Path;
-use std::process::Stdio;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use std::time::Duration;
 use tokio::process::Command;
+use vera_device::{Gate, Settings};
+use vera_protocol::DeviceKind;
 
-#[tokio::test]
-async fn one_touch_signs_in_a_device_on_the_command_line() {
-    let mut w = World::with(&[("VERA_DEVELOPMENT_SIGN_IN", "true")]).await;
-    let me = w.newcomer("Luca").await;
-    let tab: Tab = w.browser.person().await;
-    w.finger(&me.token, &tab).await;
-    let home = std::env::temp_dir().join(format!("vera-work-line-{}", uuid::Uuid::new_v4()));
+/// `vera-line` with a home of its own: what it exits with and the last line it writes.
+async fn line(home: &Folder, args: &[&str]) -> (i32, Value) {
     let program = Path::new(env!("CARGO_BIN_EXE_vera-server")).with_file_name("vera-line");
     assert!(program.exists(), "build it first: cargo build -p vera-line");
-    let mut waiting = Command::new(program)
-        .args(["--json", "sign-in", &w.origin])
-        .env("VERA_LINE_HOME", &home)
-        .env("VERA_BROWSER", "true")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+    let output = Command::new(program)
+        .arg("--json")
+        .args(args)
+        .env("VERA_LINE_HOME", home.path())
         .kill_on_drop(true)
-        .spawn()
+        .output();
+    let output = tokio::time::timeout(Duration::from_secs(60), output)
+        .await
+        .expect("it never ended")
         .unwrap();
-    let mut lines = BufReader::new(waiting.stdout.take().unwrap()).lines();
-    let asked: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-    assert_eq!(asked["waiting"], true, "{asked}");
+    eprint!("{}", String::from_utf8_lossy(&output.stderr));
+    let said = String::from_utf8(output.stdout).unwrap();
+    let last = said.lines().last().unwrap_or("null");
+    (
+        output.status.code().unwrap(),
+        serde_json::from_str(last).unwrap(),
+    )
+}
 
-    w.visit(&tab, asked["open"].as_str().unwrap()).await;
-    // Before anything is touched, the page says who asks.
-    let text = w.browser.text(&tab).await;
-    assert!(
-        text.contains(
-            "A program on this computer, not the Vera app, is asking to sign in as you, as a new device. \
-             It calls itself “Agente di sviluppo”. Go on only if you started it."
-        ),
-        "{text}"
-    );
-    w.browser.press(&tab, "enter").await;
-    w.browser
-        .until(
-            &tab,
-            "document.body?.innerText.includes('Signed in as luca@example.com.')",
-        )
-        .await;
-    let done: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-    assert_eq!(done["signed_in"], "luca@example.com", "{done}");
-    assert!(waiting.wait().await.unwrap().success());
-    let _ = std::fs::remove_dir_all(&home);
+/// The programs the app is told of, once they are `names`.
+async fn told(app: &Gate, names: &[&str]) {
+    let mut team = app.device().await.unwrap().team();
+    let end = tokio::time::timeout(Duration::from_secs(30), async {
+        while let Some(team) = team.recv().await {
+            if team
+                .programs
+                .iter()
+                .map(|p| p.name.as_str())
+                .eq(names.iter().copied())
+            {
+                return true;
+            }
+        }
+        false
+    });
+    assert!(end.await.unwrap_or(false), "never told of {names:?}");
+}
 
-    // In the list of the person's devices it is a program, and nothing like the app.
-    let app = w.sign_in(&tab, "Studio", "desktop").await;
-    let (_, devices) = w.api("GET", "/api/devices", Some(&app.token), None).await;
-    let devices = devices.as_array().unwrap();
-    let line = devices.iter().find(|d| d["name"] == "Agente di sviluppo");
-    assert_eq!(line.unwrap()["kind"], "program", "{devices:?}");
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_gets_in_by_the_owners_door_and_the_app_sends_it_away() {
+    let install = Install::new().await;
+    // As the installer writes it.
+    let port: u16 = install
+        .world
+        .origin
+        .rsplit(':')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    std::fs::write(
+        install.folder.join("install.json"),
+        json!({ "port": port }).to_string(),
+    )
+    .unwrap();
+    let home = Folder::new();
+    let folder = install.folder.to_str().unwrap();
+    let sign_in = ["sign-in", "--install", folder];
 
-    // Said in Italian too, and nothing is sent anywhere but to this machine.
-    let page = |back: &str| {
-        format!(
-            "/signin?challenge={}&name=Prova&back={back}",
-            challenge("kept by the program")
-        )
+    // Nobody has an account: the program makes none, also when it sends a name.
+    let (code, said) = line(&home, &sign_in).await;
+    assert_eq!(code, 1, "{said}");
+    let copies = Folder::new();
+    let as_a_program = Settings {
+        kind: DeviceKind::Program,
+        ..install.settings(copies.path())
     };
-    let italian = [("accept-language", "it-IT")];
-    let (_, _, local) = w
-        .request("GET", &page("http://127.0.0.1:4711/a1"), &italian, None)
-        .await;
-    assert!(local.contains("data-back="));
+    let program = Gate::open(as_a_program, Kept::default()).await;
     assert!(
-        local.contains("non l&#39;app di Vera, chiede di accedere a tuo nome"),
-        "{local}"
+        program
+            .enter_as_owner(Some("Sara Riva"), "en")
+            .await
+            .is_err()
     );
-    let (_, _, away) = w
-        .request("GET", &page("http://example.com:4711/a1"), &[], None)
-        .await;
-    assert!(!away.contains("data-back=") && !away.contains("A program on this computer"));
-    w.end().await;
+    assert_eq!(install.count("account").await, 0);
 
-    // Without the switch of development the page takes no address, whoever asks.
-    let w = World::new().await;
-    let (_, _, unswitched) = w
-        .request("GET", &page("http://127.0.0.1:4711/a1"), &[], None)
-        .await;
-    assert!(!unswitched.contains("data-back=") && !unswitched.contains("A program"));
-    w.end().await;
+    let copies = Folder::new();
+    let app = Gate::open(install.settings(copies.path()), Kept::default()).await;
+    app.enter_as_owner(Some("Luca Ferri"), "en").await.unwrap();
+
+    let (code, said) = line(&home, &sign_in).await;
+    assert_eq!(
+        (code, &said["signed_in"]),
+        (0, &json!("Luca Ferri")),
+        "{said}"
+    );
+    // The app hears of it at once, and lists it as what it is.
+    told(&app, &["Agente di sviluppo"]).await;
+    let devices = app.devices().await.unwrap();
+    let it = devices.iter().find(|d| d.kind == DeviceKind::Program);
+    let it = it.expect("it is not among the devices").clone();
+    assert_eq!(it.name, "Agente di sviluppo");
+    assert_eq!(line(&home, &["list"]).await.0, 0);
+
+    assert!(app.sign_out_device(it.id, it.name.clone()).await);
+    told(&app, &[]).await;
+    assert_eq!(line(&home, &["list"]).await.0, 5);
+    drop(app);
+    install.end().await;
 }

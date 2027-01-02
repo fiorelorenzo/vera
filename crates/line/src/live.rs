@@ -1,6 +1,7 @@
 //! The device while a command runs: what the app's page would hold of it, and how long to wait before believing it.
 
 use std::fs::File;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -52,6 +53,11 @@ pub struct Live {
 
 /// The gate over what this home keeps, as the app opens its own.
 pub async fn gate(home: &Home, follow: bool) -> Result<Arc<Gate>, Stop> {
+    gate_by(home, follow, None).await
+}
+
+/// The same, with the door of an install of this machine, by which its person is let in.
+pub async fn gate_by(home: &Home, follow: bool, door: Option<PathBuf>) -> Result<Arc<Gate>, Stop> {
     let kept = home.settings()?;
     let folder = home.copy(follow);
     let settings = Settings {
@@ -60,7 +66,7 @@ pub async fn gate(home: &Home, follow: bool) -> Result<Arc<Gate>, Stop> {
         name: kept.name,
         kind: DeviceKind::Program,
         development: None,
-        owner: None,
+        owner: door,
     };
     Ok(Gate::open(settings, home.vault()).await)
 }
@@ -73,7 +79,7 @@ pub fn not_in(access: Access) -> Stop {
             Some(AccessNote::Kept) => {
                 "this device was signed out: what had not left is kept for the next sign-in"
             }
-            _ => "not signed in: `vera-line sign-in <server>`",
+            _ => "not signed in: `vera-line sign-in`",
         }),
         Access::Waiting { .. } | Access::Entering | Access::Naming => Stop::signed_out(
             "a sign-in is not finished: `vera-line sign-in <server> --link '<link>'`",

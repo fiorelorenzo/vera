@@ -11,7 +11,21 @@ import {
 	removePasskey,
 	saveFinger,
 } from "@vera/client";
-import { announce, Button, Dialog, IconButton, List, Notice, plural, Row, useFormats, useWords, words } from "@vera/ui";
+import {
+	announce,
+	Button,
+	Dialog,
+	IconButton,
+	List,
+	Notice,
+	plural,
+	Row,
+	Skeleton,
+	useFormats,
+	useWaiting,
+	useWords,
+	words,
+} from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import { AccountOffer, accountless } from "./account";
 import { CodesDialog } from "./Codes";
@@ -77,6 +91,7 @@ export function Ways({ me }: { me: Account | undefined }) {
 	const [opening, setOpening] = useState(false);
 	const [removing, setRemoving] = useState<Passkey>();
 	const [making, setMaking] = useState(false);
+	const reading = useWaiting(!account && !failed);
 
 	const load = useCallback(() => {
 		Promise.all([readAccount(), readPasskeys()]).then(
@@ -122,8 +137,8 @@ export function Ways({ me }: { me: Account | undefined }) {
 					{said[failed]}
 				</Notice>
 			)}
-			{!account && !failed && <p className={look.loading}>{say.loading}</p>}
-			{account && (
+			{reading && <Skeleton of="lines" label={say.loading} long={{ action: { label: say.retry, onAct: load } }} />}
+			{!reading && account && (
 				<dl>
 					<dt>{say.name}</dt>
 					<dd>{account.name}</dd>

@@ -3,7 +3,7 @@
  * codes are shown once. Whoever has no mailbox any more gets back in with one of them.
  */
 import { askCodes, type Failure, makeCodes } from "@vera/client";
-import { announce, Button, CodeField, Dialog, IconButton, Notice, useWords, words } from "@vera/ui";
+import { announce, Button, CodeField, Dialog, IconButton, Notice, useWords, Waiting, words } from "@vera/ui";
 import { useEffect, useState } from "react";
 import look from "./Codes.module.css";
 import { failureOf, failures } from "./failures";
@@ -11,7 +11,7 @@ import { failureOf, failures } from "./failures";
 const all = words({
 	it: {
 		title: "Codici di recupero",
-		sending: "Ti mando 6 numeri per confermare che sei tu…",
+		sending: "Ti mando 6 numeri per confermare che sei tu",
 		sentTo: "Abbiamo mandato 6 numeri a {email}",
 		numbers: "I 6 numeri",
 		keep: "Conserva questi codici: ognuno vale una volta, per rientrare se perdi la mail. Li vedi solo ora.",
@@ -22,7 +22,7 @@ const all = words({
 	},
 	en: {
 		title: "Recovery codes",
-		sending: "Sending you 6 numbers to confirm it is you…",
+		sending: "Sending you 6 numbers to confirm it is you",
 		sentTo: "We sent 6 numbers to {email}",
 		numbers: "The 6 numbers",
 		keep: "Keep these codes: each works once, to get back in if you lose your mailbox. You see them only now.",
@@ -132,11 +132,7 @@ function Making({ email, onClose, onMade }: { email: string; onClose(): void; on
 					/>
 				</>
 			) : (
-				!failed && (
-					<Notice tone="warning" icon="busy">
-						{say.sending}
-					</Notice>
-				)
+				!failed && <Waiting>{say.sending}</Waiting>
 			)}
 			{failed && !numbers && <Notice tone="warning">{said[failed]}</Notice>}
 			{(failed || sent) && (

@@ -10,11 +10,21 @@ cargo build -p vera-line          # target/debug/vera-line
 
 ## Sign in, once
 
+Where Vera is installed on the same machine, by the installer:
+
+```sh
+vera-line sign-in --install          # or --install <its data folder>
+```
+
+That is all. It gets in by the door the install opens to whoever runs as its person (the socket the app of the install uses), into the account they made, never making one. Their app says on Today that a program got in, with one act to send it away.
+
+To a server elsewhere, through the browser:
+
 ```sh
 vera-line sign-in https://vera.example.com
 ```
 
-It opens the address in the browser, and prints it for when it cannot. With a server for development on the same machine (`localhost`, started with `VERA_DEVELOPMENT_SIGN_IN=true`, which an install on a Mac gets from `pnpm mac update --development-sign-in` and gives up with `--no-development-sign-in`) that is all: the command waits, the page says that a program asks and not the app, the person signs in, and the page brings the answer back by itself over a loopback port (RFC 8252). The switch is off unless set, since with it any program of that machine can ask the same. With any other server the person signs in there, then copies the address of the button that opens Vera (`com.letsrebase.vera://signin?code=…`, right click or long press) and gives it back within five minutes:
+It opens the address in the browser, and prints it for when it cannot. The person signs in there, then copies the address of the button that opens Vera (`com.letsrebase.vera://signin?code=…`, right click or long press) and gives it back within five minutes:
 
 ```sh
 vera-line sign-in https://vera.example.com --link 'com.letsrebase.vera://signin?code=…'

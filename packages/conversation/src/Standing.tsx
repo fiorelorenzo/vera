@@ -1,13 +1,15 @@
 import type { Agent, Computer, Missing, WorkState } from "@vera/client";
-import { Face, type FaceState, IconButton, Notice, plural, useFormats, useWords, words } from "@vera/ui";
-import type { ReactNode } from "react";
-import { useLive } from "./context";
+import { Dots, Face, type FaceState, IconButton, Notice, plural, useFormats, useLong, useWords, words } from "@vera/ui";
+import { type ReactNode, useContext } from "react";
+import { LiveContext, useLive } from "./context";
 import look from "./Standing.module.css";
 import { sentence, toolWords } from "./tools";
 
 const all = words({
 	it: {
 		thinking: "Sta pensando",
+		still: "Sta pensando da un po'",
+		canStop: "puoi fermarlo",
 		helpers: plural({ one: "Lavora con {n} aiutante", other: "Lavora con {n} aiutanti" }),
 		none: "Non hai ancora un computer collegato: i messaggi aspettano finché ne colleghi uno.",
 		removed: "Il computer che aveva questa conversazione è stato rimosso. Collegane un altro per continuare.",
@@ -38,6 +40,8 @@ const all = words({
 	},
 	en: {
 		thinking: "Thinking",
+		still: "Has been thinking for a while",
+		canStop: "you can stop it",
 		helpers: plural({ one: "Working with {n} helper", other: "Working with {n} helpers" }),
 		none: "You have no computer connected yet: messages wait until you connect one.",
 		removed: "The computer that had this conversation was removed. Connect another one to go on.",
@@ -67,20 +71,32 @@ const all = words({
 	},
 });
 
+/** How long thinking goes on before it is said that it is long. */
+const THINKING_MS = 60_000;
+
 /** One plain sentence of what is happening now, beside the face of the agent. */
 export function NowLine({ agent, state, now }: { agent: Agent; state: FaceState; now: WorkState["now"] }) {
 	const say = useWords(all);
 	const tools = useWords(toolWords);
+	// Where nothing says whose the work is, no way out is promised.
+	const yours = useContext(LiveContext)?.yours;
+	const long = useLong(!!now?.working && !now.doing && !now.helpers.length, THINKING_MS);
 	if (!now?.working) return null;
 	const text = now.doing
 		? sentence(tools, now.doing.tool, now.doing.intent)
 		: now.helpers.length
 			? say.helpers(now.helpers.length)
-			: say.thinking;
+			: !long
+				? say.thinking
+				: yours
+					? `${say.still}: ${say.canStop}`
+					: say.still;
 	return (
 		<p className={look.now}>
 			<Face look={agent.look} state={state} size="small" />
-			<span>{text}</span>
+			<span>
+				{text} <Dots />
+			</span>
 		</p>
 	);
 }
@@ -214,6 +230,13 @@ export function Behind() {
 							<code>{one.label}</code>
 							<small>
 								{`${one.kind === "bash" ? say.command : one.kind === "task" ? say.task : say.job}, ${say.since} ${format.time(one.since)}. ${one.wakes ? say.wakes : say.left}`}
+								{/* The agent waits for this one to end. */}
+								{one.wakes && (
+									<>
+										{" "}
+										<Dots />
+									</>
+								)}
 							</small>
 						</span>
 						{live.yours && (

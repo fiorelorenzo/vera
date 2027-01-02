@@ -1,6 +1,13 @@
 import { useId } from "react";
 import look from "./CodeField.module.css";
 import { Icon } from "./Icon";
+import { useWords, words } from "./language";
+import { Waiting } from "./Waiting";
+
+const all = words({
+	it: { checking: "Controllo i numeri" },
+	en: { checking: "Checking the numbers" },
+});
 
 /** How many numbers a code has. */
 const LENGTH = 6;
@@ -25,6 +32,7 @@ export function CodeField({
 	busy?: boolean;
 	autoFocus?: boolean;
 }) {
+	const say = useWords(all);
 	const id = useId();
 	const wrong = `${id}wrong`;
 	return (
@@ -54,6 +62,7 @@ export function CodeField({
 					</span>
 				))}
 			</div>
+			{busy && <Waiting className={look.checking ?? ""}>{say.checking}</Waiting>}
 			{error && (
 				<p id={wrong} className={look.error}>
 					<Icon name="warning" />

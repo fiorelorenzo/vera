@@ -28,7 +28,9 @@ import {
 	LanguageContext,
 	type Mood,
 	Notice,
+	useWaiting,
 	useWords,
+	Waiting,
 	words,
 } from "@vera/ui";
 import { type FormEvent, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -76,6 +78,8 @@ const all = words({
 		cancel: "Annulla",
 		entering: "Accesso in corso…",
 		retry: "Riprova",
+		asking: "Chiedo al server come si entra",
+		checking: "Controllo l'accesso",
 		ended:
 			"L'accesso è terminato da un altro dispositivo o è scaduto, e la copia su questo dispositivo è stata cancellata.",
 		kept: "L'accesso di questo dispositivo è terminato, ma alcuni messaggi non erano partiti: restano qui. Entra con lo stesso account per inviarli.",
@@ -120,6 +124,8 @@ const all = words({
 		cancel: "Cancel",
 		entering: "Signing in…",
 		retry: "Retry",
+		asking: "Asking the server how to get in",
+		checking: "Checking your sign-in",
 		ended: "Your access was ended from another device or ran out, and the copy on this device was erased.",
 		kept: "This device is no longer signed in, but some messages had not left: they stay here. Get in with the same account to send them.",
 		offline: "The server did not answer on the way back from the browser. Check your connection, then open it again.",
@@ -281,6 +287,9 @@ export function SignIn({
 		else if (step !== "start" && step !== "numbers" && step !== "name") heading.current?.focus();
 	}, [step]);
 
+	// The server says what it offers before anything of it is drawn.
+	const asking = useWaiting(signedOut && !door && !failed);
+
 	let mood: Mood | undefined;
 	if (why) mood = "sorry";
 	else if (step === "waiting") mood = "curious";
@@ -414,13 +423,21 @@ export function SignIn({
 				{title}
 			</h1>
 			{step === "start" && !invite?.team && !note && <p>{invite ? say.invitedAccount : say.waits}</p>}
-			{step === "waiting" && <p>{say.waitingMore}</p>}
+			{/* The browser is the person's to finish: nothing says it is taking long, and the buttons are the way out. */}
+			{step === "waiting" && (
+				<Waiting long={false} className={look.said ?? ""}>
+					{say.waitingMore}
+				</Waiting>
+			)}
+			{/* Once the browser is back it cannot be cancelled, only waited for. */}
+			{step === "entering" && <Waiting className={look.said ?? ""}>{say.checking}</Waiting>}
 			{step === "numbers" && (
 				<p>
 					{say.sentTo} <strong>{sent}</strong>
 				</p>
 			)}
 			{step === "name" && <p>{say.askMore}</p>}
+			{step === "start" && asking && <Waiting className={look.said ?? ""}>{say.asking}</Waiting>}
 			{why && !codeError && <Notice tone="warning">{why}</Notice>}
 			{under}
 			{ignored && (

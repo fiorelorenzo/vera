@@ -4,7 +4,19 @@
  * name is asked once and then one press gets them in, with no account to make.
  */
 import { enterAsOwner, entrance, type Failure, type Owner, owner } from "@vera/client";
-import { announce, Button, Field, IconButton, LanguageContext, type Mood, Notice, useWords, words } from "@vera/ui";
+import {
+	announce,
+	Button,
+	Field,
+	IconButton,
+	LanguageContext,
+	type Mood,
+	Notice,
+	useWaiting,
+	useWords,
+	Waiting,
+	words,
+} from "@vera/ui";
 import { type FormEvent, useContext, useEffect, useState } from "react";
 import { failureOf, failures } from "./failures";
 import { type Outside, SignIn } from "./SignIn";
@@ -14,6 +26,8 @@ import look from "./Way.module.css";
 const all = words({
 	it: {
 		starting: "Vera si sta avviando…",
+		opening: "Apro Vera",
+		soon: "Può volerci qualche secondo",
 		shut: "Vera non si apre",
 		restart: "Riavvia il Mac per farla ripartire.",
 		ask: "Come ti chiami?",
@@ -28,6 +42,8 @@ const all = words({
 	},
 	en: {
 		starting: "Vera is starting…",
+		opening: "Opening Vera",
+		soon: "It can take a few seconds",
 		shut: "Vera does not open",
 		restart: "Restart the Mac to start it again.",
 		ask: "What is your name?",
@@ -56,6 +72,7 @@ type Props = {
 };
 
 export function Welcome({ access, arriving, onArrived, onEntering }: Props) {
+	const say = useWords(all);
 	const [who, setWho] = useState<Owner>();
 	/** Whether the server of this machine offers an account: unknown until asked. */
 	const [offers, setOffers] = useState<boolean>();
@@ -86,6 +103,14 @@ export function Welcome({ access, arriving, onArrived, onEntering }: Props) {
 			() => setOffers(false),
 		);
 	}, [first]);
+	const unknown = !who || (first && offers === undefined);
+	const asking = useWaiting(unknown);
+	if (asking)
+		return (
+			<Way arriving={false} onArrived={onArrived} mood="busy" attending={false}>
+				<Waiting className={look.said ?? ""}>{say.opening}</Waiting>
+			</Way>
+		);
 	if (!who || (first && offers === undefined)) return null;
 	const note = access.is === "signed_out" || access.is === "waiting" ? access.note : null;
 	// On the way to an account already, or on a machine that offers one and was not refused.
@@ -174,6 +199,12 @@ function Own({
 			<h1>{title}</h1>
 			{/* Said as the name is asked: what one goes without, not as a warning. */}
 			{who.is === "new" && <p>{say.without}</p>}
+			{/* It says by itself that it does not open, so the line says nothing of being long. */}
+			{starting && !long && (
+				<Waiting long={false} className={look.said ?? ""}>
+					{say.soon}
+				</Waiting>
+			)}
 			{starting && long && <p>{say.restart}</p>}
 			{why && <Notice tone="warning">{why}</Notice>}
 			{who.is !== "starting" && (

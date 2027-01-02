@@ -16,19 +16,7 @@
 
 addEventListener("DOMContentLoaded", () => {
 	const main = document.querySelector("main");
-	const { challenge, page, back, auto } = main.dataset;
-	// A program on this machine that asked to have the code at an address of its own, as `vera-line` does (RFC 8252).
-	// The server names one only when it is itself on loopback. Kept for the pages after this one in the tab, and
-	// forgotten by the next sign-in that names none.
-	if (challenge) {
-		if (back) sessionStorage.setItem("back", back);
-		else sessionStorage.removeItem("back");
-	}
-	const toApp = (link) => {
-		const own = sessionStorage.getItem("back");
-		const { search } = new URL(link);
-		return own && search.startsWith("?code=") ? own + search : link;
-	};
+	const { challenge, page, auto } = main.dataset;
 	const problem = document.getElementById("problem");
 	const buttons = [...document.querySelectorAll("button[data-do]")];
 
@@ -76,8 +64,7 @@ addEventListener("DOMContentLoaded", () => {
 			throw error;
 		}
 	};
-	const finish = (given) => {
-		const link = toApp(given);
+	const finish = (link) => {
 		const done = document.getElementById("done");
 		done.querySelector("a").href = link;
 		for (const section of main.querySelectorAll("section")) section.hidden = section !== done;
