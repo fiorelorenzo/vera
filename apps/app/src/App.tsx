@@ -21,7 +21,7 @@ import {
 import { Button, Icon, IconButton, Menu, plural, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./App.module.css";
-import { AccountOffer } from "./account";
+import { AccountOffer, accountless } from "./account";
 import { writeAsNew } from "./actions";
 import { ConnectionBar } from "./ConnectionBar";
 import { Drafts, type Field } from "./drafts";
@@ -53,6 +53,7 @@ const all = words({
 		you: "Il tuo menu",
 		settings: "Impostazioni",
 		undone: plural({ one: "{n} cosa da finire", other: "{n} cose da finire" }),
+		only: "Solo su questo Mac",
 	},
 	en: {
 		back: "Back",
@@ -65,6 +66,7 @@ const all = words({
 		you: "Your menu",
 		settings: "Settings",
 		undone: plural({ one: "{n} thing to finish", other: "{n} things to finish" }),
+		only: "Only on this Mac",
 	},
 });
 
@@ -404,6 +406,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 						onNewAgent={newAgent}
 					/>
 					<div className={look.right}>
+						{me && accountless(me) && <span className={look.only}>{say.only}</span>}
 						<IconButton
 							icon="search"
 							className={look.find ?? ""}

@@ -12,11 +12,9 @@ Everything for one person on one Mac: the database, the server, the account serv
 pnpm mac install            # --sign auto signs it with your own Developer ID
 ```
 
-It builds everything, installs it and opens the app, which asks your name, filled in, and one button. There is no account to make, no browser and no code: the same press connects this computer. Then connect your Claude or ChatGPT plan in Models and accounts, and make your first agent. Signed out on that Mac, one button with your name lets you back in.
+It builds everything, installs it, opens the app and opens in the browser the invitation of your own account: make your passkey there, then press Sign in in the app. The app connects this computer with one yes, no code; then connect your Claude or ChatGPT plan in Models and accounts, and make your first agent.
 
-Without an account Vera lives on this Mac only: no phone or other computers, nobody to invite, and what is on the Mac is lost with it. The app lets you in through a socket in a folder of the data that only you open (`owner/sock`): no web page, no other user, nothing on the network and no job behind the wall reaches it, and a server that others reach never has one (`crates/server/src/accounts/owner.rs`).
-
-It needs Node 24, `pnpm`, `cargo` and the command line tools of Xcode, which it also looks for in the usual places when the shell has no profile, as over SSH. With `--yes` it asks nothing, so somebody else, an agent too, can run it for you over SSH while you are signed in at the screen; `--email you@example.com` keeps your address on your person, for the account you may make later. Run again, it finishes an install that stopped half way.
+It needs Node 24, `pnpm`, `cargo` and the command line tools of Xcode, which it also looks for in the usual places when the shell has no profile, as over SSH. With `--yes --email you@example.com` it asks nothing, so somebody else, an agent too, can run it for you over SSH while you are signed in at the screen: the invitation opens there and is never printed. Run again, it finishes an install that stopped half way, or opens a new invitation while no account was made.
 
 |Command|What it does|
 |---|---|

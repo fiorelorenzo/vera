@@ -29,7 +29,7 @@ const NOBODY = {
 	held_until: null,
 	code_used_at: null,
 };
-const without = "Senza account Vera vive solo su questo computer";
+const without = "Niente account. Resta tutto su questo Mac";
 
 describe("on one's own machine", () => {
 	test("the first time it asks the name, filled in, and one press gets in and connects the computer", async () => {
@@ -39,7 +39,7 @@ describe("on one's own machine", () => {
 		await has(page, without);
 		// No browser, no passkey, nothing of an account to make.
 		expect(await text(page)).not.toMatch(/Accedi|passkey|browser/);
-		await press(page, "Inizia");
+		await press(page, "Entra");
 		await page.waitForSelector("nav");
 		expect(await calls(page, "enter_as_owner")).toEqual([{ name: "Luca Ferri", language: "it" }]);
 		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "connect_computer"));
@@ -93,7 +93,7 @@ describe("on one's own machine", () => {
 	test("says why it did not get in, and connects nothing", async () => {
 		const page = await open({ ...out(NEW), fails: { enter_as_owner: "offline" } });
 		await title(page, "Come ti chiami?");
-		await press(page, "Inizia");
+		await press(page, "Entra");
 		await has(page, "Il server non risponde");
 		expect(await page.$eval("button[type=submit]", (button) => button.disabled)).toBe(false);
 		await page.evaluate(() => window.core.access({ is: "signed_in" }));
@@ -122,17 +122,19 @@ describe("without an account", () => {
 		const page = await open(inside);
 		await page.waitForSelector("nav li");
 		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "account"));
-		expect(await text(page)).not.toMatch(/codici|passkey|senza account|crea un account/i);
+		expect(await text(page)).not.toMatch(/codici|passkey|niente account|crea account/i);
+		// A mark, and nothing that asks.
+		await has(page, "Solo su questo Mac");
 		await press(page, "Il tuo menu");
 		await page.click("[role=menu] button:last-child");
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, without);
 		const shown = await text(page);
 		expect(shown).toContain("Luca Ferri");
-		expect(shown).not.toMatch(/Passkey|Gestisci|Crea un account|Non ora/);
+		expect(shown).not.toMatch(/Passkey|Gestisci|Crea account|Più tardi/);
 		await press(page, "Dispositivi", "[data-settings-pages] button");
-		await has(page, without);
-		expect(await text(page)).not.toMatch(/Crea un account|Non ora/);
+		await has(page, "Per ritrovare i tuoi agenti sul telefono");
+		expect(await text(page)).not.toMatch(/Crea account|Più tardi/);
 		await page.done();
 	}, 30_000);
 });

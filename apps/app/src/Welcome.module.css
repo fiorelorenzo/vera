@@ -32,6 +32,3 @@
 .actions button {
 	min-height: var(--button-tall);
 }
-.way > .without {
-	font: var(--text-small);
-}

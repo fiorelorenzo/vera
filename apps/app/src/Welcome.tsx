@@ -12,28 +12,26 @@ import look from "./Welcome.module.css";
 const all = words({
 	it: {
 		starting: "Vera si sta avviando…",
-		long: "Se non parte, riavvia il computer.",
+		long: "Se non parte, riavvia il Mac.",
 		ask: "Come ti chiami?",
 		name: "Il tuo nome",
-		start: "Inizia",
+		start: "Entra",
 		back: "Rieccoti",
 		enter: "Entra come {name}",
-		without:
-			"Senza account Vera vive solo su questo computer: non la trovi dal telefono o da altri computer, non puoi invitare nessuno e, se perdi il computer, perdi anche le chat.",
-		ended: "L'accesso era terminato e la copia su questo computer è stata cancellata: la ritrovi entrando.",
+		without: "Niente account. Resta tutto su questo Mac: niente telefono, team o copia se si rompe.",
+		ended: "L'accesso era terminato e la copia su questo Mac è stata cancellata: la ritrovi entrando.",
 		kept: "Alcuni messaggi non erano partiti: restano qui e partono quando entri.",
 	},
 	en: {
 		starting: "Vera is starting…",
-		long: "If it does not start, restart the computer.",
+		long: "If it does not start, restart the Mac.",
 		ask: "What is your name?",
 		name: "Your name",
-		start: "Start",
+		start: "Enter",
 		back: "Welcome back",
 		enter: "Sign in as {name}",
-		without:
-			"Without an account, Vera lives on this computer only: not on your phone or other computers, nobody can be invited, and if the computer is lost, so are your chats.",
-		ended: "Your access had ended and the copy on this computer was erased: signing in brings it back.",
+		without: "No account. Everything stays on this Mac: no phone, no team, no copy if it breaks.",
+		ended: "Your access had ended and the copy on this Mac was erased: signing in brings it back.",
 		kept: "Some messages had not left: they stay here and leave once you are in.",
 	},
 });
@@ -119,6 +117,8 @@ function Own({
 		<main className={look.way}>
 			<Face look={{ colour: "sand", character: "pebble" }} state={starting ? "asleep" : "ready"} size="hero" />
 			<h1>{title}</h1>
+			{/* Said as the name is asked: what one goes without, not as a warning. */}
+			{who.is === "new" && <p>{say.without}</p>}
 			{starting && long && <p>{say.long}</p>}
 			{why && <Notice tone="warning">{why}</Notice>}
 			{who.is !== "starting" && (
@@ -139,7 +139,6 @@ function Own({
 					</Button>
 				</form>
 			)}
-			{who.is === "new" && <p className={look.without}>{say.without}</p>}
 		</main>
 	);
 }

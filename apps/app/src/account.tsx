@@ -9,16 +9,18 @@ import look from "./account.module.css";
 
 const all = words({
 	it: {
-		without:
-			"Senza account Vera vive solo su questo computer: non la trovi dal telefono o da altri computer, non puoi invitare nessuno e, se perdi il computer, perdi anche le chat.",
-		make: "Crea un account",
-		later: "Non ora",
+		settings: "Niente account. Resta tutto su questo Mac: niente telefono, team o copia se si rompe.",
+		devices: "Per ritrovare i tuoi agenti sul telefono o su un altro computer serve un account.",
+		days: "Il tuo lavoro sta solo su questo Mac. Con un account lo ritrovi anche se si rompe, e dal telefono.",
+		make: "Crea account",
+		later: "Più tardi",
 	},
 	en: {
-		without:
-			"Without an account, Vera lives on this computer only: not on your phone or other computers, nobody can be invited, and if the computer is lost, so are your chats.",
-		make: "Create an account",
-		later: "Not now",
+		settings: "No account. Everything stays on this Mac: no phone, no team, no copy if it breaks.",
+		devices: "To find your agents on your phone or on another computer you need an account.",
+		days: "Your work lives only on this Mac. With an account you find it again if the Mac breaks, and from your phone.",
+		make: "Create account",
+		later: "Later",
 	},
 });
 
@@ -39,7 +41,7 @@ const key = (what: string, me: Account) => `vera.account-${what}.${me.id}`;
 
 /**
  * `settings` always offers it. `devices`, where another device is looked for, and `days`, after the first days of use,
- * propose it once each, with "not now".
+ * propose it once each, with "later".
  */
 export function AccountOffer({ me, moment }: { me: Account | undefined; moment: "settings" | "devices" | "days" }) {
 	const say = useWords(all);
@@ -59,7 +61,7 @@ export function AccountOffer({ me, moment }: { me: Account | undefined; moment: 
 	if (!proposed && moment === "days") return null;
 	return (
 		<div className={look.offer}>
-			<p>{say.without}</p>
+			<p>{say[moment]}</p>
 			{proposed && (
 				<div className={look.choice}>
 					{moment !== "settings" && (
