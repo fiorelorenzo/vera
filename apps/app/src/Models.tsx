@@ -374,6 +374,16 @@ export function Models({
 		if (way) choose(way, account.id);
 		else void start({ way: account.way, replaces: account.id });
 	};
+	/**
+	 * The account a sign-in takes the place of: the one signed in again, or, where the provider says nothing of whose an
+	 * account is, the one already there from the same way.
+	 */
+	const replacedBy = ({ sign_in: signIn }: SigningIn) =>
+		accounts?.find((a) =>
+			signIn.replaces
+				? a.id === signIn.replaces
+				: a.provider === signIn.provider && a.way === signIn.way && a.connection === "sign_in" && !a.who,
+		);
 	/** What the person does in a sign-in under way. */
 	const doing = ({ sign_in: signIn }: SigningIn) => {
 		const provider = providers?.find((p) => p.provider === signIn.provider);

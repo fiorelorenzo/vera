@@ -174,6 +174,10 @@ async fn a_sign_in_outlives_the_app_and_takes_the_return_on_this_device() {
     };
     // Any page on the web can call the address: one that is not of this sign-in ends nothing, not even one with no
     // state at all, which omp would take.
+    // A connection that says nothing, as a browser opens ahead of time, keeps nobody waiting.
+    let port_and_host = back.split('/').nth(2).unwrap();
+    let _silent = tokio::net::TcpStream::connect(port_and_host).await.unwrap();
+    let asked = time::Instant::now();
     for forged in [
         "code=forged&state=forged",
         "code=forged",
@@ -183,6 +187,11 @@ async fn a_sign_in_outlives_the_app_and_takes_the_return_on_this_device() {
         assert_eq!(status, 200);
         assert!(said.contains("This page is from another attempt"), "{said}");
     }
+    assert!(
+        asked.elapsed() < Duration::from_secs(8),
+        "{:?}",
+        asked.elapsed()
+    );
     let held = app.until(|s| s.sign_in.id == id).await.sign_in;
     assert!(
         held.status == SignInStatus::Working && !held.rejected,

@@ -239,7 +239,7 @@ No question about the account opens by itself: an invitation and the offer of th
 
 **Where a way cannot work,** the app takes the next one by itself: ChatGPT normally comes back to the computer in front of the person, and where Vera cannot hear it there (a phone, or another program holding the place) it gives a code to type, after saying that ChatGPT must have that switched on.
 
-**The way back.** The browser ends on a page of Vera's, in its look, in the person's language, light or dark: done, refused, too late, another account than the one signing in again, or not reached, each with what to do. It tries to close itself, and the app comes in front with the account there, said connected once the list holds it. Signing in again with another mail never takes the place of the account that was there: Vera names the one to use and says to sign out on the provider's site. A return that is not of the sign-in under way is not passed on.
+**The way back.** The browser ends on a page of Vera's, in its look, in the person's language, light or dark: done, refused, too late, another account than the one signing in again, or not reached, each with what to do. It tries to close itself, and the app comes in front with the account there, said connected once the list holds it. Signing in again with another mail never takes the place of the account that was there: Vera names the one to use and says to sign out on the provider's site. Where the provider gives no mail (Kiro), whoever signs in takes its place, also from the start, so that it is not one more each time; Vera says so before the browser opens. A return that is not of the sign-in under way is not passed on.
 
 An account connected in a way no longer offered goes on working.
 
@@ -631,6 +631,15 @@ Never in password fields. Voice prepares a payment, a message to others and a pu
 
 * **Screen.** The person shows one window, a part or everything, from the shortcut or the widget. The window shown has an outline in the agent's colour. Fields recognised as private are covered before the picture leaves. It ends when the panel closes. The agent can mark a point on the screen.
 * **Meetings.** The computer's audio and the microphone become text while people speak, with who said what. A sentence to warn the participants is ready. At the end: what was decided and what to do, as cards to approve. By default the audio is deleted and the text stays. The law on recording others differs by country and has to be checked.
+
+## Files and pictures
+
+* In the field a file is attached by pasting it, dropping it on the window or choosing it with the plus; on a phone the system offers its photos and camera there. Each one stays above the field with its name, its picture if it is one, and a cross.
+* Words and files leave together, in order, also when they wait for the agent to finish or for a connection.
+* The agent sees a picture. With a model that cannot, it is told where the file is. Other files are put in the job's folder.
+* In the conversation a picture is drawn and opens large; a PDF opens with the system's program; any file is saved to Downloads with one press and can be dragged out of the window.
+* A file the agent makes for the person comes the same way, beside its work. A path written in an answer gives nothing.
+* Not built yet: asking another model of the job to look when its own cannot, marking on a picture, choosing from Drive, photos or Notion, and the phone app.
 
 ## Waits
 

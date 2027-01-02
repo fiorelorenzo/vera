@@ -15,6 +15,7 @@ import {
 	Face,
 	type FaceState,
 	Field,
+	FileTile,
 	Fold,
 	Folded,
 	Greeting,
@@ -169,6 +170,11 @@ const all = words({
 		rich: "Here is the **summary**, with [the sheet](https://example.com/sheet).\n\n- [x] Draft written\n- [ ] Print proof\n\n```sh\npnpm --filter catalogue build\n```\n\n| Item | Total |\n|---|---:|\n| Catalogues | €600.00 |",
 		refusedText: "Move the visit to Friday",
 		nearly: "Close to the longest a message can be.",
+		quote: "Quote Studio Nord.pdf",
+		photoName: "Site visit.jpg",
+		video: "Site visit.mov",
+		sentSoFar: "Sending 40%",
+		unsaved: "It could not be saved",
 		tooMuch: "Too long: remove about 40 characters to send it.",
 		backOnline: "Connected.",
 		yesterday: "30 December",
@@ -306,6 +312,11 @@ const all = words({
 		rich: "Ecco il **riepilogo**, con [la scheda](https://example.com/scheda).\n\n- [x] Bozza scritta\n- [ ] Prova di stampa\n\n```sh\npnpm --filter catalogo build\n```\n\n| Voce | Totale |\n|---|---:|\n| Cataloghi | 600,00 € |",
 		refusedText: "Sposta la visita a venerdì",
 		nearly: "Vicino alla lunghezza massima di un messaggio.",
+		quote: "Preventivo Studio Nord.pdf",
+		photoName: "Sopralluogo.jpg",
+		video: "Sopralluogo.mov",
+		sentSoFar: "Invio 40%",
+		unsaved: "Non è stato possibile salvarlo",
 		tooMuch: "Troppo lungo: togli circa 40 caratteri per inviarlo.",
 		backOnline: "Connesso.",
 		yesterday: "30 dicembre",
@@ -372,6 +383,9 @@ export function Gallery() {
 						{say.broke}
 					</Notice>
 				</div>
+			</Section>
+			<Section name="FileTile">
+				<Tiles />
 			</Section>
 			<Section name="Dots, Waiting, Skeleton">
 				<WaitStates />
@@ -594,6 +608,34 @@ function Writing() {
 				/>
 			</div>
 		</Section>
+	);
+}
+
+/* A file in every state: in a field, on its way, in a conversation, saved, refused, and a picture drawn large. */
+function Tiles() {
+	const say = useWords(all);
+	const none = () => {};
+	return (
+		<div className={look.surface}>
+			<FileTile name={say.quote} bytes={412_000} pdf onOpen={none} onSave={none} />
+			<FileTile name={say.quote} bytes={412_000} pdf onRemove={none} />
+			<FileTile name={say.photoName} bytes={2_400_000} picture thumbnail={picture} onOpen={none} onRemove={none} />
+			<FileTile name={say.video} bytes={18_000_000} wait="" onRemove={none} />
+			<FileTile name={say.video} bytes={18_000_000} wait={say.sentSoFar} />
+			<FileTile name={say.quote} bytes={412_000} pdf saved onShow={none} onSave={none} />
+			<FileTile name={say.quote} bytes={412_000} pdf note={say.unsaved} failed onSave={none} />
+			<FileTile name={say.photoName} bytes={2_400_000} picture large thumbnail={picture} onOpen={none} onSave={none} />
+			<MessageField
+				label={say.message}
+				value=""
+				onChange={none}
+				onSend={none}
+				files={[
+					<FileTile key="a" name={say.photoName} bytes={2_400_000} picture thumbnail={picture} onRemove={none} />,
+					<FileTile key="b" name={say.quote} bytes={412_000} pdf onRemove={none} />,
+				]}
+			/>
+		</div>
 	);
 }
 
@@ -906,7 +948,17 @@ function Panels() {
 			<div className={look.shrunk} data-shrunk="">
 				<Messages
 					agent="Ada"
-					messages={[{ id: "9", author: { kind: "agent", id: "a" }, at: 0, text: say.answer, state: { over: "done" } }]}
+					messages={[
+						{
+							id: "9",
+							author: { kind: "agent", id: "a" },
+							at: 0,
+							text: say.answer,
+							state: { over: "done" },
+							files: [],
+							sending: null,
+						},
+					]}
 				/>
 			</div>
 		</Section>
@@ -983,6 +1035,8 @@ function Conversation() {
 		at: 0,
 		text,
 		state,
+		files: [],
+		sending: null,
 	});
 	return (
 		<Section name="Messages, Thread">

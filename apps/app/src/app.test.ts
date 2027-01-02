@@ -276,7 +276,7 @@ describe("what did not go", () => {
 
 	test.each([
 		["outdated", "troppo vecchia per il server", true],
-		["too_long", "supera la lunghezza massima", true],
+		["too_long", "è troppo grande", true],
 		["not_allowed", "Non hai il permesso", false],
 		["unknown", "non esiste più", false],
 	] as const)(

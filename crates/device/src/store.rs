@@ -17,8 +17,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vera_protocol::{
-    AccountId, ActionId, ConversationId, Ending, Event, FromDevice, MessageId, Piece, Refusal,
-    RequestId, Space, Summary, What,
+    AccountId, ActionId, ConversationId, Ending, Event, FileId, FileRef, FromDevice, MessageId,
+    Piece, Refusal, RequestId, Space, Summary, What,
 };
 
 use crate::Error;
@@ -120,6 +120,14 @@ impl Item {
         }
     }
 
+    /// The files that leave with its words.
+    pub fn files(&self) -> &[FileId] {
+        match &self.send {
+            FromDevice::Say { files, .. } | FromDevice::Queue { files, .. } => files,
+            _ => &[],
+        }
+    }
+
     /// The text of the words it carries.
     pub fn words(&self) -> Option<(MessageId, &str)> {
         match &self.send {
@@ -183,6 +191,11 @@ const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS turn (conversation BLOB PRIMARY KEY, ending TEXT NOT NULL) WITHOUT ROWID;
     -- What was begun and not sent. The nil id is the field that starts a new conversation.
     CREATE TABLE IF NOT EXISTS draft (conversation BLOB PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID;
+    -- Files the person attached, sent or opened. `place` is their order in a field, nothing once they left it.
+    CREATE TABLE IF NOT EXISTS file (
+        id BLOB PRIMARY KEY, conversation BLOB NOT NULL, place INTEGER, meta BLOB NOT NULL, body BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS file_conversation ON file (conversation);
 ";
 
 /// Seals and opens values. Each is bound to the row it is in, so that it cannot be moved to another.
@@ -195,6 +208,11 @@ impl Seal {
 
     fn close(&self, place: &[u8], value: &impl Serialize) -> Result<Vec<u8>, Error> {
         let plain = serde_json::to_vec(value).map_err(|_| Error::Damaged)?;
+        self.seal(place, &plain)
+    }
+
+    /// The same for bytes that are sealed as they are, as the content of a file.
+    fn seal(&self, place: &[u8], plain: &[u8]) -> Result<Vec<u8>, Error> {
         let mut nonce = [0; 24];
         getrandom::fill(&mut nonce).map_err(|_| Error::Random)?;
         let sealed = self
@@ -202,7 +220,7 @@ impl Seal {
             .encrypt(
                 &XNonce::from(nonce),
                 Payload {
-                    msg: &plain,
+                    msg: plain,
                     aad: place,
                 },
             )
@@ -211,6 +229,11 @@ impl Seal {
     }
 
     fn open<T: DeserializeOwned>(&self, place: &[u8], blob: &[u8]) -> Result<T, Error> {
+        let plain = self.unseal(place, blob)?;
+        serde_json::from_slice(&plain).map_err(|_| Error::Damaged)
+    }
+
+    fn unseal(&self, place: &[u8], blob: &[u8]) -> Result<Vec<u8>, Error> {
         let (nonce, sealed) = blob.split_first_chunk::<24>().ok_or(Error::Damaged)?;
         let plain = self
             .0
@@ -222,7 +245,7 @@ impl Seal {
                 },
             )
             .map_err(|_| Error::Damaged)?;
-        serde_json::from_slice(&plain).map_err(|_| Error::Damaged)
+        Ok(plain)
     }
 }
 
@@ -470,6 +493,53 @@ impl Store {
         Ok(all)
     }
 
+    /// What is said of a file that is kept here, and the conversation or field it is of.
+    pub fn file(&self, id: FileId) -> Result<Option<(ConversationId, FileRef)>, Error> {
+        let found: Option<([u8; 16], Vec<u8>)> = self
+            .db
+            .prepare_cached("SELECT conversation, meta FROM file WHERE id = ?")?
+            .query_row([id.0.as_bytes()], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        found
+            .map(|(conversation, meta)| {
+                let place = Seal::place("file", id.0.as_bytes(), 0);
+                let file = self.seal.open(&place, &meta)?;
+                Ok((ConversationId(Uuid::from_bytes(conversation)), file))
+            })
+            .transpose()
+    }
+
+    /// The content of a file that is kept here.
+    pub fn content(&self, id: FileId) -> Result<Option<Vec<u8>>, Error> {
+        let sealed: Option<Vec<u8>> = self
+            .db
+            .prepare_cached("SELECT body FROM file WHERE id = ?")?
+            .query_row([id.0.as_bytes()], |row| row.get(0))
+            .optional()?;
+        sealed
+            .map(|sealed| {
+                self.seal
+                    .unseal(&Seal::place("body", id.0.as_bytes(), 0), &sealed)
+            })
+            .transpose()
+    }
+
+    /// The files in the field of a conversation, the nil one for a new conversation, in their order.
+    pub fn attached(&self, field: Option<ConversationId>) -> Result<Vec<FileRef>, Error> {
+        let field = field.map_or(Uuid::nil(), |id| id.0);
+        let mut select = self.db.prepare_cached(
+            "SELECT id, meta FROM file WHERE conversation = ? AND place IS NOT NULL ORDER BY place",
+        )?;
+        let mut rows = select.query([field.as_bytes()])?;
+        let mut all = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: [u8; 16] = row.get(0)?;
+            let meta: Vec<u8> = row.get(1)?;
+            all.push(self.seal.open(&Seal::place("file", &id, 0), &meta)?);
+        }
+        Ok(all)
+    }
+
     pub fn drafts(&self) -> Result<Vec<Draft>, Error> {
         let mut select = self.db.prepare("SELECT conversation, body FROM draft")?;
         let mut rows = select.query([])?;
@@ -483,7 +553,26 @@ impl Store {
                 text: self
                     .seal
                     .open(&Seal::place("draft", id.as_bytes(), 0), &blob)?,
+                files: Vec::new(),
             });
+        }
+        // A field may hold files and no words.
+        let mut select = self
+            .db
+            .prepare("SELECT DISTINCT conversation FROM file WHERE place IS NOT NULL")?;
+        let fields = select.query_map([], |row| row.get::<_, [u8; 16]>(0))?;
+        for field in fields {
+            let id = Uuid::from_bytes(field?);
+            let conversation = (!id.is_nil()).then_some(ConversationId(id));
+            let files = self.attached(conversation)?;
+            match all.iter_mut().find(|d| d.conversation == conversation) {
+                Some(draft) => draft.files = files,
+                None => all.push(Draft {
+                    conversation,
+                    text: String::new(),
+                    files,
+                }),
+            }
         }
         Ok(all)
     }
@@ -578,6 +667,7 @@ impl Writing<'_> {
         self.run("UPDATE conversation SET unread = NULL WHERE id = ?", id)
     }
 
+    /// The words of a draft. Its files are kept apart, see `keep_file`.
     pub fn draft(&self, draft: &Draft) -> Result<(), Error> {
         let id = draft.conversation.map_or(Uuid::nil(), |id| id.0);
         let id = id.as_bytes();
@@ -589,6 +679,73 @@ impl Writing<'_> {
             "INSERT OR REPLACE INTO draft (conversation, body) VALUES (?, ?)",
             params![id, blob],
         )
+    }
+
+    /// Keeps a file: in the field of a conversation after what is there, or as one that left or was opened.
+    pub fn keep_file(
+        &self,
+        conversation: ConversationId,
+        in_field: bool,
+        file: &FileRef,
+        content: &[u8],
+    ) -> Result<(), Error> {
+        let (id, talk) = (file.id.0.as_bytes(), conversation.0.as_bytes());
+        let meta = self.seal.close(&Seal::place("file", id, 0), file)?;
+        let body = self.seal.seal(&Seal::place("body", id, 0), content)?;
+        self.run(
+            "INSERT OR REPLACE INTO file (id, conversation, place, meta, body) VALUES (?1, ?2,
+                 CASE WHEN ?5 THEN (SELECT COALESCE(MAX(place), 0) + 1 FROM file WHERE conversation = ?2) END, ?3, ?4)",
+            params![id, talk, meta, body, in_field],
+        )
+    }
+
+    /// A file left its field for a message of `conversation`.
+    pub fn sent(&self, file: FileId, conversation: ConversationId) -> Result<(), Error> {
+        self.run(
+            "UPDATE file SET conversation = ?, place = NULL WHERE id = ?",
+            params![conversation.0.as_bytes(), file.0.as_bytes()],
+        )
+    }
+
+    /// The files in one field go to another, after what is there.
+    pub fn move_files(
+        &self,
+        from: Option<ConversationId>,
+        to: Option<ConversationId>,
+    ) -> Result<(), Error> {
+        let [from, to] = [from, to].map(|field| field.map_or(Uuid::nil(), |id| id.0));
+        self.run(
+            "UPDATE file SET conversation = ?2,
+                 place = place + (SELECT COALESCE(MAX(place), 0) FROM file WHERE conversation = ?2)
+             WHERE conversation = ?1 AND place IS NOT NULL AND ?1 <> ?2",
+            params![from.as_bytes(), to.as_bytes()],
+        )
+    }
+
+    pub fn drop_file(&self, file: FileId) -> Result<(), Error> {
+        self.run("DELETE FROM file WHERE id = ?", [file.0.as_bytes()])
+    }
+
+    /// The files of a conversation that left their fields, but the ones still wanted.
+    pub fn drop_files(
+        &self,
+        conversation: ConversationId,
+        in_field_too: bool,
+        keep: &[FileId],
+    ) -> Result<(), Error> {
+        let mut select = self.tx.prepare_cached(
+            "SELECT id FROM file WHERE conversation = ? AND (? OR place IS NULL)",
+        )?;
+        let ids = select.query_map(params![conversation.0.as_bytes(), in_field_too], |row| {
+            row.get::<_, [u8; 16]>(0)
+        })?;
+        for id in ids.collect::<Result<Vec<_>, _>>()? {
+            let id = FileId(Uuid::from_bytes(id));
+            if !keep.contains(&id) {
+                self.drop_file(id)?;
+            }
+        }
+        Ok(())
     }
 
     /// Erases a conversation and what is held of it.

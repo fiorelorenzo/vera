@@ -11,7 +11,7 @@ use reqwest::{Method, Url};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{self, Instant, sleep, sleep_until};
 use uuid::Uuid;
 use vera_protocol::{ModelSignIn, SignInPage, SignInStatus, SignInTyped};
@@ -22,6 +22,8 @@ use crate::models::SigningIn;
 
 /// A request of a browser is smaller than this.
 const LARGEST_REQUEST: usize = 16 * 1024;
+/// How many requests are answered at once: a connection that says nothing holds none of the others back.
+const AT_ONCE: usize = 16;
 const REQUEST_PATIENCE: Duration = Duration::from_secs(10);
 /// How long the browser is kept waiting to be told how the sign-in ended.
 const OUTCOME_PATIENCE: Duration = Duration::from_secs(20);
@@ -66,13 +68,15 @@ pub(crate) async fn listen(
         return false;
     };
     let returns = Return {
-        address,
-        state: Url::parse(&page.url).ok().and_then(|page| state_of(&page)),
         listeners,
-        api,
-        token: session.token.clone(),
-        id,
-        gate: gate.clone(),
+        page: Arc::new(Answering {
+            address,
+            state: Url::parse(&page.url).ok().and_then(|page| state_of(&page)),
+            api,
+            token: session.token.clone(),
+            id,
+            gate: gate.clone(),
+        }),
     };
     let task = tokio::spawn(returns.answer_all());
     lock(&gate.following.returns).insert(port, task);
@@ -92,11 +96,16 @@ async fn bind(port: u16) -> Option<Vec<TcpListener>> {
 }
 
 struct Return {
+    listeners: Vec<TcpListener>,
+    page: Arc<Answering>,
+}
+
+/// What answers one request, apart from the others.
+struct Answering {
     address: Url,
     /// What the page was sent with, and a return of this sign-in comes back with. A provider that keeps none is bound
     /// to its sign-in by the code alone.
     state: Option<String>,
-    listeners: Vec<TcpListener>,
     api: Api,
     token: String,
     id: Uuid,
@@ -280,9 +289,11 @@ impl Return {
 
     /// Answers the browser until the sign-in is long over, or its last page was shown.
     async fn answer_all(self) {
-        let mut shown = self.gate.following.watch();
+        let mut shown = self.page.gate.following.watch();
         let mut deadline = Instant::now() + LONGEST;
         let mut over = false;
+        // Dropped with this task, and what it still answers with it.
+        let mut answering = JoinSet::new();
         loop {
             let stream = tokio::select! {
                 () = sleep_until(deadline) => return,
@@ -290,7 +301,7 @@ impl Return {
                     if changed.is_err() {
                         return;
                     }
-                    let wait = match self.sign_in(&shown).map(|s| s.status) {
+                    let wait = match self.page.sign_in(&shown).map(|s| s.status) {
                         Some(SignInStatus::Working) => continue,
                         // The browser may still come, late, and is told so.
                         Some(SignInStatus::Expired | SignInStatus::Failed) => LINGER,
@@ -301,23 +312,32 @@ impl Return {
                     deadline = deadline.min(Instant::now() + wait);
                     continue;
                 }
-                stream = self.accept() => stream,
+                Some(answered) = answering.join_next() => {
+                    if let Ok(Some(outcome)) = answered
+                        && Outcome::is_last(outcome)
+                    {
+                        over = true;
+                        deadline = Instant::now() + GRACE;
+                    }
+                    continue;
+                }
+                stream = self.accept(), if answering.len() < AT_ONCE => stream,
             };
             let Ok(stream) = stream else {
                 sleep(Duration::from_millis(500)).await;
                 continue;
             };
-            // One that is slow or wrong holds the next for no longer than this.
-            if let Ok(Ok(Some(outcome))) =
-                time::timeout(REQUEST_PATIENCE + OUTCOME_PATIENCE, self.answer(stream)).await
-                && outcome.is_last()
-            {
-                over = true;
-                deadline = Instant::now() + GRACE;
-            }
+            let page = self.page.clone();
+            answering.spawn(async move {
+                let patience = REQUEST_PATIENCE + OUTCOME_PATIENCE;
+                let answered = time::timeout(patience, page.answer(stream)).await;
+                answered.ok().and_then(Result::ok).flatten()
+            });
         }
     }
+}
 
+impl Answering {
     fn sign_in(&self, shown: &watch::Receiver<Vec<SigningIn>>) -> Option<ModelSignIn> {
         let all = shown.borrow();
         let held = all.iter().find(|held| held.sign_in.id == self.id)?;
@@ -454,7 +474,11 @@ fn state_of(address: &Url) -> Option<String> {
 }
 
 fn of_sign_in(arrived: &Url, state: Option<&str>) -> bool {
-    state.is_none_or(|state| state_of(arrived).as_deref() == Some(state))
+    match state {
+        Some(state) => state_of(arrived).as_deref() == Some(state),
+        // With nothing to tell whose it is, a no is not believed: any page could say it.
+        None => !arrived.query_pairs().any(|(name, _)| name == "error"),
+    }
 }
 
 /// The address the browser was sent to, when the request is a return to `address`.
@@ -507,9 +531,13 @@ mod tests {
         for other in ["code=a", "code=a&state=s2", "error=access_denied"] {
             assert!(!of(other), "{other}");
         }
-        // A provider that sends none is asked for none.
+        // A provider that sends none is asked for none, and its refusal is not taken from just anybody.
         assert!(of_sign_in(
             &url("http://localhost:54549/callback?code=a"),
+            None
+        ));
+        assert!(!of_sign_in(
+            &url("http://localhost:54549/callback?error=x"),
             None
         ));
     }

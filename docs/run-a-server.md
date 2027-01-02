@@ -27,7 +27,7 @@ It listens on `127.0.0.1:8740`, or on `VERA_LISTEN`, for a proxy in front of it 
 
 The first person is invited from the server's machine with `vera-server invite --email …`, which mails them the link: they open it where the app is installed and get in from there. The others are invited by who runs their team.
 
-People connect the model plans and keys they own through the account service (`services/accounts`), which runs beside the server on the same machine and keeps nothing: the server seals what it gives back. The server uses it once it is told where it is:
+People connect the model accounts and keys they own through the account service (`services/accounts`), which runs beside the server on the same machine and keeps nothing: the server seals what it gives back. The server uses it once it is told where it is:
 
 |Variable|What it is|
 |---|---|

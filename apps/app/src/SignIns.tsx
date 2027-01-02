@@ -1,6 +1,7 @@
 import {
 	cancelModelSignIn,
 	forgetModelSignIn,
+	type ModelAccount,
 	type ModelWay,
 	openLink,
 	type SignInKind,
@@ -15,6 +16,7 @@ import look from "./Models.module.css";
 const all = words({
 	it: {
 		again: "Nuovo accesso",
+		replacing: (account: string) => `Entrando sostituisci l'account ${account} di prima con quello che usi adesso.`,
 		offline: "Il server non risponde: riprovo appena torna.",
 		contacting: "Contatto il fornitore",
 		slow: "Ci sta mettendo più del solito.",
@@ -69,6 +71,7 @@ const all = words({
 	},
 	en: {
 		again: "Signing in again",
+		replacing: (account: string) => `Signing in replaces your earlier ${account} account with the one you use now.`,
 		offline: "The server does not answer: trying again as soon as it does.",
 		contacting: "Contacting the provider",
 		slow: "This is taking longer than usual.",
@@ -211,7 +214,7 @@ export function SignIn({
 	name,
 	inside,
 	way,
-	previous,
+	old,
 	listed,
 	others,
 	started,
@@ -226,8 +229,8 @@ export function SignIn({
 	inside?: boolean | undefined;
 	/** What the person does in this sign-in. */
 	way: SignInKind | undefined;
-	/** Whose the account is that is being signed in again. */
-	previous: string | undefined;
+	/** The account that is being signed in again. */
+	old: ModelAccount | undefined;
 	/** The account it connected is in the list of the person's accounts. */
 	listed: boolean;
 	/** The sign-ins for an account of another kind, for who cannot get in with this one. */
@@ -274,7 +277,11 @@ export function SignIn({
 
 	/** Connected, and the list below does not hold it yet: saying so now would be said beside an empty list. */
 	const arriving = status === "connected" && !listed;
-	const known = why(error ?? "", say, name, previous);
+	/** Whose the old account is, where the provider names people by mail: signing in as somebody else is then refused. */
+	const mail = old?.who?.includes("@") ? old.who : undefined;
+	/** Where it does not, whoever signs in takes the old account's place, which is said before it happens. */
+	const replaced = old && !mail ? (old.label ?? name) : undefined;
+	const known = why(error ?? "", say, name, mail);
 	const ended =
 		status === "connected"
 			? listed
@@ -321,7 +328,7 @@ export function SignIn({
 	// No press that the app can make by itself, and no page in front of what has to be read: each page of a sign-in the
 	// person started is looked at once, when it first arrives, and opens only if it asks for nothing here.
 	const unheard = !!show?.returns_to && !listening;
-	const byItself = !code && !typedBack && !!url?.startsWith("https://");
+	const byItself = !code && !typedBack && !replaced && !!url?.startsWith("https://");
 	// Before the paint, so that a button for a page that opens by itself is never seen.
 	useLayoutEffect(() => {
 		if (!started || status !== "working" || !url || looked.has(`${id} ${url}`)) return;
@@ -378,7 +385,11 @@ export function SignIn({
 					{name}
 				</h4>
 			</header>
-			{signIn.replaces && <p className={look.quiet}>{say.again}</p>}
+			{replaced && status === "working" ? (
+				<p>{say.replacing(replaced)}</p>
+			) : (
+				signIn.replaces && <p className={look.quiet}>{say.again}</p>
+			)}
 			{offline && status === "working" && <Notice tone="warning">{say.offline}</Notice>}
 			{status === "working" && reaching && (
 				<Waiting long={{ after: SLOW_MS, words: say.slow }}>{say.contacting}</Waiting>
@@ -408,8 +419,9 @@ export function SignIn({
 								</Button>
 								{copyAddress}
 							</div>
-							{/* Opened before the app was closed, maybe: what it gave can still be handed over. */}
-							{!started && (ask ? asked : pasting)}
+							{/* Opened before the app was closed, maybe, or by hand where the system did not: what the page
+							    gave can still be handed over. */}
+							{(!started || unopened) && (ask ? asked : pasting)}
 						</>
 					) : (
 						<>

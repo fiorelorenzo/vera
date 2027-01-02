@@ -187,6 +187,20 @@ async fn signing_in_again_keeps_to_the_same_person_also_where_the_way_is_no_long
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_says_nothing_of_whose_it_is_is_not_one_more_each_time() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    let first = world.connect(&sara, "sara", "kiro").await;
+    assert_eq!(world.connect(&sara, "sara", "kiro").await, first);
+    // Another kind of account is another one.
+    assert_ne!(world.connect(&sara, "sara", "kiro-github").await, first);
+    let accounts = world.accounts(&sara).await;
+    assert_eq!(accounts.len(), 2, "{accounts:#?}");
+    assert!(accounts.iter().all(|a| a["who"].is_null()), "{accounts:#?}");
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn two_people_sign_in_together_and_any_server_answers() {
     let world = World::new().await;
     let other = world.service.server(&world.t);

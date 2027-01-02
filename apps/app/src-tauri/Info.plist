@@ -11,7 +11,7 @@
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>An agent of yours needs a file on your Desktop for a job you gave it.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>An agent of yours needs a file in Downloads for a job you gave it.</string>
+	<string>Vera saves your files here. An agent of yours may need one for a job you gave it.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>An agent of yours needs a file on an external disk for a job you gave it.</string>
 	<key>NSNetworkVolumesUsageDescription</key>

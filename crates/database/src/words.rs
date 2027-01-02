@@ -1,7 +1,7 @@
 //! How the values of the protocol are written in their columns.
 
 use crate::{Error, Result};
-use vera_protocol::{DeviceKind, Ending, Reach, Role, SpaceKind, System};
+use vera_protocol::{DeviceKind, Ending, Media, Reach, Role, SpaceKind, System};
 use vera_vault::Kind;
 
 use crate::Deed;
@@ -25,6 +25,16 @@ pub(crate) trait Word: Copy + PartialEq + 'static {
     }
 }
 
+impl Word for Media {
+    const ALL: &'static [(Self, &'static str)] = &[
+        (Self::Png, "png"),
+        (Self::Jpeg, "jpeg"),
+        (Self::Gif, "gif"),
+        (Self::Webp, "webp"),
+        (Self::Pdf, "pdf"),
+        (Self::Other, "other"),
+    ];
+}
 impl Word for SpaceKind {
     const ALL: &'static [(Self, &'static str)] =
         &[(Self::Personal, "personal"), (Self::Team, "team")];

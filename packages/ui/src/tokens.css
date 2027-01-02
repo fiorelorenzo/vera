@@ -103,6 +103,10 @@
 	--row: 4rem;
 	--measure: 40rem;
 	--measure-text: 26rem;
+	/* A file beside others, and one whose picture is drawn large with the most it stands high. */
+	--file-tile: 17rem;
+	--file-large: 20rem;
+	--file-high: 14rem;
 	--menu: 13.75rem;
 	--dialog: 38.75rem;
 	--card-min: 9rem;

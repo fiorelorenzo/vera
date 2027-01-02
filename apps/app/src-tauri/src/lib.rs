@@ -2,6 +2,7 @@
 
 mod agents;
 mod door;
+mod files;
 #[cfg(desktop)]
 mod here;
 mod models;
@@ -102,6 +103,8 @@ pub fn run() {
                 }
             });
             app.manage(door);
+            app.manage(files::Saved::default());
+            files::forget_handed(app.handle());
             let handle = app.handle().clone();
             app.deep_link()
                 .on_open_url(move |event| arrived(&handle, event.urls()));
@@ -139,6 +142,16 @@ pub fn run() {
             door::open_link,
             door::network_back,
             door::in_view,
+            files::attach_file,
+            files::detach_file,
+            files::move_files,
+            files::refill_files,
+            files::file_content,
+            files::save_file,
+            files::show_file,
+            files::open_file,
+            #[cfg(desktop)]
+            files::drag_file,
             agents::create_agent,
             agents::change_look,
             #[cfg(desktop)]

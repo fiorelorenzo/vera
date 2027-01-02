@@ -283,6 +283,49 @@ describe("connecting", () => {
 		await page.done();
 	}, 60_000);
 
+	test("keeps a place to paste when the system does not open the browser", async () => {
+		const page = await onModels({ state: models(), fails: { open_link: "browser" } });
+		await holding(page, "Chiave API");
+		await holding(page, "DeepSeek");
+		const id = await begun(page);
+		const show = { url: "https://example.com/keys", instructions: null, code: null, returns_to: null };
+		await page.evaluate((s) => window.core.signIns([s]), signing({ ...SIGN_INS.key.sign_in, id, show }));
+		await has(page, "Copia la chiave dalla pagina nel browser");
+		await settle(page);
+		await press(page, "Apri il browser");
+		// The person copies the address and opens it themselves, and brings the key back here.
+		await page.waitForSelector("[data-status] input[type=password]");
+		expect(await page.$('[data-status] button[aria-label="Copia l\'indirizzo della pagina"]')).not.toBeNull();
+		await page.done();
+	}, 60_000);
+
+	test("says before it happens that signing in again replaces an account the provider gives no mail for", async () => {
+		const nameless = { ...ACCOUNTS[0], id: "a9", who: "7f3c2a10", state: "expired", why: "invalid_grant" };
+		const page = await onModels({ state: models({ accounts: [nameless] }) });
+		await press(page, "Accedi di nuovo");
+		const id = await begun(page);
+		const heard = signing({ ...HEARD, id, replaces: "a9" }, { listening: true });
+		await page.evaluate((s) => window.core.signIns([s]), heard);
+		await has(page, "Entrando sostituisci l'account Claude di prima con quello che usi adesso.");
+		await settle(page);
+		// Not covered by a page that would have opened by itself.
+		expect(await calls(page, "open_link")).toEqual([]);
+		await press(page, "Apri il browser");
+		expect(await calls(page, "open_link")).toEqual([{ address: PAGE }]);
+		await page.done();
+	}, 60_000);
+
+	test("says the same of a new sign-in that takes the place of a nameless one", async () => {
+		const nameless = { ...ACCOUNTS[0], id: "a9", who: null };
+		const page = await onModels({ state: models({ accounts: [nameless] }) });
+		await holding(page, "Claude");
+		const id = await begun(page);
+		await page.evaluate((s) => window.core.signIns([s]), signing({ ...HEARD, id }, { listening: true }));
+		await has(page, "Entrando sostituisci l'account Claude di prima");
+		expect(await calls(page, "open_link")).toEqual([]);
+		await page.done();
+	}, 60_000);
+
 	test("keeps the place to paste when the way back stops being heard", async () => {
 		const page = await onModels({ state: models({ accounts: [] }) });
 		await holding(page, "ChatGPT");

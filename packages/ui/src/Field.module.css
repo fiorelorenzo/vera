@@ -65,6 +65,22 @@
 	background: var(--surface);
 	padding: var(--space-1-5);
 }
+/* The files stand in a line of their own above the text, and scroll sideways when they are many. */
+.message[data-files] {
+	flex-wrap: wrap;
+}
+.files {
+	/* First, also where the text takes a line of its own. */
+	order: -2;
+	display: flex;
+	flex-basis: 100%;
+	gap: var(--space-1-5);
+	overflow-x: auto;
+	padding: var(--space-05);
+}
+.files > * {
+	flex: none;
+}
 .message[data-ring] {
 	box-shadow: 0 0 0 var(--stroke) var(--muted);
 	outline: var(--focus-width) solid transparent;
