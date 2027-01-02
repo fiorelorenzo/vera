@@ -613,7 +613,7 @@ describe("the choice of models", () => {
 			choice: { profile: "balanced", chains: { complex: expect.arrayContaining([first]) } },
 		});
 		expect(await page.$("button[aria-pressed=true]")).toBeNull();
-		await has(page, "Ora: scelti da te");
+		await has(page, "Ora: le tue scelte");
 		// A reserve added, used sooner, and taken away.
 		const before = (await chains(page))[1] as string[];
 		await press(page, "Aggiungi una riserva");

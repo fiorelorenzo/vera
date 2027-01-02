@@ -48,7 +48,7 @@ const all = words({
 		bestMeans: "Più accurato, consuma di più",
 		each: "Scegli per ogni lavoro",
 		now: "Ora:",
-		custom: "scelti da te",
+		custom: "le tue scelte",
 		model: "Modello",
 		reserves: "Riserve",
 		other: "Altro",
