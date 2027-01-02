@@ -25,6 +25,7 @@ import look from "./Review.module.css";
 const all = words({
 	it: {
 		title: "Modifiche",
+		of: (agent: string) => `Modifiche di ${agent}`,
 		close: "Chiudi le modifiche",
 		loading: "Apro le modifiche…",
 		retry: "Riprova",
@@ -89,6 +90,7 @@ const all = words({
 	},
 	en: {
 		title: "Changes",
+		of: (agent: string) => `Changes by ${agent}`,
 		close: "Close the changes",
 		loading: "Opening the changes…",
 		retry: "Retry",
@@ -242,7 +244,7 @@ export function Review(props: ReviewProps) {
 
 	const branch = review?.branch;
 	return (
-		<section className={look.review} aria-label={say.title}>
+		<section className={look.review} aria-label={say.of(props.agent)}>
 			<header className={look.head}>
 				<h2>{say.title}</h2>
 				<IconButton icon="close" label={say.close} onClick={props.onClose} />
@@ -357,7 +359,8 @@ export function Review(props: ReviewProps) {
 export function Counts({ files }: { files: readonly Pick<ChangedFile, "added" | "removed">[] }) {
 	const added = files.reduce((sum, one) => sum + (one.added ?? 0), 0);
 	const removed = files.reduce((sum, one) => sum + (one.removed ?? 0), 0);
-	return <LineCounts added={added} removed={removed} />;
+	// Pictures and binaries have no lines: nothing is said rather than none.
+	return added || removed ? <LineCounts added={added} removed={removed} /> : null;
 }
 
 export function LineCounts({ added, removed }: { added: number; removed: number }) {
@@ -587,7 +590,8 @@ function Difference({
 			else under.set(row.key, [...(under.get(row.key) ?? []), entry]);
 		};
 		for (const one of comments) place(one, false);
-		for (const one of drafts) place(one, true);
+		// While they leave, the drafts are already among what was sent.
+		for (const one of drafts) if (!comments.some((other) => other.id === one.id)) place(one, true);
 		return { under, above };
 	}, [rows, comments, drafts]);
 

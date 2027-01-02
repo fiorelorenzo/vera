@@ -605,7 +605,7 @@ export function Talk({
 											)}
 											{yours && changed && (
 												<IconButton
-													icon="edit"
+													icon="changes"
 													label={say.changes}
 													aria-expanded={reviewing}
 													onClick={reviewing ? onReviewed : onReview}

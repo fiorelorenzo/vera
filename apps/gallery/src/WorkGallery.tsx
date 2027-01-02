@@ -245,7 +245,7 @@ function Changes({ asleep }: { asleep?: boolean }) {
 			loaded={{ review: REVIEW, at: AT }}
 			failed={false}
 			onRetry={() => {}}
-			agent={ELIA.name}
+			agent={asleep ? "Ada" : ELIA.name}
 			face={ELIA.look}
 			asleep={!!asleep}
 			file={async () => (asleep ? null : DIFF)}

@@ -383,7 +383,8 @@ export function ChangedLine({ work }: { work: Of<"changed"> }) {
 	const live = useContext(LiveContext);
 	return (
 		<div className={look.changed}>
-			<Button aria-label={`${say.seeChanges}: ${say.fileCount(work.files)}`} onClick={live?.openChanges}>
+			<Button onClick={live?.openChanges}>
+				<span className="unseen">{`${say.seeChanges}: `}</span>
 				<LineCounts added={work.added} removed={work.removed} />
 				{say.fileCount(work.files)}
 			</Button>
