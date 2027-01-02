@@ -601,6 +601,12 @@ async fn reach(
             addresses.unwrap_or_default()
         }
         Verdict::Closed => Vec::new(),
+        Verdict::Vera => {
+            let why = format!(
+                "Vera does not let this job reach {host}:{port}: it is Vera itself, on this computer, closed to every job. Nobody can allow it.\n"
+            );
+            return Err(("403 Forbidden", why));
+        }
     };
     if addresses.is_empty() {
         return Err(("403 Forbidden", closed_to(host, port)));
