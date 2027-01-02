@@ -46,7 +46,6 @@ import { Top } from "./Top";
 const all = words({
 	it: {
 		back: "Indietro",
-		close: "Chiudi",
 		job: "Nuovo lavoro",
 		agent: "Nuovo agente",
 		jobs: "Lavori",
@@ -60,7 +59,6 @@ const all = words({
 	},
 	en: {
 		back: "Back",
-		close: "Close",
 		job: "New job",
 		agent: "New agent",
 		jobs: "Jobs",
@@ -239,14 +237,15 @@ export function App({ connectNow }: { connectNow: boolean }) {
 		[list, drafts, close],
 	);
 
-	// Escape goes back to the list, unless something in front of the page took it.
+	// Escape goes back, unless something in front of the page took it. In settings it is the arrow on the screen.
 	useEffect(() => {
 		const key = (event: KeyboardEvent) => {
 			// Escape that ends the composing of a character is not about the conversation.
 			if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
 			if (document.querySelector("dialog[open]")) return;
-			if (history.state?.settings) history.back();
-			else close();
+			if (history.state?.settings) {
+				[...document.querySelectorAll<HTMLElement>("[data-way-back]")].find((way) => way.offsetParent)?.click();
+			} else close();
 		};
 		addEventListener("keydown", key);
 		return () => removeEventListener("keydown", key);
@@ -382,7 +381,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 						? say.agent
 						: (asked?.name ?? "Vera");
 	// A chat is named by its agent, at the top: only what is beside one has a title to read.
-	const titled = !!settings || (!listing && (!!route.fresh || !!route.making || (!!talk && !isChat)));
+	const titled = !settings && !listing && (!!route.fresh || !!route.making || (!!talk && !isChat));
 	// What a message field offers to work in.
 	const folders = { computers: team.computers, jobs: list.conversations, here: computer };
 	const start = {
@@ -400,25 +399,17 @@ export function App({ connectNow }: { connectNow: boolean }) {
 	};
 	const heads = (
 		<div className={titled ? look.titled : "unseen"}>
-			{titled && (
-				<IconButton
-					icon="back"
-					label={say.back}
-					className={look.back ?? ""}
-					// Where the list stands beside the page, back leaves settings; where not, it goes to the list first.
-					onClick={() => (settings ? (settings.page ? history.back() : closeSettings()) : close())}
-				/>
-			)}
+			{titled && <IconButton icon="back" label={say.back} className={look.back ?? ""} onClick={close} />}
 			<h1 ref={heading} tabIndex={-1}>
 				{title}
 			</h1>
-			{settings && <IconButton icon="close" label={say.close} className={look.close ?? ""} onClick={closeSettings} />}
 		</div>
 	);
 	return (
 		<div className={look.app} data-jobs={listing ? "" : undefined} data-settings={settings ? "" : undefined}>
 			<header>
-				<div className={look.header}>
+				{/* Settings are a place of their own: nothing of the app stands over them but what has to be known. */}
+				<div className={look.header} hidden={!!settings}>
 					<Top
 						agents={team.agents}
 						list={list}
@@ -458,10 +449,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 												label: me.name,
 												...(me.email ? { detail: me.email } : {}),
 												art: <Icon name="person" />,
-												onSelect: () => {
-													openSettings();
-													openPage("ways");
-												},
+												onSelect: () => openSettings("ways"),
 											},
 										]
 									: []),
@@ -476,7 +464,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 									label: say.settings,
 									art: <Icon name="gear" />,
 									...(standing.pending.length ? { detail: say.undone(standing.pending.length) } : {}),
-									onSelect: openSettings,
+									onSelect: () => openSettings(),
 								},
 							]}
 							trigger={(button) => (
@@ -502,10 +490,7 @@ export function App({ connectNow }: { connectNow: boolean }) {
 				agents={team.agents}
 				onAgent={(id) => open({ agent: id })}
 				onTalk={openTalk}
-				onPage={(page) => {
-					openSettings();
-					openPage(page);
-				}}
+				onPage={openSettings}
 			/>
 			<div className={settings ? look.sheet : look.columns}>
 				{settings ? (
@@ -514,8 +499,11 @@ export function App({ connectNow }: { connectNow: boolean }) {
 						<Settings
 							agents={team.agents}
 							page={settings.page}
+							deep={settings.deep}
 							team={settings.team}
 							onPage={openPage}
+							onLeave={closeSettings}
+							onTalk={openTalk}
 							list={list}
 							drafts={drafted.size}
 							standing={standing}

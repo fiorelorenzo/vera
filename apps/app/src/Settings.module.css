@@ -1,4 +1,4 @@
-/* One column: the list of pages, and a page in its place. */
+/* One column: the sections, and a page in their place. The ground is the app's, and the cards stand on it. */
 .settings {
 	flex: 1;
 	min-height: 0;
@@ -9,6 +9,7 @@
 .pages,
 .page {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	align-content: start;
 	gap: var(--space-3);
 	min-width: 0;
@@ -17,13 +18,56 @@
 	overscroll-behavior: contain;
 	padding: var(--space-2) var(--space-4) var(--space-6);
 }
+.back {
+	display: inline-flex;
+	align-items: center;
+	justify-self: start;
+	gap: var(--space-1);
+	min-height: var(--touch);
+	border: 0;
+	border-radius: var(--radius-pill);
+	background: none;
+	padding: 0 var(--space-3) 0 0;
+	font-weight: var(--weight-strong);
+	cursor: pointer;
+}
+.page > .phone {
+	justify-self: start;
+	width: auto;
+	margin-inline: max(0px, (100% - var(--measure)) / 2) 0;
+}
+/* The search stands on the ground: its box is white, as the sections are. */
+.pages :global(div:has(> input)) {
+	background: var(--surface);
+}
+.waiting {
+	display: flex;
+	align-items: center;
+	justify-self: start;
+	gap: var(--space-2);
+	min-height: var(--button);
+	border: 0;
+	border-radius: var(--radius-button);
+	background: var(--surface);
+	padding: var(--space-1) var(--space-3);
+	font-weight: var(--weight-strong);
+	text-align: left;
+	cursor: pointer;
+}
+.title {
+	margin: 0;
+	padding-inline: var(--space-1);
+	font: var(--text-heading);
+}
 .pages ul {
 	display: grid;
 	gap: var(--space-05);
+	margin: 0;
 	padding: 0;
 	list-style: none;
 }
-.pages button {
+.pages li button,
+.pages .licences {
 	display: flex;
 	align-items: center;
 	gap: var(--space-3);
@@ -31,20 +75,24 @@
 	min-height: var(--button);
 	border: 0;
 	border-radius: var(--radius-button);
-	background: none;
-	padding: 0 var(--space-3-5);
+	background: var(--surface);
+	padding: var(--space-1) var(--space-3-5);
 	font-weight: var(--weight-medium);
 	text-align: left;
+	overflow-wrap: anywhere;
 	cursor: pointer;
 }
-.pages button:hover {
-	background: var(--hover);
+.pages .results small {
+	display: block;
+	font: var(--text-caption);
+	color: var(--muted);
 }
-.pages > p {
+.pages > p[role="status"] {
 	color: var(--muted);
 }
 .pages .licences {
 	margin-top: var(--space-4);
+	background: none;
 	color: var(--muted);
 	font: var(--text-small);
 }
@@ -68,6 +116,12 @@
 	max-width: var(--measure);
 	margin-inline: auto;
 }
+/* What was searched for. */
+.page :global([data-found]) {
+	border-radius: var(--radius-row);
+	outline: var(--focus-width) solid var(--warning);
+	outline-offset: var(--focus-width);
+}
 
 @container (min-width: 60rem) {
 	.settings {
@@ -77,8 +131,21 @@
 	.settings[data-page] .pages {
 		display: grid;
 	}
+	.page .phone,
+	.page > .phoneOnly {
+		display: none;
+	}
+	.pages li button {
+		background: none;
+	}
+	.pages li button:hover {
+		background: var(--hover);
+	}
 	.pages button[aria-current] {
-		background: var(--ink);
-		color: var(--surface);
+		background: var(--surface);
+		font-weight: var(--weight-strong);
+	}
+	.page {
+		padding-top: var(--space-5);
 	}
 }

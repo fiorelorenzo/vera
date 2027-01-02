@@ -1,5 +1,5 @@
 import { type Permissions as Defaults, permissions, setPermissions } from "@vera/client";
-import { Segmented, Skeleton, useWaiting, useWords, words } from "@vera/ui";
+import { ChoiceCards, Skeleton, useWaiting, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import look from "./Permissions.module.css";
 import { Rules } from "./Rules";
@@ -10,8 +10,10 @@ const all = words({
 		auto: "Auto",
 		yolo: "Yolo",
 		ask: "Chiedi",
-		yoloMeans:
-			"L'agente non chiede, salvo per pagare, scrivere ad altri o pubblicare. Dove scrivono anche altri si parte in Auto.",
+		autoMeans: "L'agente va avanti da solo e ti chiede quando c'è un rischio.",
+		yoloMeans: "Non chiede, salvo per pagare, scrivere ad altri o pubblicare.",
+		askMeans: "Aspetta il tuo sì prima di ogni comando e modifica.",
+		shared: "Dove scrivono anche altri si parte in Auto.",
 		autoRisk: "Riduce il rischio, non è una garanzia: un invio nascosto negli script di un progetto può passare.",
 		yoloRisk: "Non è una garanzia. Usalo su progetti tuoi, non su codice di sconosciuti.",
 		reading: "Leggo le scelte…",
@@ -24,8 +26,10 @@ const all = words({
 		auto: "Auto",
 		yolo: "Yolo",
 		ask: "Ask",
-		yoloMeans:
-			"The agent does not ask, except to pay, write to others or publish. Where others write too, Auto is used.",
+		autoMeans: "The agent goes on by itself and asks you when there is a risk.",
+		yoloMeans: "It does not ask, except to pay, write to others or publish.",
+		askMeans: "It waits for your yes before every command and change.",
+		shared: "Where others write too, Auto is used.",
 		autoRisk: "It lowers the risk and is no guarantee: a send hidden in a project's scripts can pass.",
 		yoloRisk: "This is no guarantee. Use it on your own projects, not on code from strangers.",
 		reading: "Reading your choices…",
@@ -67,23 +71,24 @@ export function Permissions() {
 			setProblem("failed");
 		});
 	};
+	// A section for each thing decided here, so that what comes after has its own.
 	return (
-		<div className={look.permissions}>
-			<p aria-hidden="true">{say.start}</p>
-			<Segmented
+		<section className={look.permissions}>
+			<ChoiceCards
 				label={say.start}
-				options={[
-					{ value: "auto", label: say.auto },
-					{ value: "yolo", label: say.yolo },
-					{ value: "ask", label: say.ask },
-				]}
+				options={(["auto", "yolo", "ask"] as const).map((mode) => ({
+					value: mode,
+					label: say[mode],
+					detail: say[`${mode}Means`],
+					setting: mode,
+				}))}
 				value={defaults.mode}
 				onChange={(mode) => save({ mode })}
 			/>
-			{defaults.mode === "yolo" && <p>{say.yoloMeans}</p>}
+			{defaults.mode === "yolo" && <p>{say.shared}</p>}
 			{defaults.mode !== "ask" && <p>{say[`${defaults.mode}Risk`]}</p>}
 			<p role="status">{problem ? say[problem] : ""}</p>
 			<Rules />
-		</div>
+		</section>
 	);
 }

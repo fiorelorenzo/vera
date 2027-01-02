@@ -77,8 +77,8 @@ describe("before a first answer", () => {
 
 	test("with no account, Today leads to the page of models and accounts", async () => {
 		const page = await open({ state: world({ team: { agents: [ELIA], computers: [PORTATILE] }, accounts: [] }) });
-		await has(page, "Modelli e account");
-		await press(page, "Apri Modelli e account");
+		await has(page, "Modelli");
+		await press(page, "Apri Modelli");
 		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Impostazioni");
 		await page.done();
 	}, 30_000);
@@ -310,8 +310,7 @@ describe("before a first answer", () => {
 		});
 		await has(page, "Elia");
 		const shown = await text(page);
-		for (const step of ["Questo computer", "Modelli e account", "Il tuo primo agente"])
-			expect(shown).not.toContain(step);
+		for (const step of ["Questo computer", "Modelli", "Il tuo primo agente"]) expect(shown).not.toContain(step);
 		await page.done();
 	}, 30_000);
 });

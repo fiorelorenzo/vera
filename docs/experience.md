@@ -101,7 +101,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2026-12-30 | Staying signed in | Only the access of each site is kept, encrypted. No full profile |
 | 2026-12-30 | The whole screen of a computer | Opens only when a program needs it |
 | 2026-12-30 | What an administrator cannot take away | Private chats, passwords and the confirmation of payments |
-| 2026-12-30 | Subscription used up and a reserve paid by use | Goes on by use within the limit, and says so. Only with an account the person chose for it: put in the chain by hand, or with the one yes in Models and accounts, off until given |
+| 2026-12-30 | Subscription used up and a reserve paid by use | Goes on by use within the limit, and says so. Only with an account the person chose for it: put in the chain by hand, or with the one yes in Models, off until given |
 | 2026-12-30 | Cloud computers and the limit in money | They count, since they are paid by use |
 | 2026-12-30 | Calling an agent while using other programs | A shortcut on the computer and a widget on the phone |
 | 2026-12-30 | A choice that can be undone and gets no answer | The agent goes on with its advice at the time it said, and says so. Never for payments, messages or publications. This replaces the rule of 29 December for these choices |
@@ -239,7 +239,7 @@ No question about the account opens by itself: an invitation and the offer of th
 
 **Where a way cannot work,** the app takes the next one by itself: ChatGPT normally comes back to the computer in front of the person, and where Vera cannot hear it there (a phone, or another program holding the place) it gives a code to type, after saying that ChatGPT must have that switched on.
 
-**The way back.** The browser ends on a page of Vera's, in its look, in the person's language, light or dark: done, refused, too late, another account than the one signing in again, or not reached, each with what to do. It tries to close itself, and the app comes in front with the account there, said connected once the list holds it. Signing in again with another mail never takes the place of the account that was there: Vera names the one to use and says to sign out on the provider's site. Where the provider gives no mail (Kiro), whoever signs in takes its place, also from the start, so that it is not one more each time; Vera says so before the browser opens. A return that is not of the sign-in under way is not passed on.
+**The way back.** The browser ends on a page of Vera's, in its look, in the person's language, light or dark: done, refused, too late, another account than the one signing in again, or not reached, each with what to do. It tries to close itself, and the app comes in front with the account there, said connected once the list holds it. Signing in again with another mail never takes the place of the account that was there: Vera names the one to use and says to sign out on the provider's site. With a provider that gives no mail (Kiro, GitHub Copilot), whoever signs in takes its place, also from the start, so that it is not one more each time; Vera says so before the browser opens. A return that is not of the sign-in under way is not passed on.
 
 An account connected in a way no longer offered goes on working.
 
@@ -342,11 +342,11 @@ The top bar shows only where the person is, with a count of the other agents tha
 
 ## Settings pages
 
-One place with a search, a list of pages on the left on the desktop and one page at a time on the phone. The personal menu keeps only settings, passwords, repeated work and new agent.
+Settings are a place, not a panel (2 January 2027). They take the window: a column of sections with a search, and the page of the chosen one beside it. On a phone the sections are the first page. There is one way back, at the top left, that says where it goes; Escape and the back of the system do what it does. There is no cross and no window over another: confirming, typing a key, waiting for a sign-in and reading a failure happen in the row they are about. The personal menu keeps only settings, passwords, repeated work and new agent.
 
 | Page | What it does |
 | -- | -- |
-| Models and accounts | Three profiles (fast, balanced, best). Under them each kind of work with its model and the reserves used when a limit is reached. With a subscription and an account paid by use, one switch, off until turned on, lets that account go on when the subscriptions cannot: without it a profile never takes it. Accounts show their limits and when they restart |
+| Models | One page (2 January 2027): the accounts connected, with what is left and when it starts again; another to connect; three profiles (fast, balanced, best); then, opening in the same page, each kind of work with its model and the reserves used when a limit is reached, and under "More" what is decided once: going on paying by use and the subscription in teams. With a subscription and an account paid by use, one switch, off until turned on, lets that account go on when the subscriptions cannot: without it a profile never takes it. Accounts show their limits and when they restart |
 | Connectors | Every service with its accounts, the agents that may use it and one of three permissions. An expired access comes first and is marked in the list. New services start read only, for one agent |
 | Memory | Subjects as circles sized by how much is known, facts with their source and date, corrected in place or forgotten with undo. Two facts that disagree become one question |
 | Skills | Instructions in plain words, who uses them, where they come from. A change made by an agent is shown and can be undone |

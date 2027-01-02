@@ -9,12 +9,14 @@ import {
 	ChoiceCards,
 	COLOURS,
 	CodeField,
+	Confirm,
 	Dialog,
 	EmptyState,
 	Face,
 	type FaceState,
 	Field,
 	FileTile,
+	Fold,
 	Folded,
 	Greeting,
 	HeldButton,
@@ -116,6 +118,11 @@ const all = words({
 		dialogBody: "The messages are deleted for everyone who reads it. This cannot be undone.",
 		keep: "Keep it",
 		drop: "Delete the conversation",
+		disconnect: "Disconnect",
+		disconnectAsk: "Disconnect this account?",
+		disconnectMore: "Work that uses it stops.",
+		foldTitle: "Claude",
+		foldDetail: "Max subscription",
 		works: "Work",
 		booking: "Booking of the visits",
 		waiting: "Waiting for you",
@@ -254,6 +261,11 @@ const all = words({
 		dialogBody: "I messaggi vengono eliminati per tutti quelli che la leggono. Non si può annullare.",
 		keep: "Conservala",
 		drop: "Elimina la conversazione",
+		disconnect: "Scollega",
+		disconnectAsk: "Scollegare questo account?",
+		disconnectMore: "I lavori che lo usano si fermano.",
+		foldTitle: "Claude",
+		foldDetail: "Abbonamento Max",
 		works: "Lavori",
 		booking: "Prenotazione delle visite",
 		waiting: "In attesa di te",
@@ -353,6 +365,7 @@ export function Gallery() {
 			<Sides />
 			<Menus />
 			<Dialogs />
+			<Inlines />
 			<Rows />
 			<Panels />
 			<Section name="Notice">
@@ -789,6 +802,32 @@ function Dialogs() {
 					</Button>
 				</div>
 			</Dialog>
+		</Section>
+	);
+}
+
+function Inlines() {
+	const say = useWords(all);
+	const [open, setOpen] = useState(false);
+	const [asking, setAsking] = useState(false);
+	return (
+		<Section name="Fold, Confirm">
+			<Fold title={say.foldTitle} detail={say.foldDetail} open={open} onToggle={() => setOpen(!open)}>
+				<div className={look.line}>
+					<Button onClick={() => setAsking(true)}>{say.disconnect}</Button>
+				</div>
+				{asking && (
+					<Confirm
+						question={say.disconnectAsk}
+						yes={say.disconnect}
+						no={say.keep}
+						onYes={() => setAsking(false)}
+						onNo={() => setAsking(false)}
+					>
+						<p>{say.disconnectMore}</p>
+					</Confirm>
+				)}
+			</Fold>
 		</Section>
 	);
 }

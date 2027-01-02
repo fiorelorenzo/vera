@@ -1,7 +1,7 @@
 import type { AgentId, ConversationId, SpaceId } from "@vera/client";
 import { useCallback, useEffect, useState } from "react";
 
-export type SettingsPage = "models" | "devices" | "ways" | "permissions";
+export type SettingsPage = "models" | "devices" | "ways" | "permissions" | "licences";
 
 /** What is in view: a conversation, the chat with an agent, a new job, a new agent, or with none of them Today. */
 export type Where = {
@@ -51,6 +51,24 @@ const away = () => !!(step()?.talk || step()?.agent || step()?.fresh || step()?.
 // A page loaded again with a question on show keeps that step in the history, and nothing shows it: leave it.
 if (step()?.asking) history.back();
 
+/** The step of the history that nothing leads away from, while there is one, and who is told of a press that tried. */
+let held: { step: Step; refused(): void } | undefined;
+
+/** Keeps the person where they are, whatever is pressed, the system's back included, until what is returned is called. */
+export function holdRoute(refused: () => void): () => void {
+	const hold = { step: step(), refused };
+	held = hold;
+	return () => {
+		if (held === hold) held = undefined;
+	};
+}
+
+/** Whether somebody holds the person where they are: then the press is said to have led nowhere. */
+const refusing = () => {
+	held?.refused();
+	return !!held;
+};
+
 /**
  * Where the person is, kept in the history of the page, so that the back button and gesture of a phone go back. Of
  * what is in view there is never more than one step over Today: going from one to another takes its place. The list of
@@ -59,18 +77,24 @@ if (step()?.asking) history.back();
 export function useRoute() {
 	const [route, setRoute] = useState(read);
 	useEffect(() => {
-		const moved = () => setRoute(read());
+		const moved = () => {
+			// The browser has gone already: the step is put back on top.
+			if (held) history.pushState(held.step, "");
+			held?.refused();
+			setRoute(read());
+		};
 		addEventListener("popstate", moved);
 		return () => removeEventListener("popstate", moved);
 	}, []);
 	const go = useCallback((next: Step, push: boolean) => {
+		if (refusing()) return;
 		if (push) history.pushState(next, "");
 		else history.replaceState(next, "");
 		setRoute(read());
 	}, []);
 	const open = useCallback((to: Where) => go(to, !away()), [go]);
 	const close = useCallback(() => {
-		if (!away()) return;
+		if (!away() || refusing()) return;
 		// A question about an address still on its way out of the history: asked twice at once the browser would step
 		// back once, so this step waits for that one.
 		if (step()?.asking) addEventListener("popstate", () => history.back(), { once: true });
@@ -79,29 +103,30 @@ export function useRoute() {
 	const openJobs = useCallback(() => {
 		if (!step()?.jobs) go({ ...where(), jobs: true }, true);
 	}, [go]);
-	const openSettings = useCallback(() => {
-		go({ ...where(), settings: { page: null, deep: false } }, true);
-	}, [go]);
+	// One step over where the person was, on the page asked for, so that back returns there. Asked for again from inside,
+	// it takes that step's place: back never goes from settings to settings that look the same.
+	const openSettings = useCallback(
+		(page: SettingsPage | null = null, team?: SpaceId) => {
+			const now = step()?.settings;
+			const settings = { page, deep: !!now?.deep, ...(team ? { team } : {}) };
+			go({ ...where(), settings }, !now);
+		},
+		[go],
+	);
+	/** From the list or a page to a page. `push` where the list was all there was, so that back comes to it. */
 	const openPage = useCallback(
-		(page: SettingsPage) => {
+		(page: SettingsPage, push: boolean) => {
 			const now = step();
 			if (!now?.settings) return;
-			const first = !now.settings.page;
-			go({ ...now, settings: { page, deep: first || now.settings.deep } }, first);
+			const left = push && !now.settings.page;
+			go({ ...now, settings: { page, deep: left || now.settings.deep } }, left);
 		},
 		[go],
 	);
-	// One step over where the person was, so that back returns there.
-	const openModels = useCallback(
-		(team?: SpaceId) => {
-			const settings = { page: "models" as const, deep: false, ...(team ? { team } : {}) };
-			go({ ...where(), settings }, true);
-		},
-		[go],
-	);
+	const openModels = useCallback((team?: SpaceId) => openSettings("models", team), [openSettings]);
 	const closeSettings = useCallback(() => {
 		const settings = step()?.settings;
-		if (settings) history.go(settings.deep ? -2 : -1);
+		if (settings && !refusing()) history.go(settings.deep ? -2 : -1);
 	}, []);
 	return { ...route, open, close, openJobs, openSettings, openPage, openModels, closeSettings };
 }

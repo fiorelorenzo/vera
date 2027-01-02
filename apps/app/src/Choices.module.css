@@ -1,14 +1,8 @@
-/* The upper half of Models and accounts, as in the prototype: three profiles side by side, then one line for each kind
-   of work with its chain. They are grey on the white card of the settings, as the accounts are. */
+/* How fast or how good, and under it each kind of work with its model and reserves. */
 .choices {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--space-2);
-}
-.choices h3:not(:global(.unseen)) {
-	margin-top: var(--space-3);
-	font: var(--text-body);
-	font-weight: var(--weight-strong);
 }
 .quiet {
 	color: var(--muted);
@@ -20,27 +14,24 @@
 	align-items: center;
 	gap: var(--space-2);
 }
-.presets,
-.chain {
+.presets {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: var(--space-2);
 	min-width: 0;
 	margin: 0;
 	border: 0;
 	padding: 0;
 }
-.presets {
-	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: var(--space-2);
-}
 .presets button {
 	display: grid;
 	align-content: start;
-	gap: var(--space-1);
+	gap: var(--space-05);
 	min-width: 0;
 	border: 0;
-	border-radius: var(--radius-bubble);
-	background: var(--surface-2);
-	padding: var(--space-4) var(--space-5);
+	border-radius: var(--radius-field);
+	background: var(--surface);
+	padding: var(--space-3);
 	text-align: left;
 	overflow-wrap: anywhere;
 	cursor: pointer;
@@ -53,134 +44,79 @@
 }
 .presets span {
 	color: var(--muted);
-	font: var(--text-small);
-}
-.presets i {
-	display: flex;
-	gap: var(--space-1);
-	margin-top: var(--space-2);
-}
-.presets u {
-	flex: 1;
-	height: var(--space-1-5);
-	border-radius: var(--radius-pill);
-	background: var(--surface-3);
-}
-.presets u[data-on] {
-	background: var(--ink);
-}
-/* The one yes about money, on the profiles' grey. */
-.paid {
-	border-radius: var(--radius-bubble);
-	background: var(--surface-2);
-	padding: var(--space-2) var(--space-5);
-}
-.rows {
-	display: grid;
-	gap: var(--space-1);
-}
-.row {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr);
-	align-items: center;
-	gap: var(--space-3);
-	min-height: var(--row);
-	padding: var(--space-1-5) 0;
-}
-.row b {
-	display: block;
-	font-weight: var(--weight-medium);
-}
-.row > span small {
-	display: block;
-	color: var(--muted);
 	font: var(--text-caption);
 }
-.chain {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-1-5);
-}
-.link {
-	display: flex;
-	align-items: center;
-	gap: var(--space-1-5);
-	min-width: 0;
-	max-width: 100%;
-}
-/* What passes the work on: a short line before each reserve. */
-.link + .link::before {
-	content: "";
-	flex: none;
-	width: var(--space-3);
-	height: var(--stroke);
-	background: var(--muted);
-}
-.chip,
-.add {
-	display: flex;
-	align-items: center;
-	gap: var(--space-2);
-	min-height: var(--touch);
-	max-width: 100%;
-	border: 0;
-	border-radius: var(--radius-item);
-	background: var(--surface-2);
-	cursor: pointer;
-}
-.chip {
-	padding: var(--space-1) var(--space-3);
-	font: var(--text-small);
-	font-weight: var(--weight-medium);
-	text-align: left;
-	overflow-wrap: anywhere;
-}
-/* The logo beside a name is the size of its line, on the chip's own grey. */
-.chip > [aria-hidden="true"]:first-child {
-	width: var(--line);
-	height: var(--line);
-	background: none;
-}
-.words {
-	min-width: 0;
-}
-.chip small {
-	display: block;
-	color: var(--muted);
-	font: var(--text-caption);
-}
-.chip[data-reserve] {
-	color: var(--muted);
-}
-.chip[data-state="expired"] small,
-.chip[data-state="gone"] small,
-.chip[data-state="removed"] small {
-	color: var(--danger);
-}
-.chip[data-state="limited"] small,
-.chip[data-state="off"] small {
-	color: var(--warning);
-}
-/* A drawing alone, as in the prototype. */
-.add {
-	justify-content: center;
-	width: var(--touch);
-	background: none;
-}
-/* The pointer is answered by an edge: a darker ground would leave the grey words too faint in the dark theme. */
-.chip:hover,
-.add:hover,
-.presets button:hover:not([aria-pressed="true"]) {
-	box-shadow: inset 0 0 0 var(--stroke) var(--surface-3);
-}
-
-@container (max-width: 40rem) {
+@container (max-width: 30rem) {
 	.presets {
 		grid-template-columns: minmax(0, 1fr);
 	}
-	.row {
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--space-1);
-	}
+}
+/* A kind inside the fold is a grey card on its white. */
+.kind > div {
+	background: var(--surface-2);
+}
+.kind fieldset > div {
+	grid-template-columns: minmax(0, 1fr);
+}
+.kind fieldset :not(:checked) + span {
+	background: var(--surface);
+}
+.kind fieldset input + span {
+	grid-template-columns: auto minmax(0, 1fr);
+	align-content: center;
+	align-items: center;
+	column-gap: var(--space-3);
+}
+.kind fieldset input + span > [aria-hidden="true"] {
+	grid-row: span 2;
+}
+.kind fieldset input + span > small {
+	grid-column: 2;
+}
+.saved {
+	margin: 0;
+	color: var(--good);
+	font: var(--text-caption);
+	font-weight: var(--weight-strong);
+}
+.reserves {
+	display: grid;
+	gap: var(--space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.reserves li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+}
+.reserves li > span:nth-child(2) {
+	flex: 1;
+	/* The two buttons go under the name before it is squeezed. */
+	min-width: calc(3 * var(--button));
+	overflow-wrap: anywhere;
+}
+.reserves small {
+	display: block;
+	color: var(--muted);
+	font: var(--text-caption);
+}
+.offer {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	width: 100%;
+	min-height: var(--button);
+	border: 0;
+	border-radius: var(--radius-button);
+	background: var(--surface);
+	padding: var(--space-1) var(--space-3);
+	text-align: left;
+	cursor: pointer;
+}
+.paid {
+	display: grid;
+	gap: var(--space-2);
 }

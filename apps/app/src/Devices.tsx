@@ -19,9 +19,10 @@ import {
 import {
 	announce,
 	Button,
-	Dialog,
+	Confirm,
 	Icon,
 	IconButton,
+	Inline,
 	List,
 	Notice,
 	plural,
@@ -39,7 +40,7 @@ import look from "./Devices.module.css";
 import { failureOf, failures } from "./failures";
 import { named } from "./folders";
 import { Join } from "./Join";
-import { DeviceQuestion } from "./Recovery";
+import { DeviceAsk } from "./Recovery";
 import { ThisComputer, type ThisComputerState } from "./ThisComputer";
 
 const all = words({
@@ -59,11 +60,10 @@ const all = words({
 		leaveOne: "Esci da questo dispositivo",
 		out: "Scollega",
 		others: "Scollega tutti gli altri",
-		othersShort: "Tutti gli altri",
-		outTitle: "Scollegare il dispositivo?",
-		outMore: "Il suo accesso finisce subito. Potrà rientrare solo accedendo di nuovo.",
+		outTitle: "Scollegare {name}?",
+		outMore: "Per rientrare dovrà accedere di nuovo.",
 		othersTitle: "Scollegare tutti gli altri?",
-		othersMore: "Il loro accesso finisce subito. Resti collegato solo da qui.",
+		othersMore: "Resti collegato solo da qui.",
 		leaveTitle: "Uscire da questo dispositivo?",
 		leaveMore: "La copia delle conversazioni su questo dispositivo viene cancellata. Quelle sul server restano.",
 		unsent: plural({
@@ -80,6 +80,7 @@ const all = words({
 		removing: "Rimuovo",
 		notRemoved: "non è stato rimosso.",
 		letBe: "Lascia stare",
+		letIn: "Collega un computer",
 		computers: "I tuoi computer",
 		on: "Raggiungibile",
 		off: "Non raggiungibile dal",
@@ -91,16 +92,17 @@ const all = words({
 		rules: "non è condivisa: non si può affidare agli agenti.",
 		update: "L'aggiornamento non è riuscito, resta la versione di prima:",
 		remove: "Rimuovi",
-		removeTitle: "Rimuovere il computer?",
-		removeMore: "Non potrà più lavorare per te finché non lo fai entrare di nuovo.",
+		removeTitle: "Rimuovere {name}?",
+		removeMore: "Non lavorerà più per te finché non lo colleghi di nuovo.",
 		unshare: "Smetti di condividere",
-		unshareTitle: "Smettere di condividere la cartella?",
-		unshareMore: "Gli agenti non la vedranno più, e il lavoro che la sta usando si ferma.",
+		unshareTitle: "Non condividere più {name}?",
+		unshareMore: "Gli agenti non la vedranno più, e il lavoro che la usa si ferma.",
 		unshareLater: "Il computer non è raggiungibile: la toglie appena torna.",
 		unshared: "Cartella non più condivisa.",
 		kept: "Su questo dispositivo è conservata la copia di un altro account, con messaggi mai partiti.",
 		erase: "Cancellala",
 		eraseTitle: "Cancellare la copia dell'altro account?",
+		cancel: "Chiudi",
 		eraseMore: "I messaggi e le bozze mai partiti andranno persi.",
 		notErased: "La copia non si è potuta cancellare ora: Vera ci riprova al prossimo avvio.",
 		done: "Dispositivo scollegato.",
@@ -123,11 +125,10 @@ const all = words({
 		leaveOne: "Sign out of this device",
 		out: "Sign out",
 		others: "Sign out all others",
-		othersShort: "All others",
-		outTitle: "Sign out that device?",
-		outMore: "Its access ends at once. It can come back only by signing in again.",
+		outTitle: "Sign out {name}?",
+		outMore: "To come back it has to sign in again.",
 		othersTitle: "Sign out all others?",
-		othersMore: "Their access ends at once. You stay signed in only here.",
+		othersMore: "You stay signed in only here.",
 		leaveTitle: "Sign out of this device?",
 		leaveMore: "The copy of the conversations on this device is erased. Those on the server stay.",
 		unsent: plural({
@@ -144,6 +145,7 @@ const all = words({
 		removing: "Removing",
 		notRemoved: "was not removed.",
 		letBe: "Let it be",
+		letIn: "Connect a computer",
 		computers: "Your computers",
 		on: "Reachable",
 		off: "Not reachable since",
@@ -155,16 +157,17 @@ const all = words({
 		rules: "is not shared: it cannot be given to agents.",
 		update: "The update failed and the version before stays:",
 		remove: "Remove",
-		removeTitle: "Remove the computer?",
-		removeMore: "It will not work for you any more until you let it in again.",
+		removeTitle: "Remove {name}?",
+		removeMore: "It will not work for you until you connect it again.",
 		unshare: "Stop sharing",
-		unshareTitle: "Stop sharing this folder?",
-		unshareMore: "Agents will not see it any more, and work that is using it stops.",
+		unshareTitle: "Stop sharing {name}?",
+		unshareMore: "Agents will not see it any more, and work that uses it stops.",
 		unshareLater: "The computer cannot be reached: it drops the folder as soon as it is back.",
 		unshared: "Folder no longer shared.",
 		kept: "This device keeps the copy of another account, with messages that never left.",
 		erase: "Erase it",
 		eraseTitle: "Erase the other account's copy?",
+		cancel: "Close",
 		eraseMore: "The messages and drafts that never left will be lost.",
 		notErased: "The copy could not be erased now: Vera tries again at its next start.",
 		done: "Device signed out.",
@@ -173,7 +176,7 @@ const all = words({
 	},
 });
 
-type Confirm =
+type Pending =
 	| { what: "one"; device: DeviceSession }
 	| { what: "computer"; computer: Computer }
 	| { what: "folder"; computer: Computer; folder: string }
@@ -202,7 +205,7 @@ export function Devices({
 	const [computers, setComputers] = useState<readonly Computer[]>([]);
 	/** Why the list could not be read. What was asked and not done is in the standing. */
 	const [failed, setFailed] = useState<Failure>();
-	const [confirm, setConfirm] = useState<Confirm>();
+	const [confirm, setConfirm] = useState<Pending>();
 	const [leaving, setLeaving] = useState(false);
 	/** The other account's copy could not all go. */
 	const [stuck, setStuck] = useState(false);
@@ -285,6 +288,7 @@ export function Devices({
 			device.current ? say[device.kind] : `${say.used} ${format.dateTime(device.used_at)}`
 		}`;
 	const [asked, setAsked] = useState<DeviceSession>();
+	const [joining, setJoining] = useState(false);
 	/** What is wrong with a computer, a sentence each. */
 	const wrong = ({ missing, machine }: Computer) => [
 		...(missing ? [say.asks] : []),
@@ -298,22 +302,47 @@ export function Devices({
 		}),
 		...(machine?.update_failed ? [`${say.update} ${machine.update_failed}.`] : []),
 	];
-	const titles = {
-		one: say.outTitle,
-		others: say.othersTitle,
-		this: say.leaveTitle,
-		computer: say.removeTitle,
-		folder: say.unshareTitle,
-		kept: say.eraseTitle,
-	};
-	const verbs = {
-		one: say.out,
-		others: say.out,
-		this: say.leave,
-		computer: say.remove,
-		folder: say.unshare,
-		kept: say.erase,
-	};
+	/** The question about what was pressed, drawn in its row. */
+	const ask = (pressed: Pending) => (
+		<Confirm
+			question={
+				{
+					one: pressed.what === "one" ? say.outTitle.replace("{name}", pressed.device.name) : "",
+					others: say.othersTitle,
+					this: say.leaveTitle,
+					computer: pressed.what === "computer" ? say.removeTitle.replace("{name}", pressed.computer.name) : "",
+					folder: pressed.what === "folder" ? say.unshareTitle.replace("{name}", named(pressed.folder)) : "",
+					kept: say.eraseTitle,
+				}[pressed.what]
+			}
+			yes={
+				{ one: say.out, others: say.out, this: say.leave, computer: say.remove, folder: say.unshare, kept: say.erase }[
+					pressed.what
+				]
+			}
+			no={say.keep}
+			busy={leaving}
+			onYes={() => void act()}
+			onNo={() => setConfirm(undefined)}
+		>
+			{pressed.what === "folder" && <p className={look.name}>{pressed.folder}</p>}
+			{pressed.what === "folder" && !pressed.computer.on && <p>{say.unshareLater}</p>}
+			<p>
+				{
+					{
+						one: say.outMore,
+						others: say.othersMore,
+						this: say.leaveMore,
+						computer: say.removeMore,
+						folder: say.unshareMore,
+						kept: say.eraseMore,
+					}[pressed.what]
+				}
+			</p>
+			{pressed.what === "this" && unsent > 0 && <Notice tone="danger">{say.unsent(unsent)}</Notice>}
+			{pressed.what === "this" && drafts > 0 && <Notice tone="warning">{say.drafts(drafts)}</Notice>}
+		</Confirm>
+	);
 
 	return (
 		<div className={look.devices}>
@@ -348,13 +377,29 @@ export function Devices({
 													{say.admit}
 												</Button>
 											)}
-											<IconButton
-												icon={device.current ? "leave" : "unlink"}
-												label={device.current ? say.leaveOne : `${say.out} ${device.name}`}
+											<Button
+												kind="quiet"
+												aria-label={device.current ? say.leaveOne : `${say.out} ${device.name}`}
 												onClick={() => setConfirm(device.current ? { what: "this" } : { what: "one", device })}
-											/>
+											>
+												{device.current ? say.leave : say.out}
+											</Button>
 										</>
 									)
+								}
+								below={
+									device.current && confirm?.what === "this" ? (
+										ask(confirm)
+									) : confirm?.what === "one" && confirm.device.id === device.id ? (
+										ask(confirm)
+									) : asked?.id === device.id ? (
+										<Inline label={`${say.admitOne} ${device.name}`} onLeave={() => setAsked(undefined)}>
+											<DeviceAsk titled device={asked} onClose={() => setAsked(undefined)} onTried={load} />
+											<Button kind="quiet" onClick={() => setAsked(undefined)}>
+												{say.cancel}
+											</Button>
+										</Inline>
+									) : undefined
 								}
 							>
 								{device.held_until !== null && (
@@ -367,12 +412,13 @@ export function Devices({
 			)}
 			{/* Without the list, this device can still be left: offline, or with the server gone. */}
 			{!devices && failed && <Button onClick={() => setConfirm({ what: "this" })}>{say.leaveOne}</Button>}
+			{!devices && confirm?.what === "this" && ask(confirm)}
 			{others.length > 0 && held === null && (
-				<Button aria-label={say.others} tip={say.others} onClick={() => setConfirm({ what: "others" })}>
-					<Icon name="unlink" />
-					{say.othersShort}
+				<Button kind="quiet" onClick={() => setConfirm({ what: "others" })}>
+					{say.others}
 				</Button>
 			)}
+			{confirm?.what === "others" && ask(confirm)}
 			{computers.length > 0 && (
 				<section className={look.computers} aria-labelledby="computers">
 					<h3 id="computers">{say.computers}</h3>
@@ -397,12 +443,19 @@ export function Devices({
 									}
 									trailing={
 										held === null && (
-											<IconButton
-												icon="trash"
-												label={`${say.remove} ${computer.name}`}
+											<Button
+												kind="quiet"
+												aria-label={`${say.remove} ${computer.name}`}
 												onClick={() => setConfirm({ what: "computer", computer })}
-											/>
+											>
+												{say.remove}
+											</Button>
 										)
+									}
+									below={
+										(confirm?.what === "computer" || confirm?.what === "folder") && confirm.computer.id === computer.id
+											? ask(confirm)
+											: undefined
 									}
 								>
 									{wrong(computer).map((sentence) => (
@@ -434,7 +487,19 @@ export function Devices({
 			{(computer.here === "not_connected" || (computer.now && computer.now.is !== "done")) && (
 				<ThisComputer computer={computer} level={3} />
 			)}
-			{held === null && <Join />}
+			{joining && held === null && (
+				<Inline label={say.letIn} onLeave={() => setJoining(false)}>
+					<Join />
+					<Button kind="quiet" onClick={() => setJoining(false)}>
+						{say.cancel}
+					</Button>
+				</Inline>
+			)}
+			{held === null && (
+				<Button className={look.wide ?? ""} data-setting="computers" hidden={joining} onClick={() => setJoining(true)}>
+					{say.letIn}
+				</Button>
+			)}
 			<AccountOffer me={me} moment="devices" />
 			{stuck && <Notice tone="warning">{say.notErased}</Notice>}
 			{standing.kept > 0 && (
@@ -446,44 +511,7 @@ export function Devices({
 					{erasing ? say.erasing : say.kept}
 				</Notice>
 			)}
-
-			<DeviceQuestion device={asked} onClose={() => setAsked(undefined)} onTried={load} />
-
-			<Dialog
-				open={!!confirm}
-				onClose={() => !leaving && setConfirm(undefined)}
-				title={confirm ? titles[confirm.what] : ""}
-			>
-				{confirm?.what === "one" && <p className={look.name}>{confirm.device.name}</p>}
-				{confirm?.what === "computer" && <p className={look.name}>{confirm.computer.name}</p>}
-				{confirm?.what === "folder" && (
-					<>
-						<p className={look.name}>{confirm.folder}</p>
-						{!confirm.computer.on && <p>{say.unshareLater}</p>}
-					</>
-				)}
-				<p>
-					{confirm &&
-						{
-							one: say.outMore,
-							others: say.othersMore,
-							this: say.leaveMore,
-							computer: say.removeMore,
-							folder: say.unshareMore,
-							kept: say.eraseMore,
-						}[confirm.what]}
-				</p>
-				{confirm?.what === "this" && unsent > 0 && <Notice tone="danger">{say.unsent(unsent)}</Notice>}
-				{confirm?.what === "this" && drafts > 0 && <Notice tone="warning">{say.drafts(drafts)}</Notice>}
-				<div className={look.choice}>
-					<Button kind="quiet" data-autofocus onClick={() => setConfirm(undefined)} disabled={leaving}>
-						{say.keep}
-					</Button>
-					<Button kind="main" busy={leaving} onClick={act}>
-						{confirm ? verbs[confirm.what] : ""}
-					</Button>
-				</div>
-			</Dialog>
+			{confirm?.what === "kept" && ask(confirm)}
 		</div>
 	);
 }
