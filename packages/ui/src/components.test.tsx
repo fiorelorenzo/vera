@@ -415,6 +415,12 @@ test("what is on a screen is not announced by itself; the screen says what is ne
 	announce("Paid");
 	wait(1000);
 	expect(screen.getAllByRole("status").map((region) => region.textContent)).toEqual(["Paid"]);
+	// A result that arrives with a wait takes nothing from it; of two pieces of news the later one counts.
+	announce("One account");
+	announce("Two accounts");
+	announce("Checking", true);
+	wait(1000);
+	expect(screen.getByRole("status").textContent).toBe("Two accounts Checking");
 });
 
 test("a panel that was just done takes the focus its button had", () => {

@@ -275,7 +275,38 @@
 .face[data-moved]:is([data-state="ready"], [data-state="done"]) .flat {
 	animation: hop var(--move-hop) var(--ease);
 }
-.face[data-state="waiting"] .flat {
+/* A face at work moves its eyes every second or so: on a layer of its own, only it is painted again. */
+.face[data-state="working"][data-character][data-seen] > svg:first-of-type {
+	will-change: transform;
+}
+
+/* The shut eyes of a blink are on a layer that stays: made and taken away at each blink, it would be painted each time. */
+.face[data-seen] > .lids {
+	will-change: opacity;
+}
+
+/* A face that asks for the person hops where it stands, where it is not large: the large one has its springs. */
+.face[data-character]:is([data-lod="0"], [data-lod="1"])[data-state="waiting"][data-seen] {
+	transform-origin: 50% 86%;
+	animation: beckon var(--move-beckon) ease-out infinite;
+}
+@keyframes beckon {
+	2% {
+		transform: translateY(-0.7%) scale(1.008, 0.992);
+	}
+	3.1% {
+		transform: translateY(-0.9%) scale(1.006, 0.994);
+	}
+	7% {
+		transform: translateY(-0.1%) scale(0.998, 1.002);
+	}
+	14% {
+		transform: none;
+	}
+}
+
+/* The whole face, not the drawing inside it: only so is it the compositor that moves it. */
+.face[data-state="waiting"]:not([data-character]) {
 	animation: nod var(--move-nod) ease-in-out infinite;
 }
 @keyframes hop {

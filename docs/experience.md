@@ -631,6 +631,7 @@ No wait is a still screen, a still word or a greyed button. There are three ways
 * Words say what is being done, and change only when that is true. There is no made-up percentage: a bar only where the size of the whole is known.
 * A wait that goes on says that it is taking longer than usual, and offers the way out that is there: try again, cancel or stop.
 * Only position and opacity move, and nothing of a screen that is not shown. With reduced motion a wait changes its strength, softly, and moves nothing.
+* A screen left with a job at work takes little of the computer, or it would empty a battery in an afternoon. The field one writes in keeps its caret, whatever it costs: words dictated or pasted have to land in it.
 
 ## Rules that already hold
 

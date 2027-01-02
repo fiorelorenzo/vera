@@ -24,7 +24,7 @@ function useLate(long: Long | false): string | undefined {
 	const late = useLong(!!long, long ? long.after : undefined);
 	const said = late && long ? (long.words ?? say.long) : undefined;
 	useEffect(() => {
-		if (said) announce(said);
+		if (said) announce(said, true);
 	}, [said]);
 	return said;
 }
@@ -43,7 +43,7 @@ export function Waiting({
 	const late = useLate(long);
 	const action = long ? long.action : undefined;
 	// Said when it comes up and when its words change: a line that appears already written is not read by itself.
-	useEffect(() => announce(children), [children]);
+	useEffect(() => announce(children, true), [children]);
 	return (
 		<div className={`${look.line} ${className}`}>
 			{/* The mark follows its words, as everywhere it does not stand in the place of an icon. */}
@@ -77,7 +77,7 @@ const SHAPES = {
 export function Skeleton({ of, label, long = {} }: { of: keyof typeof SHAPES; label: string; long?: Long }) {
 	const late = useLate(long);
 	// The shapes are for the eyes: who does not see them is told what is waited for.
-	useEffect(() => announce(label), [label]);
+	useEffect(() => announce(label, true), [label]);
 	return (
 		<div className={look.coming} aria-busy="true">
 			<span className="unseen">{label}</span>

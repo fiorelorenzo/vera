@@ -37,6 +37,14 @@ test("a token that does not exist is found", () => {
 	]);
 });
 
+test("listening for an animation's event, which the app would never hear, is found", () => {
+	const page = '<main onAnimationEnd={done} />\nnode.addEventListener("animationiteration", turn);';
+	expect(faults("apps/app/src/A.tsx", page, tokens)).toEqual([
+		"apps/app/src/A.tsx:1 an animation's event",
+		"apps/app/src/A.tsx:2 an animation's event",
+	]);
+});
+
 test("a text written outside words is found in the product", () => {
 	const page = '<input aria-label="Cerca" placeholder={say.search} />';
 	expect(faults("packages/ui/src/A.tsx", page, tokens)).toEqual(["packages/ui/src/A.tsx:1 a text outside words"]);
