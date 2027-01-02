@@ -15,6 +15,7 @@ const provider = (id: string, name: string, plan: boolean, ways: object[], more:
 	name,
 	plan,
 	ways,
+	others: [],
 	unavailable: null,
 	off: false,
 	...more,
@@ -23,7 +24,6 @@ const provider = (id: string, name: string, plan: boolean, ways: object[], more:
 export const PROVIDERS = [
 	provider("anthropic", "Anthropic (Claude Pro/Max)", true, [
 		way("anthropic", "Anthropic (Claude Pro/Max)", "browser"),
-		way("anthropic-long-lived", "Anthropic (Claude Pro/Max, 1-year token)", "browser"),
 	]),
 	provider("openai-codex", "ChatGPT Plus/Pro (Codex Subscription)", true, [
 		way("openai-codex", "ChatGPT Plus/Pro (Codex Subscription)", "browser"),
@@ -31,15 +31,18 @@ export const PROVIDERS = [
 			setting: "chatgpt_device_code",
 		}),
 	]),
-	provider("github-copilot", "GitHub Copilot", true, [way("github-copilot", "GitHub Copilot", "steps")]),
-	provider("zai", "Z.AI (GLM Coding Plan)", true, [
-		way("zai", "Z.AI (GLM Coding Plan · API key)", "key"),
-		way("zai-coding-plan", "Z.AI (GLM Coding Plan · Sign in)", "paste"),
-	]),
+	provider("github-copilot", "GitHub Copilot", true, [way("github-copilot", "GitHub Copilot", "device")]),
+	provider("zai", "Z.AI (GLM Coding Plan)", true, [way("zai", "Z.AI (GLM Coding Plan · API key)", "key")]),
 	provider("google-ai-ultra", "Sign in with Google (AI Ultra)", true, [
 		way("google-ai-ultra", "Sign in with Google (AI Ultra)", "steps"),
 	]),
 	provider("deepseek", "DeepSeek", false, [way("deepseek", "DeepSeek", "key")]),
+	provider("alibaba-coding-plan", "Alibaba Coding Plan", true, [
+		way("alibaba-coding-plan", "Alibaba Coding Plan", "steps"),
+	]),
+	provider("kiro", "Kiro", false, [way("kiro", "Kiro", "device")], {
+		others: [way("kiro-github", "Kiro", "device"), way("kiro-company", "Kiro", "steps")],
+	}),
 	provider("google", "Gemini API key", false, [way("google", "Gemini API key", "key")]),
 	provider("qwen-portal", "Qwen Portal", false, [
 		way("qwen-portal", "Qwen Portal", "key", { warning: "Qwen may close an account used from a server." }),
@@ -186,7 +189,7 @@ export const SIGN_INS = {
 	contacting: signing(),
 	browser: signing(browser, { listening: true }),
 	"browser-not-listening": signing(browser),
-	"paste-only": signing({ way: "zai-coding-plan", provider: "zai", show: page(), paste: true }),
+	"paste-only": signing({ way: "gitlab-duo-agent", provider: "gitlab-duo-agent", show: page(), paste: true }),
 	device: signing({
 		way: "openai-codex-device",
 		provider: "openai-codex",
@@ -213,6 +216,18 @@ export const SIGN_INS = {
 	cancelled: signing({ status: "cancelled" }),
 	expired: signing({ status: "expired" }),
 	refused: signing({ status: "failed", error: "Token exchange failed: 400 access_denied" }),
+	"other-account": signing({ status: "failed", error: "other_account", replaces: "a1" }),
+	kiro: signing({ way: "kiro", provider: "kiro", show: page({ code: "VERA-0007" }) }),
+	region: signing({
+		way: "alibaba-coding-plan",
+		provider: "alibaba-coding-plan",
+		ask: {
+			message: "Select Alibaba Coding Plan endpoint: 1=International (default), 2=China, 3=Custom — enter 1, 2, or 3",
+			placeholder: "1",
+			allowEmpty: null,
+			secret: false,
+		},
+	}),
 	interrupted: signing({ status: "failed", error: "interrupted" }),
 	again: signing({ ...browser, provider: "openai-codex", way: "openai-codex", replaces: "a3" }),
 };

@@ -34,13 +34,16 @@ const expiry = (expires: number) => (expires > 0 && expires < 10_000_000_000 ? e
 const renewable = (provider: string, credential: AuthCredential) =>
 	credential.type === "oauth" && !!credential.refresh && !!getProviderDefinition(provider)?.refreshToken;
 
+/** omp makes up their account id at every sign-in: it says nothing of whose it is. */
+const NAMELESS: Record<string, true> = { kiro: true };
+
 export function facts(provider: string, credential: AuthCredential): Facts {
 	if (credential.type === "api_key") return {};
 	const expires = expiry(credential.expires);
 	const ends = expires > 0 && expires < Date.now() + YEARS_50;
 	const renews = renewable(provider, credential);
 	return {
-		who: credential.email ?? credential.accountId,
+		who: credential.email ?? (NAMELESS[provider] ? undefined : credential.accountId),
 		renew_at: renews && ends ? Math.round(expires - oauthRefreshSkewMs(provider)) : undefined,
 		ends_at: credential.refreshExpires ?? (!renews && ends ? Math.round(expires) : undefined),
 	};
