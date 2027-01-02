@@ -61,8 +61,11 @@ pub struct ModelProvider {
     pub name: String,
     /// Paid by a plan with a limit of its own, and not by use.
     pub plan: bool,
-    /// The first is the one to offer. Empty when unavailable.
+    /// The first is the one used; the next takes its place only where it cannot work. Empty when unavailable.
     pub ways: Vec<ModelWay>,
+    /// For an account of another kind, offered to who cannot get in with the first.
+    #[serde(default)]
+    pub others: Vec<ModelWay>,
     #[serde(default)]
     pub unavailable: Option<Unavailable>,
     #[serde(default)]

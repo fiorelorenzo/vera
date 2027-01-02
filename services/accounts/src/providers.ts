@@ -45,8 +45,10 @@ export type Provider = {
 	name: string;
 	/** Paid by a plan that has a limit of its own, and not by use. */
 	plan: boolean;
-	/** The first is the one to offer; one that needs a setting comes last. Empty when unavailable. */
+	/** The first is the one used; another takes its place only where it cannot work. Empty when unavailable. */
 	ways: Way[];
+	/** For an account of another kind, offered to who cannot get in with the first. */
+	others: Way[];
 	unavailable?: Unavailable | undefined;
 };
 
@@ -95,6 +97,46 @@ export const STOPPED: Record<string, Unavailable["code"]> = {
 /** ChatGPT's code works only for who switched it on in its security settings, and most have not. */
 export const SETTINGS: Record<string, string> = { "openai-codex-device": "chatgpt_device_code" };
 
+/**
+ * Where omp has several sign-ins for one account, the one we use, followed by those that take its place only where it
+ * cannot work. The person never chooses; why each is chosen is in the README. An account connected with a way that is
+ * not here goes on working: it is renewed by its provider, not by its way.
+ */
+export const CHOSEN: Record<string, readonly string[]> = {
+	anthropic: ["anthropic"],
+	// The page needs this device to hear the browser come back; the code does not, and needs a setting of ChatGPT.
+	"openai-codex": ["openai-codex", "openai-codex-device"],
+	devin: ["devin"],
+	zai: ["zai"],
+};
+
+/**
+ * Accounts of another kind at the same provider, by the provider omp stores them under. They are never a choice before:
+ * the sign-in offers them to who cannot get in with the first.
+ */
+export const OTHERS: Record<string, readonly string[]> = {
+	devin: ["devin-windsurf"],
+	kiro: ["kiro-github", "kiro-builder", "kiro-company", "kiro-key"],
+};
+
+/** `pi-ai` asks it in these words. */
+const KIRO_METHOD = /^Select Kiro login method/;
+
+/**
+ * Questions of a sign-in that the person is not asked: a choice of method that we make, or one with a single answer
+ * here. An id that is not a sign-in of omp is the one named by `of` with that question answered otherwise.
+ */
+export const SETTLED: Record<string, { of?: string; way: Way["way"]; asks: RegExp; answer: string }> = {
+	// A company's own GitHub is an address the service refuses anyway.
+	"github-copilot": { way: "device", asks: /^GitHub Enterprise URL/, answer: "" },
+	// Kiro's own page takes only the kind of account the sign-in was started for.
+	kiro: { way: "device", asks: KIRO_METHOD, answer: "google" },
+	"kiro-github": { of: "kiro", way: "device", asks: KIRO_METHOD, answer: "github" },
+	"kiro-builder": { of: "kiro", way: "device", asks: KIRO_METHOD, answer: "builder" },
+	"kiro-company": { of: "kiro", way: "steps", asks: KIRO_METHOD, answer: "idc" },
+	"kiro-key": { of: "kiro", way: "key", asks: KIRO_METHOD, answer: "api" },
+};
+
 const models = (id: string) => (getBundledModels(id as never) ?? []) as { baseUrl: string }[];
 
 /** omp takes a key for it from the environment and has no sign-in of it: the key is asked for here. */
@@ -125,7 +167,10 @@ function unavailable(policy: CompiledAuthProvider): Unavailable | undefined {
 	if (!keyOnly(policy.id)) return { code: "needs_address" };
 }
 
-function way(policy: CompiledAuthProvider): Way {
+/** The sign-in of omp that the way `id` runs. */
+export const signInOf = (id: string) => SETTLED[id]?.of ?? id;
+
+function way(policy: CompiledAuthProvider, id = policy.id): Way {
 	const login = policy.login;
 	let kind: Way["way"] = "key";
 	if (login?.kind === "oauth-code") {
@@ -134,11 +179,11 @@ function way(policy: CompiledAuthProvider): Way {
 	} else if (login?.kind === "device-code" || policy.id === "openai-codex-device") kind = "device";
 	else if (login?.kind === "custom") kind = "steps";
 	return {
-		id: policy.id,
+		id,
 		name: policy.name,
-		way: kind,
+		way: SETTLED[id]?.way ?? kind,
 		warning: loginRiskWarning(policy.id),
-		setting: SETTINGS[policy.id],
+		setting: SETTINGS[id],
 	};
 }
 
@@ -152,14 +197,16 @@ export function providers(): Provider[] {
 	return [...grouped].map(([provider, policies]) => {
 		const primary = policies.find((policy) => policy.id === provider) ?? policies[0]!;
 		const usable = policies.filter((policy) => !unavailable(policy));
-		usable.sort(
-			(a, b) => Number(a.id in SETTINGS) - Number(b.id in SETTINGS) || Number(a !== primary) - Number(b !== primary),
-		);
+		// One way, also where omp gains a second before a choice is written: a test then asks for it.
+		const chosen = CHOSEN[provider]?.map((id) => usable.find((policy) => policy.id === id)!) ?? [
+			...(usable.includes(primary) ? [primary] : usable.slice(0, 1)),
+		];
 		return {
 			provider,
 			name: primary.name,
 			plan: PLANS[provider] ?? !!primary.loginSubscription,
-			ways: usable.map(way),
+			ways: chosen.map((policy) => way(policy)),
+			others: (OTHERS[provider] ?? []).map((id) => way(authPolicyFor(signInOf(id))!, id)),
 			unavailable: usable.length ? undefined : unavailable(primary),
 		};
 	});
@@ -167,7 +214,7 @@ export function providers(): Provider[] {
 
 /** The sign-in named `id` and where omp stores what it gives, when a person can start it. */
 export function findWay(id: string): { provider: string; way: Way } | undefined {
-	const policy = authPolicyFor(id);
-	if (!policy || unavailable(policy) || (providerListedFrom(id) ?? 0) > Date.now()) return;
-	return { provider: policy.storeAs ?? policy.id, way: way(policy) };
+	const policy = authPolicyFor(signInOf(id));
+	if (!policy || unavailable(policy) || (providerListedFrom(policy.id) ?? 0) > Date.now()) return;
+	return { provider: policy.storeAs ?? policy.id, way: way(policy, id) };
 }
