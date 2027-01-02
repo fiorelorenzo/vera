@@ -60,7 +60,7 @@ The app is Tauri and React; the server and the runner are Rust. The server keeps
 
 An agent that runs commands can do harm, so:
 
-- On macOS and Linux each job runs inside a wall made by the system. It reads its own folder and the programs it needs, not your other files, and reaches other programs of that computer or your local network only with a yes (in Yolo mode the opening is recorded, not asked). Windows is not supported yet as a computer for agents.
+- On macOS and Linux each job runs inside a wall made by the system. It reads its own folder and the programs it needs, not your other files, and reaches other programs of that computer or your local network only with a yes (in Yolo mode they open without asking, and it is recorded). Vera's own server and services there are closed to it in every mode. Windows is not supported yet as a computer for agents.
 - The internet is open to a job, so what it can read it can also send. Permission modes lower that risk and do not remove it.
 - The keys of your model accounts are sealed on the server and never enter a job.
 - Conversations are stored on the server that you or your team run. They are not end-to-end encrypted.

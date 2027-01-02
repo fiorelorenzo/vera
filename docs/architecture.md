@@ -33,8 +33,8 @@ As of 2 January 2027, on `main`. There are no releases.
 
 | State | Parts |
 | -- | -- |
-| Built | Server with accounts, invitations, passkeys, devices and recovery; the ordered event log with row-level security; the vault, with its master key in a file; sign-in to the providers of omp that a server can hold; the runner joined to a server on macOS and Linux, behind a wall; omp 19.9.1; permission modes; the desktop app (getting in, Today, chats and jobs, steps, permissions and questions, search, devices, model accounts, new agent); install, update and removal on one Mac, with an optional signature; `vera-line` for development |
-| Being built | A live first screen; animated waiting; a model for each kind of work; Vera's own server and services closed to jobs |
+| Built | Server with accounts, invitations, passkeys, devices and recovery; the ordered event log with row-level security; the vault, with its master key in a file; sign-in to the providers of omp that a server can hold; the runner joined to a server on macOS and Linux, behind a wall that keeps Vera's own server and services out of reach; omp 19.9.1; permission modes; the desktop app (getting in, Today, chats and jobs, steps, permissions and questions, search, devices, model accounts, new agent); install, update and removal on one Mac, with an optional signature; `vera-line` for development |
+| Being built | A live first screen; animated waiting; a model for each kind of work |
 | Not built | Making an account inside the app with Google or a code by mail, using a Mac without an account, and the new way back in (decided on 2 January); hosting on Azure, cloud computers and the agent's browser (tried in `spikes/` only), the app on a phone as a product, a wall on Windows, the settings pages beyond those named above, mini apps, the assistant's connections to mail and calendar, team screens, projects and cards, signed downloads |
 
 ## Principles
@@ -217,10 +217,10 @@ None of this has run on Azure yet. Time to wake, cost of a sleeping machine and 
 
 ### What a job reaches and asks
 
-* A job runs behind a wall that opens what it needs: its folder, the programs of the system and the internet. This computer and the local network are asked of the person, except in Yolo, where the opening is recorded. The ports of mail are asked. Windows is not supported yet as a computer for agents.
+* A job runs behind a wall that opens what it needs: its folder, the programs of the system and the internet. This computer and the local network are asked of the person, except in Yolo, where they open without asking and it is recorded. The ports of mail are asked. Windows is not supported yet as a computer for agents.
 * A conversation is in Auto, Yolo or Ask. Rules in code pass what only reads or edits in the folder; in Auto a small model of the person's accounts looks at the rest; messages, payments and publications are asked. None of this is a guarantee: a send hidden in a project's own scripts can pass.
 * Nothing about folders is needed to start. A folder of the person's is shared by a command on that computer. A git project is worked on in a copy and comes back as commits; another folder is worked in directly.
-* Keeping Vera's own server and services out of a job's reach is being built.
+* Vera's own server and services on the computer are never reached, in any mode, on macOS and Linux.
 
 What each system holds is in the documentation of `vera-runner`, and the summary in [safety and privacy](safety.md).
 

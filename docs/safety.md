@@ -11,7 +11,8 @@ On macOS (Seatbelt) and Linux (bubblewrap) every process of a job runs behind a 
 | Reads | The system's programs and libraries, the programs on your `PATH` and in the usual toolchain folders of your home, the folder of the job, folders you chose to share. Not the rest of your files; on macOS it can still ask for their names, sizes and dates |
 | Writes | The folder of the job, and its own session, cache and temporary folders |
 | Internet | Open by default. The ports of mail are asked |
-| This computer and its local network | Asked first in Auto and Ask. Opened and recorded in Yolo |
+| This computer and its local network | Asked first in Auto and Ask. Yolo opens them without asking and records it: other programs on this computer and the devices of the network, not the ports of mail |
+| Vera's own server and services on this computer | Never, in any mode and with any yes |
 | A git project | The job works on a copy made from the last commit, and its commits come back on a branch. It can read the whole history of the repository, stashes and other branches too |
 
 By default an agent works in `~/Vera`. A folder of yours is opened to it only by your choice on that computer; in a folder that is not a git project, it works on the files themselves.
@@ -30,7 +31,7 @@ A conversation has one of three modes. Your default is chosen in settings.
 
 Auto and Yolo lower the risk and guarantee nothing: a send hidden deep in a project's own scripts can pass. Use Yolo on your own projects, not on code from strangers. The rules and what was measured are in [the permissions notes](../crates/runner/src/permission/README.md).
 
-An agent that reads a page with hidden orders could send out whatever the job can read, because the internet is open. The wall itself does not let it read your model keys or your other folders. A service on this computer or your network could: Auto and Ask ask before reaching one, Yolo does not. Vera's own server is not yet closed to jobs.
+An agent that reads a page with hidden orders could send out whatever the job can read, because the internet is open. The wall itself does not let it read your model keys or your other folders. A service on this computer or your network could: Auto and Ask ask before reaching one, Yolo does not. Vera's own server and services on the computer are closed to jobs in every mode, on macOS and Linux. That does not hold for a server reached through another program that forwards to it, or a service the install did not declare.
 
 ## Keys and accounts
 
