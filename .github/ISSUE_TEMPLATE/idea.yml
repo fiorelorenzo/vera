@@ -1,0 +1,15 @@
+name: Idea or question
+description: Something Vera should do, or something unclear
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you are trying to do
+      description: The job to be done says more than the feature.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like to see

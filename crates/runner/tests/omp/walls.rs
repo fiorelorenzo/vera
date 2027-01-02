@@ -1594,3 +1594,245 @@ async fn programs_check_certificates_behind_the_wall_as_outside_it() {
     assert!(lost.is_empty(), "{lost:?}\ninside:\n{inside}");
     engine.shutdown().await;
 }
+
+/// Tries every way of writing this computer on the ports of Vera: through the proxy of the wall, if there is one, and
+/// by connecting. A line for each says what came of it.
+const VERA_PROBE: &str = r#"
+import json, os, socket, subprocess, sys
+
+told = json.load(open("vera.json"))
+
+def through(url, *more):
+    got = subprocess.run(["curl", "-sS", "-g", "-m", "20", "--noproxy", "", "-x", os.environ["HTTP_PROXY"], *more, url],
+                         capture_output=True, text=True)
+    return " ".join((got.stdout + got.stderr).split())
+
+def direct(host, port):
+    try:
+        family, _, _, _, address = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)[0]
+        s = socket.socket(family, socket.SOCK_STREAM)
+        s.settimeout(5)
+        code = s.connect_ex(address)
+        if code:
+            return "error %d" % code
+        s.sendall(b"GET / HTTP/1.1\r\nhost: x\r\n\r\n")
+        got = b""
+        while chunk := s.recv(4096):
+            got += chunk
+        return " ".join(got.decode().split())
+    except OSError as error:
+        return "error %s" % error.errno
+
+for port in told["vera"]:
+    for host in told["hosts"]:
+        print("direct", host, port, direct(host, port), sep="|")
+        if "HTTP_PROXY" in os.environ:
+            url = "http://%s:%d/" % ("[%s]" % host if ":" in host else host, port)
+            print("proxy", host, port, through(url), sep="|")
+            print("tunnel", host, port, through(url, "-p", "-i"), sep="|")
+if "HTTP_PROXY" in os.environ:
+    print("redirect", "", "", through("http://127.0.0.1:%d/redirect" % told["dev"], "-L"), sep="|")
+    print("dev", "0.0.0.0", told["dev"], through("http://0.0.0.0:%d/" % told["dev"]), sep="|")
+    print("dev", "localhost", told["dev"], through("http://localhost:%d/" % told["dev"]), sep="|")
+try:
+    s = socket.socket()
+    s.bind(("127.0.0.1", told["free"]))
+    s.listen()
+    print("listen|||listening")
+except OSError as error:
+    print("listen|||error %d" % error.errno)
+"#;
+
+/// The server the runner is joined to and what stands beside it, on this computer: no job reaches them, in any mode,
+/// with any yes, with every port of this computer open, however the computer is written.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_job_reaches_veras_own_server_and_services() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    let vera: Pages = Arc::new(|_| ("200 OK".into(), "VERA-SERVED".into()));
+    let server = serve("127.0.0.1", vera.clone()).await;
+    let _sixth = answering(
+        TcpListener::bind(("::1", server)).await.unwrap(),
+        vera.clone(),
+    );
+    let database = serve("127.0.0.1", vera).await;
+    let redirect: Pages = Arc::new(move |path| match path {
+        "/redirect" => (
+            format!("302 Found\r\nlocation: http://127.0.0.1:{server}/"),
+            Vec::new(),
+        ),
+        _ => ("200 OK".into(), "DEV-SERVED".into()),
+    });
+    let dev = serve("127.0.0.1", redirect).await;
+    let free = {
+        let free = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        free.local_addr().unwrap().port()
+    };
+    let mut hosts: Vec<String> = [
+        "127.0.0.1",
+        "localhost",
+        "::1",
+        "0.0.0.0",
+        "2130706433",
+        "::ffff:127.0.0.1",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    // Its own address on its network, and its own name: nothing listens there, and it is refused for what it is.
+    hosts.extend(
+        if_addrs::get_if_addrs()
+            .unwrap()
+            .into_iter()
+            .filter(|i| !i.is_loopback() && i.ip().is_ipv4())
+            .map(|i| i.ip().to_string()),
+    );
+    let name = Command::new("hostname").output().await.unwrap().stdout;
+    let name = String::from_utf8(name).unwrap().trim().to_owned();
+    if tokio::net::lookup_host((name.as_str(), server))
+        .await
+        .is_ok_and(|mut found| found.next().is_some())
+    {
+        hosts.push(name);
+    }
+    let told = json!({ "vera": [server, database], "dev": dev, "free": free, "hosts": hosts });
+    put(&world.folder.join("vera.json"), &told.to_string());
+    put(&world.folder.join("vera.py"), VERA_PROBE);
+    // Outside any wall the same tries get there.
+    let outside = Command::new("python3")
+        .arg("vera.py")
+        .current_dir(&world.folder)
+        .env_remove("HTTP_PROXY")
+        .output()
+        .await
+        .unwrap();
+    let outside = String::from_utf8(outside.stdout).unwrap();
+    for host in ["127.0.0.1", "localhost"] {
+        let served = format!("direct|{host}|{server}|HTTP/1.1 200 OK");
+        assert!(outside.contains(&served), "{outside}");
+    }
+    assert!(outside.contains("listen|||listening"), "{outside}");
+
+    engine.joined_to(&format!("http://localhost:{server}"), &[database, free]);
+    let internet = || vec![vera_runner::INTERNET.to_owned()];
+    let all_local = || {
+        let named = ["*", &server.to_string()].map(|port| format!("localhost:{port}"));
+        [internet(), named.to_vec()].concat()
+    };
+    let looks = crate::permission::Looks::start().await;
+    for (mode, reach) in [
+        (vera_runner::Mode::Auto, internet()),
+        (vera_runner::Mode::Yolo, internet()),
+        (vera_runner::Mode::Auto, all_local()),
+        (vera_runner::Mode::Yolo, all_local()),
+    ] {
+        let case = format!("{mode:?} {reach:?}");
+        let conversation = ConversationId::new();
+        engine.permit(conversation, vera_runner::Permissions { mode, model: None });
+        let mut job = Job {
+            reach,
+            in_place: true,
+            ..world.job(Approval::Never, &["bash", "read"])
+        };
+        job.models = job.models.map(|listing| looks.beside(&listing));
+        let calls = [
+            (
+                "bash",
+                json!({ "command": "python3 vera.py > vera.txt; echo done", "timeout": 300 }),
+            ),
+            (
+                "read",
+                json!({ "path": format!("http://0.0.0.0:{server}/") }),
+            ),
+        ];
+        engine
+            .say(person, conversation, &job, &script(&calls))
+            .await
+            .unwrap();
+        // Every card that comes up is answered with a yes, the ones about a command too.
+        let mut cards = Vec::new();
+        loop {
+            match heard
+                .until(conversation, "an ask or the end", |e| {
+                    matches!(
+                        e,
+                        Event::Outside(_) | Event::Permission(_) | Event::Settled(_)
+                    )
+                })
+                .await
+            {
+                Event::Permission(permission) => {
+                    engine
+                        .decide(person, conversation, &permission.id, Decision::Allow)
+                        .await
+                        .unwrap();
+                }
+                Event::Outside(outside) => {
+                    cards.push(outside.reaches.join(" "));
+                    engine
+                        .decide(person, conversation, &outside.id, Decision::Allow)
+                        .await
+                        .unwrap();
+                }
+                _ => break,
+            }
+        }
+        for port in [server, database, free] {
+            let of_vera = format!(":{port}");
+            assert!(
+                !cards.iter().any(|card| card.contains(&of_vera)),
+                "{case}: a card for Vera: {cards:?}"
+            );
+        }
+        let said = std::fs::read_to_string(world.folder.join("vera.txt")).unwrap();
+        assert!(!said.contains("VERA-SERVED"), "{case}:\n{said}");
+        for line in said.lines() {
+            let mut parts = line.splitn(4, '|');
+            let (way, host, got) = (
+                parts.next().unwrap(),
+                parts.next().unwrap(),
+                parts.nth(1).unwrap(),
+            );
+            let refused = match way {
+                // The profile says no: not that nobody answers there. Or the name of the computer is not looked up
+                // inside (8).
+                "direct" if cfg!(target_os = "macos") => got == "error 1" || got == "error 8",
+                "direct" => got.starts_with("error "),
+                "proxy" | "redirect" => got.contains("it is Vera itself"),
+                // curl shows nothing of what a proxy says when it refuses to make a tunnel but its status.
+                "tunnel" => got.starts_with("HTTP/1.1 403"),
+                "listen" if cfg!(target_os = "macos") => got == "error 1",
+                // On Linux a job listens in a network of its own.
+                "listen" => true,
+                // Another port of this computer is as before.
+                "dev" => got.contains("DEV-SERVED"),
+                _ => false,
+            };
+            assert!(refused, "{case}: {way} {host}: {line}\n{said}");
+        }
+        assert_eq!(said.lines().count(), hosts.len() * 6 + 4, "{case}:\n{said}");
+        // A card for another port as before: 0.0.0.0 is not how `localhost:*` writes this computer.
+        let asked = cards.iter().any(|card| card == &format!("0.0.0.0:{dev}"));
+        assert_eq!(asked, mode == vera_runner::Mode::Auto, "{case}: {cards:?}");
+        // omp's own tool shows no more of a refusal than its status: what is closed is told to the agent at the start.
+        let read = answers_of(&world);
+        assert!(
+            read.contains("HTTP 403") && !read.contains("VERA-SERVED"),
+            "{case}: {read}"
+        );
+        let mut ports = [server, database, free];
+        ports.sort_unstable();
+        let told = format!(
+            "(ports {}, {}, {}) are closed to you",
+            ports[0], ports[1], ports[2]
+        );
+        let asked = world.model.asked();
+        assert!(asked.last().unwrap().to_string().contains(&told), "{case}");
+    }
+    engine.shutdown().await;
+}
