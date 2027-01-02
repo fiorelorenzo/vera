@@ -107,7 +107,14 @@ async fn a_new_phone_reads_at_once_and_opens_the_rest_after_the_yes_of_the_old_o
     let mut shown = kit::Held::default();
     shown.follow(&mut beside, written, |c| c.last() >= 1).await;
     assert_eq!(shown.texts(), ["Preventivo per Paolo Greco"]);
-    // The line refuses it what only a trusted device does.
+    // What it has read stays new elsewhere: it marks nothing as read, and is not told off for trying.
+    let seen = || FromDevice::Seen {
+        conversation: written,
+        action: ActionId::new(),
+        n: i64::MAX,
+    };
+    handset.send(&seen()).await;
+    // The line refuses it what only a trusted device does. Said after what it sent before was dealt with.
     handset
         .send(&FromDevice::SetMode {
             conversation: written,
@@ -117,6 +124,24 @@ async fn a_new_phone_reads_at_once_and_opens_the_rest_after_the_yes_of_the_old_o
         })
         .await;
     assert_eq!(handset.refusal().await, Refusal::Held);
+    let mut db = world.t.place.connect().await.unwrap();
+    let read = "select count(*) from seen";
+    let marked: i64 = sqlx::query_scalar(read).fetch_one(&mut db).await.unwrap();
+    assert_eq!(marked, 0, "a held device marked it as read");
+    // The device of before does.
+    beside.send(&seen()).await;
+    time::timeout(Duration::from_secs(5), async {
+        while sqlx::query_scalar::<_, i64>(read)
+            .fetch_one(&mut db)
+            .await
+            .unwrap()
+            == 0
+        {
+            time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("nothing is marked as read by anybody");
     // A fingerprint added on the computer is said on the phone, and not on the computer that added it.
     let browser = world.browser.person().await;
     world.finger(&desk.token, &browser).await;
