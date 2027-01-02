@@ -1,5 +1,5 @@
 import { type Account, type Failure, openWays, account as readAccount } from "@vera/client";
-import { Button, Icon, Notice, plural, useWords, words } from "@vera/ui";
+import { Button, Icon, Notice, plural, Skeleton, useWaiting, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import { AccountOffer, accountless } from "./account";
 import { failureOf, failures } from "./failures";
@@ -52,6 +52,7 @@ export function Ways() {
 	const [account, setAccount] = useState<Account>();
 	const [failed, setFailed] = useState<Failure>();
 	const [opening, setOpening] = useState(false);
+	const reading = useWaiting(!account && !failed);
 
 	const load = useCallback(() => {
 		readAccount().then(
@@ -84,8 +85,8 @@ export function Ways() {
 					{said[failed]}
 				</Notice>
 			)}
-			{!account && !failed && <p className={look.loading}>{say.loading}</p>}
-			{account && (
+			{reading && <Skeleton of="lines" label={say.loading} long={{ action: { label: say.retry, onAct: load } }} />}
+			{!reading && account && (
 				<dl>
 					<dt>{say.name}</dt>
 					<dd>{account.name}</dd>

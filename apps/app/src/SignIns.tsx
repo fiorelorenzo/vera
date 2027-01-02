@@ -6,7 +6,7 @@ import {
 	type SigningIn,
 	tellModelSignIn,
 } from "@vera/client";
-import { announce, Button, Field, Icon, IconButton, Notice, useWords, words } from "@vera/ui";
+import { announce, Button, Field, Icon, IconButton, Notice, useWaiting, useWords, Waiting, words } from "@vera/ui";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
 import look from "./Models.module.css";
@@ -15,9 +15,9 @@ const all = words({
 	it: {
 		again: "Nuovo accesso",
 		offline: "Il server non risponde: riprovo appena torna.",
-		contacting: "Contatto il fornitore…",
+		contacting: "Contatto il fornitore",
 		slow: "Ci sta mettendo più del solito.",
-		checking: "Controllo…",
+		checking: "Controllo",
 		open: "Apri la pagina di accesso",
 		openShort: "Apri",
 		copyLink: "Copia l'indirizzo della pagina",
@@ -25,7 +25,7 @@ const all = words({
 		copyCode: "Copia il codice",
 		copied: "Copiato.",
 		notCopied: "Non è stato possibile copiare.",
-		waiting: "Aspetto la tua conferma sulla pagina…",
+		waiting: "Aspetto la tua conferma sulla pagina",
 		comeBack: "Quando hai confermato, torna qui: il collegamento si completa da solo.",
 		notLoading: "Quando hai confermato, la pagina può non caricarsi: copia il suo indirizzo e incollalo qui.",
 		pasteFallback: "Se non si completa da solo, copia l'indirizzo della pagina dove il browser si è fermato.",
@@ -62,9 +62,9 @@ const all = words({
 	en: {
 		again: "Signing in again",
 		offline: "The server does not answer: trying again as soon as it does.",
-		contacting: "Contacting the provider…",
+		contacting: "Contacting the provider",
 		slow: "This is taking longer than usual.",
-		checking: "Checking…",
+		checking: "Checking",
 		open: "Open the sign-in page",
 		openShort: "Open",
 		copyLink: "Copy the page's address",
@@ -72,7 +72,7 @@ const all = words({
 		copyCode: "Copy the code",
 		copied: "Copied.",
 		notCopied: "It could not be copied.",
-		waiting: "Waiting for you to confirm on the page…",
+		waiting: "Waiting for you to confirm on the page",
 		comeBack: "Once you have confirmed, come back here: the connection completes by itself.",
 		notLoading: "Once you have confirmed, the page may not load: copy its address and paste it here.",
 		pasteFallback: "If it does not complete by itself, copy the address of the page where the browser stopped.",
@@ -168,7 +168,6 @@ export function SignIn({
 	const code = show?.code;
 	const title = `sign-in-${id}`;
 	const heading = useRef<HTMLHeadingElement>(null);
-	const [slow, setSlow] = useState(false);
 	/** What could not be done about it. */
 	const [failed, setFailed] = useState<string>();
 	const [copied, setCopied] = useState<string>();
@@ -177,12 +176,7 @@ export function SignIn({
 		if (focus) heading.current?.focus();
 	}, [focus]);
 	const contacting = status === "working" && !show && !ask;
-	useEffect(() => {
-		setSlow(false);
-		if (!contacting) return;
-		const timer = window.setTimeout(() => setSlow(true), SLOW_MS);
-		return () => window.clearTimeout(timer);
-	}, [contacting]);
+	const reaching = useWaiting(contacting);
 
 	const ended =
 		status === "connected"
@@ -247,12 +241,8 @@ export function SignIn({
 			{status === "working" && (
 				<>
 					{way?.setting && <SettingNote setting={way.setting} />}
-					{contacting && (
-						<p>
-							{say.contacting} {slow && say.slow}
-						</p>
-					)}
-					{show && (
+					{reaching && <Waiting long={{ after: SLOW_MS, words: say.slow }}>{say.contacting}</Waiting>}
+					{!reaching && show && (
 						<>
 							{code && (
 								<>
@@ -283,7 +273,13 @@ export function SignIn({
 									{say.says} <span lang="en">{show.instructions}</span>
 								</p>
 							)}
-							{show.returns_to && <p>{listening ? say.comeBack : say.notLoading}</p>}
+							{show.returns_to &&
+								(listening ? (
+									// The provider's page is the person's to finish: nothing says it is taking long.
+									<Waiting long={false}>{say.comeBack}</Waiting>
+								) : (
+									<p>{say.notLoading}</p>
+								))}
 						</>
 					)}
 					{rejected && (
@@ -300,7 +296,7 @@ export function SignIn({
 							attempt={attempt}
 						/>
 					) : (
-						show && <p className={look.quiet}>{code ? say.waiting : say.checking}</p>
+						!reaching && show && <Waiting long={false}>{code ? say.waiting : say.checking}</Waiting>
 					)}
 				</>
 			)}
@@ -385,18 +381,21 @@ function Question({
 function Paste({ id, hint, attempt }: { id: string; hint: string | undefined; attempt: Attempt }) {
 	const say = useWords(all);
 	const [typed, setTyped] = useState("");
+	const [busy, setBusy] = useState(false);
 	const send = async (event: FormEvent) => {
 		event.preventDefault();
 		const given = typed.trim();
-		if (!given) return;
+		if (!given || busy) return;
+		setBusy(true);
 		setTyped("");
 		await attempt(tellModelSignIn(id, { paste: given }));
+		setBusy(false);
 	};
 	return (
 		<form className={look.form} onSubmit={send}>
 			{hint && <p>{hint}</p>}
 			<Field label={say.pasted} value={typed} onChange={setTyped} spellCheck={false} autoCapitalize="off" />
-			<Button type="submit" disabled={!typed.trim()}>
+			<Button type="submit" busy={busy} disabled={!busy && !typed.trim()}>
 				{say.confirm}
 			</Button>
 		</form>

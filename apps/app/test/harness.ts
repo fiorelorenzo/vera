@@ -250,6 +250,8 @@ export type Shown = {
 	width?: number;
 	height?: number;
 	phone?: boolean;
+	/** What says that the page has something to show, where that is not the app. */
+	ready?: string;
 	/** Done to the page before it loads. */
 	before?(page: Page): Promise<void>;
 };
@@ -277,7 +279,7 @@ export async function open(seed: Seeded = { state: world() }, shown: Shown = {})
 	);
 	await shown.before?.(page);
 	await page.goto(address, { waitUntil: "networkidle0" });
-	await page.waitForSelector("main");
+	await page.waitForSelector(shown.ready ?? "main");
 	await page.evaluate(() => document.fonts.ready.then(() => {}));
 	return Object.assign(page, {
 		errors,

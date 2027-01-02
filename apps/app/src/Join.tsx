@@ -42,14 +42,15 @@ export function Join() {
 	const [asking, setAsking] = useState<JoinAsking>();
 	const [joined, setJoined] = useState<string>();
 	const [failed, setFailed] = useState<Failure>();
-	const [busy, setBusy] = useState(false);
+	/** What is going on: the code being looked up, or the yes or no being said. */
+	const [busy, setBusy] = useState<"look" | "yes" | "no">();
 	/** "No" came after the request was over, one way or the other. */
 	const [closed, setClosed] = useState(false);
 	const wrong = failed === "expired" ? say.wrong : undefined;
 	const find = async (event: FormEvent) => {
 		event.preventDefault();
 		if (!code.trim() || busy) return;
-		setBusy(true);
+		setBusy("look");
 		setFailed(undefined);
 		setJoined(undefined);
 		setClosed(false);
@@ -60,10 +61,10 @@ export function Join() {
 			setFailed(why);
 			announce(why === "expired" ? say.wrong : said[why]);
 		}
-		setBusy(false);
+		setBusy(undefined);
 	};
 	const refuse = async (asking: JoinAsking) => {
-		setBusy(true);
+		setBusy("no");
 		setFailed(undefined);
 		try {
 			await refuseComputer(asking.request);
@@ -79,10 +80,10 @@ export function Join() {
 				setCode("");
 			} else setFailed(why);
 		}
-		setBusy(false);
+		setBusy(undefined);
 	};
 	const approve = async (asking: JoinAsking) => {
-		setBusy(true);
+		setBusy("yes");
 		try {
 			const { name } = await approveComputer(asking.request);
 			setJoined(name);
@@ -92,7 +93,7 @@ export function Join() {
 			setFailed(failureOf(error));
 		}
 		setAsking(undefined);
-		setBusy(false);
+		setBusy(undefined);
 	};
 
 	return (
@@ -103,7 +104,7 @@ export function Join() {
 					asking={asking}
 					yes={say.yes}
 					no={say.no}
-					busy={busy}
+					busy={busy === "look" ? undefined : busy}
 					onYes={() => approve(asking)}
 					onNo={() => refuse(asking)}
 					level={4}
@@ -120,7 +121,7 @@ export function Join() {
 						autoCapitalize="characters"
 						spellCheck={false}
 						error={wrong}
-						end={<IconButton type="submit" icon="forward" label={say.look} busy={busy} />}
+						end={<IconButton type="submit" icon="forward" label={say.look} busy={busy === "look"} />}
 					/>
 				</form>
 			)}

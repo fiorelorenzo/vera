@@ -1,7 +1,8 @@
 /// <reference types="node" />
-/* Two promises of the interface, checked on every file of it:
+/* Three promises of the interface, checked on every file of it:
    - no component writes a colour, a size or a duration of its own: they are tokens in `src/tokens.css`;
-   - no component of the product writes a text outside `words`, where a language could lack it.
+   - no component of the product writes a text outside `words`, where a language could lack it;
+   - no component draws a wait of its own: a movement without end belongs to the waits and to the faces.
    `node check.ts` fails and says where. */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -45,6 +46,9 @@ const TOKENS = /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\/\*
 /** Comments are blanked, not cut, so that a fault keeps its line number. A string is left whole, whatever it holds. */
 const withoutComments = (source: string) =>
 	source.replace(TOKENS, (found, string) => (string ? found : found.replace(/[^\n]/g, " ")));
+/** Where something may move without end: the one drawing of every wait, and an agent's face. */
+const ENDLESS = new Set(["packages/ui/src/Waiting.module.css", "packages/ui/src/Face.module.css"]);
+
 const lineAt = (source: string, at: number) => source.slice(0, at).split("\n").length;
 
 /** Where the bracket that opens at `from` closes, strings aside. */
@@ -84,6 +88,8 @@ export function faults(path: string, source: string, defined: ReadonlySet<string
 			const value = declaration[0].slice(declaration[0].indexOf(":") + 1);
 			if (COLOUR.test(value) || NAMED.test(value)) report(declaration.index, "a colour of its own");
 			if (SIZE.test(value)) report(declaration.index, "a size of its own");
+			if (declaration[0].startsWith("animation") && /\binfinite\b/.test(value) && !ENDLESS.has(path))
+				report(declaration.index, "a wait of its own");
 		}
 	} else {
 		search(code, IN_CODE);

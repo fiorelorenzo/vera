@@ -379,7 +379,7 @@ const STATES: Record<string, State> = {
 		seed: { state: models({ accounts: [] }), silent: ["start_model_sign_in"] },
 		async go(page) {
 			await holding(page, "Copilot");
-			await page.waitForSelector("#connect ~ [role=status]");
+			await page.waitForSelector("#connect ~ div [data-wait]");
 		},
 	},
 	"start-refused": {

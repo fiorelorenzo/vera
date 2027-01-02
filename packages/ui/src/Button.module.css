@@ -38,7 +38,7 @@
 	background: var(--surface-2);
 	color: var(--ink);
 }
-.button:disabled {
+.button:disabled:not([data-busy]) {
 	background: var(--surface-3);
 	color: var(--muted);
 	cursor: default;
@@ -51,8 +51,21 @@
 .button[aria-busy="true"]:active {
 	scale: none;
 }
-.button[aria-busy="true"]::after {
-	content: "…";
+/* Holds the mark over the words, which stay where they are, unseen, and keep the size and the name. */
+.button[data-busy] {
+	position: relative;
+}
+.under {
+	display: inline-flex;
+	align-items: center;
+	gap: inherit;
+	opacity: 0;
+}
+.over {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	translate: -50% -50%;
 }
 
 .icon {
@@ -81,7 +94,7 @@
 	background: var(--ink);
 	color: var(--surface);
 }
-.icon:disabled {
+.icon:disabled:not([data-busy]) {
 	color: var(--surface-3);
 	cursor: default;
 }

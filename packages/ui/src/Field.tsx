@@ -132,7 +132,8 @@ export function MessageField({
 	/** It cannot be sent as it is: the note says why. */
 	refused?: boolean;
 	/** Something is going on that can be stopped: the button stays beside Send, whatever is written. */
-	stop?: { label: string; shortcut: string; onStop(): void } | undefined;
+	/** `busy` while it has been asked and not done. */
+	stop?: { label: string; shortcut: string; onStop(): void; busy?: boolean } | undefined;
 }) {
 	const say = useWords(all);
 	const written = value.trim() !== "";
@@ -199,6 +200,7 @@ export function MessageField({
 						label={stop.label}
 						aria-keyshortcuts={stop.shortcut}
 						className={look.stop ?? ""}
+						busy={stop.busy}
 						onClick={stop.onStop}
 					/>
 				)}
@@ -253,7 +255,7 @@ export function MessageField({
 						label={say.send}
 						className={look.send ?? ""}
 						busy={busy}
-						disabled={!written || disabled || refused}
+						disabled={!busy && (!written || disabled || refused)}
 						onClick={send}
 					/>
 				)}

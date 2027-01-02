@@ -70,6 +70,14 @@ test("a link to a part of a page is not a colour", () => {
 	expect(faults("packages/ui/src/A.tsx", '<a href="#add">{say.add}</a>', tokens)).toEqual([]);
 });
 
+test("a movement without end is a wait, and only the one drawing of it may have one", () => {
+	const css = ".a { animation: turn var(--wait-beat) linear infinite; }";
+	expect(faults("apps/app/src/A.module.css", css, new Set(["--wait-beat"]))).toEqual([
+		"apps/app/src/A.module.css:1 a wait of its own",
+	]);
+	expect(faults("packages/ui/src/Waiting.module.css", css, new Set(["--wait-beat"]))).toEqual([]);
+});
+
 test("the interface as it is has no fault", () => {
 	expect(check(fileURLToPath(new URL("../../..", import.meta.url)))).toEqual([]);
 });

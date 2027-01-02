@@ -713,7 +713,7 @@ describe("what appears by itself is told to a screen reader", () => {
 			state: world({ conversations: [{ ...talk("c3", "Lunga"), behind: true }], messages: { c3: [] } }),
 		});
 		await openTalk(page, "Lunga");
-		await announced(page, "Sto recuperando i messaggi…");
+		await announced(page, "Sto recuperando i messaggi");
 		await page.done();
 	}, 30_000);
 });
