@@ -172,9 +172,9 @@ const all = words({
 		stoppedText: "Here are the first three drafts",
 		failedText: "I could not reach the calendar",
 		next: "Next state",
-		hello: "Hello, I am Ada. Shall we try?",
-		tryOne: "An email to write",
-		tryTwo: "The list for the week",
+		hello: "Hello, I am Ada. I can write documents.",
+		tryOne: "Write an email",
+		tryTwo: "Make this week's list",
 	},
 	it: {
 		send: "Invia via mail",
@@ -304,9 +304,9 @@ const all = words({
 		stoppedText: "Ecco le prime tre bozze",
 		failedText: "Non sono riuscito ad aprire il calendario",
 		next: "Stato successivo",
-		hello: "Ciao, sono Ada. Proviamo?",
-		tryOne: "Una mail da scrivere",
-		tryTwo: "La lista della settimana",
+		hello: "Ciao, sono Ada. Posso scrivere documenti.",
+		tryOne: "Scrivi una mail",
+		tryTwo: "Fai la lista della settimana",
 	},
 });
 

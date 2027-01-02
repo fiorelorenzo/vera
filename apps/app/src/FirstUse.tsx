@@ -10,7 +10,7 @@ const all = words({
 		modelsMore: "Collega il tuo piano di Claude o di ChatGPT.",
 		modelsDo: "Apri Modelli e account",
 		agent: "Il tuo primo agente",
-		agentMore: "Vera è pronta: puoi cambiare nome e aspetto.",
+		agentMore: "Vera è già pronta.",
 		agentDo: "Nuovo agente",
 	},
 	en: {
@@ -18,7 +18,7 @@ const all = words({
 		modelsMore: "Connect your Claude or ChatGPT plan.",
 		modelsDo: "Open Models and accounts",
 		agent: "Your first agent",
-		agentMore: "Vera is ready: you can change the name and look.",
+		agentMore: "Vera is ready.",
 		agentDo: "New agent",
 	},
 });

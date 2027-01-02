@@ -98,7 +98,7 @@ describe("before a first answer", () => {
 		]);
 		expect(await violations(page)).toEqual([]);
 		// Something to try is one press: the words leave, and the greeting has done its part.
-		await press(page, "Una mail da scrivere");
+		await press(page, "Scrivi una mail");
 		await page.waitForFunction(() => !document.body.innerText.includes("Ciao, sono Vera."));
 		expect(await calls(page, "retry")).toMatchObject([{ text: expect.stringContaining("preventivo") }]);
 		// Back goes to Today, not to the form.
@@ -153,7 +153,7 @@ describe("before a first answer", () => {
 		await press(page, "Crea Vera");
 		await has(page, "Ciao, sono Vera.");
 		await page.evaluate(() => window.core.connection("offline"));
-		await press(page, "La lista della settimana");
+		await press(page, "Fai la lista della settimana");
 		await page.waitForFunction(() => !document.body.innerText.includes("Ciao, sono Vera."));
 		// Taken back while it waits, as a person does with a message that has not left.
 		await page.evaluate(() => {
@@ -167,7 +167,7 @@ describe("before a first answer", () => {
 			});
 		});
 		await has(page, "Ciao, sono Vera.");
-		await press(page, "La lista della settimana");
+		await press(page, "Fai la lista della settimana");
 		expect(await calls(page, "retry")).toHaveLength(2);
 		await page.done();
 	}, 30_000);
