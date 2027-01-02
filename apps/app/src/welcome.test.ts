@@ -96,11 +96,12 @@ describe("on one's own machine", () => {
 
 	test("after a while says that it does not open and the one thing to do, and still gets there if it does", async () => {
 		// The half minute of waiting, made short.
-		const before = (page: Page) =>
-			page.evaluateOnNewDocument(() => {
+		const before = async (page: Page) => {
+			await page.evaluateOnNewDocument(() => {
 				const real = window.setTimeout;
 				window.setTimeout = ((run: () => void, ms?: number) => real(run, ms === 30_000 ? 50 : ms)) as never;
 			});
+		};
 		const page = await open(out({ is: "starting" }), { before });
 		await title(page, "Vera non si apre");
 		await has(page, "Riavvia il Mac per farla ripartire.");
