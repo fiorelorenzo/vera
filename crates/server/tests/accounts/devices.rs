@@ -58,6 +58,9 @@ fn delicate(other: &str) -> Vec<(&'static str, String)> {
         ("POST", format!("/api/spaces/{any}/invites")),
         ("DELETE", format!("/api/invites/{any}")),
         ("POST", format!("/api/invitation/{invite}")),
+        // Agents work with the person's accounts on their computers.
+        ("POST", "/api/agents".into()),
+        ("PUT", format!("/api/agents/{any}/look")),
     ]
     .into()
 }

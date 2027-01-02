@@ -3,7 +3,7 @@
 
 use crate::{
     App,
-    accounts::{Fail, NOT_ALLOWED, Signed, UNKNOWN},
+    accounts::{Fail, NOT_ALLOWED, Trusted, UNKNOWN},
 };
 use axum::{
     Json, Router,
@@ -34,7 +34,7 @@ fn refused(error: Error) -> Fail {
 /// An agent of the person's own.
 async fn make(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Json(new): Json<NewAgent>,
 ) -> Result<Json<Made>, Fail> {
     let made = app
@@ -48,7 +48,7 @@ async fn make(
 
 async fn look(
     State(app): State<App>,
-    Signed(me): Signed,
+    Trusted(me): Trusted,
     Path(agent): Path<AgentId>,
     Json(new): Json<NewLook>,
 ) -> Result<StatusCode, Fail> {
