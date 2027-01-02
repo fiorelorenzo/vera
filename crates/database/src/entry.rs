@@ -17,6 +17,9 @@ const TRIES: i32 = 5;
 /// Sets of numbers one address is sent in a day, whoever asks and whichever server is asked: the most mails a
 /// stranger can put there, and with [`TRIES`] each at most fifty guesses a day at one mailbox, of a million.
 pub const SETS_A_DAY: i64 = 10;
+/// Sets a person who is in is sent in a day to prove their mailbox again. Counted by account and apart from the ones
+/// above, so that whatever a stranger asks keeps nobody who is in from theirs.
+pub const PROOFS_A_DAY: i64 = 5;
 
 /// Numbers to be mailed, counted already.
 #[derive(Debug)]
@@ -66,13 +69,13 @@ fn six() -> String {
 }
 
 impl Database {
-    /// Six new numbers for `email`, that only `asked_by` may type, in the place of any it asked for before. `session`
-    /// is the device they go with, when a person who is in asked for them. Nothing once the day's mails are used up.
+    /// Six new numbers for `email`, that only `asked_by` may type, in the place of any it asked for before. `proving`
+    /// is the person and their device, when somebody who is in asked for them. Nothing once the day's mails are used up.
     pub async fn new_numbers(
         &self,
         asked_by: &str,
         email: &str,
-        session: Option<SessionId>,
+        proving: Option<(AccountId, SessionId)>,
     ) -> Result<Option<Numbers>> {
         let code = six();
         sqlx::query("delete from numbers where expires_at < now()")
@@ -81,7 +84,11 @@ impl Database {
         sqlx::query("delete from numbers_sent where sent_at <= now() - interval '1 day'")
             .execute(&self.gate)
             .await?;
-        let counted = secret::hash(&format!("mail {}", email.to_lowercase()));
+        let (counted, most) = match proving {
+            Some((account, _)) => (format!("account {}", account.0), PROOFS_A_DAY),
+            None => (format!("mail {}", email.to_lowercase()), SETS_A_DAY),
+        };
+        let counted = secret::hash(&counted);
         let mut tx = self.gate.begin().await?;
         // Of several at once, each counts those before it.
         sqlx::query("select pg_advisory_xact_lock(hashtextextended(encode($1, 'hex'), 0))")
@@ -95,7 +102,7 @@ impl Database {
         .bind(counted.as_slice())
         .fetch_one(&mut *tx)
         .await?;
-        if today >= SETS_A_DAY {
+        if today >= most {
             return Ok(None);
         }
         let sent = Uuid::now_v7();
@@ -113,7 +120,7 @@ impl Database {
         .bind(email)
         .bind(hash(asked_by, &code).as_slice())
         .bind(TRIES)
-        .bind(session.map(|session| session.0))
+        .bind(proving.map(|(_, session)| session.0))
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;

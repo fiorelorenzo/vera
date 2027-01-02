@@ -264,7 +264,11 @@ pub async fn ask_codes(State(app): State<App>, Trusted(me): Trusted) -> Result<S
     }
     let numbers = app
         .db
-        .new_numbers(&codes_asked_by(me.id), &info.email, Some(me.id))
+        .new_numbers(
+            &codes_asked_by(me.id),
+            &info.email,
+            Some((me.account, me.id)),
+        )
         .await?
         .ok_or(LATER)?;
     let language = Language::from_code(&info.language).unwrap_or(Language::English);

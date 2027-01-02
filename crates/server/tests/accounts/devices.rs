@@ -338,6 +338,51 @@ async fn one_mailbox_is_sent_ten_sets_of_numbers_a_day_whichever_server_is_asked
 }
 
 #[tokio::test]
+async fn a_stranger_who_uses_up_a_mailbox_keeps_nobody_who_is_in_from_their_codes() {
+    let behind = [("VERA_BEHIND_PROXY", "true")];
+    let mut world = World::with(&behind).await;
+    let luca = world.newcomer("Luca").await;
+    // Somebody else asks for the rest of the day's mails of that address, from wherever they like.
+    let mut statuses = Vec::new();
+    for n in 0..10 {
+        let from = format!("198.51.100.{n}");
+        let body = json!({
+            "email": "luca@example.com", "challenge": crate::world::challenge("x"), "language": "en",
+        });
+        let headers = [("x-forwarded-for", from.as_str())];
+        let (status, ..) = world
+            .request("POST", "/api/entry/numbers", &headers, Some(body))
+            .await;
+        statuses.push(status);
+    }
+    assert_eq!(statuses[..9], [202; 9], "{statuses:?}");
+    assert_eq!(statuses[9], 429, "{statuses:?}");
+    // He is in: his own are counted apart, and he makes his codes.
+    let ask = async || {
+        world
+            .api("POST", "/api/codes/numbers", Some(&luca.token), None)
+            .await
+            .0
+    };
+    assert_eq!(ask().await, 202);
+    let mail = world
+        .mail
+        .with("luca@example.com", &["code to get into Vera"])
+        .await;
+    let code = json!({ "code": mail.numbers() });
+    let (status, said) = world
+        .api("POST", "/api/codes", Some(&luca.token), Some(code))
+        .await;
+    assert_eq!(status, 200, "{said}");
+    // And they end too.
+    for _ in 1..5 {
+        assert_eq!(ask().await, 202);
+    }
+    assert_eq!(ask().await, 429);
+    world.end().await;
+}
+
+#[tokio::test]
 async fn numbers_are_sent_so_often_and_no_more_to_any_address_or_from_anywhere() {
     // Behind a proxy, which writes who is asking.
     let world = World::with(&[("VERA_BEHIND_PROXY", "true")]).await;
