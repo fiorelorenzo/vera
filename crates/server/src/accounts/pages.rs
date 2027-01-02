@@ -2,7 +2,7 @@
 //! terms and of privacy, whose texts are not written yet. They are pages, not a web client. Their look is the one of
 //! the app, from the same tokens, and they load nothing from anywhere else.
 
-use super::{Fail, is_challenge, is_token, owner, proven};
+use super::{Fail, is_challenge, is_token, owner, proven, waiting};
 use crate::{
     App,
     config::{self, Public},
@@ -51,7 +51,7 @@ impl Said {
 }
 
 /// The refusals a page can be told of, with what to do about each.
-fn problems(words: &Words) -> [(&'static str, &'static str); 25] {
+fn problems(words: &Words) -> [(&'static str, &'static str); 26] {
     [
         ("gone", words.gone),
         ("taken", words.taken),
@@ -59,6 +59,7 @@ fn problems(words: &Words) -> [(&'static str, &'static str); 25] {
         ("cancelled", words.cancelled),
         ("unsupported", words.unsupported),
         ("passkey_refused", words.passkey_refused),
+        ("passkey_unknown", words.passkey_unknown),
         ("name_needed", words.name_needed),
         ("later", words.later),
         ("again", words.again),
@@ -158,7 +159,12 @@ fn open_app(into: &mut String, words: &Words, link: &str) {
 
 /// What the script of a page shows when it is done, and what went wrong until then.
 fn outcomes(into: &mut String, words: &Words, said: Said) {
-    into.push_str("<section id=\"done\" hidden>\n");
+    // `signed` is said instead when the way into the app carries the sign-in with it.
+    add!(
+        into,
+        "<section id=\"done\" data-signed=\"{}\" hidden>\n",
+        escape(words.back_to_app)
+    );
     heading(into, words.done_title, Some(said.text(words)));
     open_app(into, words, &format!("{APP_SCHEME}://signin"));
     into.push_str("</section>\n");
@@ -245,9 +251,11 @@ pub fn failed(language: Language, fail: Fail) -> Response {
     let words = language.words();
     let detail = problem(words, fail.code);
     let status = fail.status;
-    // Logs what was ours.
-    let _ = fail.into_response();
-    notice(language, status, words.refused_title, detail, None)
+    // Logs what was ours, and says beside the page why it was refused, for the log.
+    let refused = fail.into_response();
+    let mut page = notice(language, status, words.refused_title, detail, None);
+    page.extensions_mut().extend(refused.extensions().clone());
+    page
 }
 
 fn broken(language: Language, error: vera_database::Error) -> Response {
@@ -425,10 +433,15 @@ pub async fn sign_in(
     main.push_str("</section>\n");
     outcomes(&mut main, words, Said::BackToApp);
     let mut data = attribute("challenge", &challenge);
-    if let Some((back, _)) = program {
+    if let Some((back, _)) = &program {
         data.push_str(&attribute("back", back.as_str()));
     }
-    page(language, StatusCode::OK, words.sign_in_title, &data, &main)
+    let shown = page(language, StatusCode::OK, words.sign_in_title, &data, &main);
+    // A program asks for its own code: only the app is waited for in the other tabs of this browser.
+    match program {
+        Some(_) => shown,
+        None => ([waiting(&app.public, &challenge)], shown).into_response(),
+    }
 }
 
 #[derive(Deserialize)]

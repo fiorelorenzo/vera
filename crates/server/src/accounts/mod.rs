@@ -48,7 +48,8 @@ pub fn routes(app: App) -> Router<App> {
         .route("/way-back/code", post(back::use_code))
         .route("/way-back/mail", post(back::ask))
         .route("/way-back/stop", post(back::stop_by_mail))
-        .layer(middleware::from_fn_with_state(app.clone(), same_origin));
+        .layer(middleware::from_fn_with_state(app.clone(), same_origin))
+        .layer(middleware::from_fn(told));
     // What the app asks. No cookie counts here: it is who its token says, or nobody.
     let asked_by_the_app = Router::new()
         .route(
@@ -87,7 +88,10 @@ pub fn routes(app: App) -> Router<App> {
         .route("/way-back", get(pages::way_back))
         .route("/way-back/new", get(pages::way_back_link))
         .route("/way-back/stop", get(pages::way_back_stop))
-        .route("/outside/back", get(outside::back))
+        .route(
+            "/outside/back",
+            get(outside::back).layer(middleware::from_fn(told)),
+        )
         .route("/terms", get(pages::terms))
         .route("/privacy", get(pages::privacy))
         .route("/assets/{name}", get(pages::asset))
@@ -103,6 +107,7 @@ pub struct Fail {
     pub status: StatusCode,
     pub code: &'static str,
     cause: Option<String>,
+    why: Option<String>,
 }
 
 impl Fail {
@@ -111,6 +116,15 @@ impl Fail {
             status,
             code,
             cause: None,
+            why: None,
+        }
+    }
+
+    /// The same, with what did not hold, for the server's log: never anything that was sent.
+    pub fn because(self, why: impl std::fmt::Display) -> Self {
+        Self {
+            why: Some(why.to_string()),
+            ..self
         }
     }
 
@@ -128,6 +142,7 @@ pub const OTHER_ADDRESS: Fail = Fail::new(StatusCode::FORBIDDEN, "other_address"
 pub const AGAIN: Fail = Fail::new(StatusCode::BAD_REQUEST, "again");
 pub const LATER: Fail = Fail::new(StatusCode::TOO_MANY_REQUESTS, "later");
 pub const PASSKEY_REFUSED: Fail = Fail::new(StatusCode::UNAUTHORIZED, "passkey_refused");
+pub const PASSKEY_UNKNOWN: Fail = Fail::new(StatusCode::UNAUTHORIZED, "passkey_unknown");
 pub const NAME_NEEDED: Fail = Fail::new(StatusCode::BAD_REQUEST, "name_needed");
 pub const OUTSIDE_UNKNOWN: Fail = Fail::new(StatusCode::UNAUTHORIZED, "outside_unknown");
 pub const OUTSIDE_UNVERIFIED: Fail = Fail::new(StatusCode::FORBIDDEN, "outside_unverified");
@@ -156,8 +171,29 @@ impl IntoResponse for Fail {
         if let Some(cause) = self.cause {
             tracing::error!("a request failed: {cause}");
         }
-        (self.status, Json(json!({ "error": self.code }))).into_response()
+        let refused = Refused(match self.why {
+            Some(why) => format!("{}: {why}", self.code),
+            None => self.code.into(),
+        });
+        let mut response = (self.status, Json(json!({ "error": self.code }))).into_response();
+        response.extensions_mut().insert(refused);
+        response
     }
+}
+
+/// Why an answer is a refusal, beside it for the log.
+#[derive(Clone)]
+struct Refused(String);
+
+/// The log says why a page was refused what it asked, as a passkey's ceremony: the route, which holds no secret, and
+/// what did not hold. Nothing that was sent, and nobody's address.
+async fn told(request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_owned();
+    let response = next.run(request).await;
+    if let Some(Refused(why)) = response.extensions().get::<Refused>() {
+        tracing::warn!("{path} was refused, {why}");
+    }
+    response
 }
 
 /// What the database says when a sign-in cannot be done.
@@ -229,7 +265,8 @@ pub fn may(app: &App, doing: Doing) -> Result<(), Fail> {
     app.limits.may(doing).then_some(()).ok_or(LATER)
 }
 
-/// What a sign-in remembers between its two requests. Each kind is taken only by the request that answers it.
+/// What a sign-in remembers between its two requests. Each kind is taken only by the request that answers it, and only
+/// with the name given to whoever began it: a page's, not a browser's, so that two tabs do not answer for each other.
 #[derive(Serialize, Deserialize)]
 pub enum Ceremony {
     /// A passkey for a new account, taking an invitation.
@@ -298,63 +335,100 @@ pub struct Returning {
     pub challenge: String,
 }
 
-/// A cookie of a ceremony, as it is named over `https` and over `http`. `__Host-` ties it to this server alone: no other
-/// site or subdomain can set it. A server without `https` is on this machine, and WebKit keeps no `Secure` cookie of it,
-/// not even of `localhost`: there it goes without both, or nobody could sign in from Safari.
+/// A cookie, as it is named over `https` and over `http`. `__Host-` ties it to this server alone: no other site or
+/// subdomain can set it. A server without `https` is on this machine, and WebKit keeps no `Secure` cookie of it, not
+/// even of `localhost`: there it goes without both, or nobody could sign in from Safari.
 #[derive(Clone, Copy)]
 struct Cookie {
     https: &'static str,
     http: &'static str,
+    seconds: u32,
 }
 const NEW_WAY: Cookie = Cookie {
     https: "__Host-newway",
     http: "vera_newway",
+    seconds: 300,
 };
-
-const CEREMONY: Cookie = Cookie {
+/// A journey to the outside provider and back, one for each.
+const AWAY: Cookie = Cookie {
     https: "__Host-flow",
     http: "vera_flow",
+    seconds: 300,
 };
+/// That somebody signed in on an account's page, one for each page.
 const PROOF: Cookie = Cookie {
     https: "__Host-proof",
     http: "vera_proof",
+    seconds: 300,
+};
+/// The challenge of the app that last opened the sign-in page here: an account made in this browser meanwhile, in
+/// any tab, signs that app in too. As long as the app waits.
+const APP: Cookie = Cookie {
+    https: "__Host-app",
+    http: "vera_app",
+    seconds: 1800,
 };
 
-/// The name of the cookie where `public` is reached, and whether it is `Secure`.
-fn named(public: &Public, cookie: Cookie) -> (&'static str, &'static str) {
-    if public.url.scheme() == "https" {
+/// The name of the cookie where `public` is reached, and whether it is `Secure`. `about` tells apart the ones of one
+/// browser that are each about a thing of their own.
+fn named(public: &Public, cookie: Cookie, about: Option<&str>) -> (String, &'static str) {
+    let (name, secure) = if public.url.scheme() == "https" {
         (cookie.https, "; Secure")
     } else {
         (cookie.http, "")
-    }
+    };
+    let name = match about {
+        Some(about) => {
+            let told: String = Sha256::digest(about.as_bytes())
+                .iter()
+                .take(8)
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            format!("{name}-{told}")
+        }
+        None => name.into(),
+    };
+    (name, secure)
 }
 
-fn set_cookie(public: &Public, cookie: Cookie, token: &str) -> (HeaderName, String) {
-    let (name, secure) = named(public, cookie);
-    let cookie = format!("{name}={token}; Path=/; Max-Age=300; HttpOnly{secure}; SameSite=Lax");
+fn set_cookie(
+    public: &Public,
+    cookie: Cookie,
+    about: Option<&str>,
+    token: &str,
+) -> (HeaderName, String) {
+    let (name, secure) = named(public, cookie, about);
+    let seconds = cookie.seconds;
+    let cookie =
+        format!("{name}={token}; Path=/; Max-Age={seconds}; HttpOnly{secure}; SameSite=Lax");
     (header::SET_COOKIE, cookie)
 }
 
-fn cookie<'a>(headers: &'a HeaderMap, public: &Public, wanted: Cookie) -> Option<&'a str> {
-    let (name, _) = named(public, wanted);
+fn cookie<'a>(
+    headers: &'a HeaderMap,
+    public: &Public,
+    wanted: Cookie,
+    about: Option<&str>,
+) -> Option<&'a str> {
+    let (name, _) = named(public, wanted, about);
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
-        .find_map(|pair| pair.trim().strip_prefix(name)?.strip_prefix('='))
+        .find_map(|pair| pair.trim().strip_prefix(name.as_str())?.strip_prefix('='))
 }
 
-async fn begin(app: &App, ceremony: &Ceremony) -> Result<[(HeaderName, String); 1], Fail> {
+/// Remembers what a ceremony asked, under the name that answers it.
+async fn begin(app: &App, ceremony: &Ceremony) -> Result<String, Fail> {
     let state = serde_json::to_string(ceremony).map_err(Fail::fault)?;
-    let token = app.db.keep("ceremony", &state, None).await?;
-    Ok([set_cookie(&app.public, CEREMONY, &token)])
+    Ok(app.db.keep("ceremony", &state, None).await?)
 }
 
-/// The ceremony of this browser, once.
-async fn resume(app: &App, headers: &HeaderMap) -> Result<Ceremony, Fail> {
-    let token = cookie(headers, &app.public, CEREMONY).ok_or(AGAIN)?;
-    let state = app.db.take("ceremony", token).await?.ok_or(AGAIN)?;
+/// The ceremony of this name, once.
+async fn resume(app: &App, name: &str) -> Result<Ceremony, Fail> {
+    let state = app.db.take("ceremony", name).await?;
+    let state = state.ok_or_else(|| AGAIN.because("no ceremony waits under that name"))?;
     serde_json::from_str(&state).map_err(Fail::fault)
 }
 
@@ -405,7 +479,7 @@ async fn prove(
     })
     .map_err(Fail::fault)?;
     let token = app.db.prove(page, &state).await?.ok_or(GONE)?;
-    Ok(set_cookie(&app.public, PROOF, &token))
+    Ok(set_cookie(&app.public, PROOF, Some(page), &token))
 }
 
 /// The way that proved the person is there: a passkey, or the account at the outside provider of this server.
@@ -419,7 +493,7 @@ fn proved_by<'a>(app: &'a App, proof: &'a Proven<'_>) -> Which<'a> {
 /// The account of the page and the proof this browser holds for it.
 async fn proven<'a>(app: &App, headers: &'a HeaderMap, page: &str) -> Result<Proven<'a>, Fail> {
     let account = owner(app, page).await?;
-    let token = cookie(headers, &app.public, PROOF).ok_or(NOT_PROVEN)?;
+    let token = cookie(headers, &app.public, PROOF, Some(page)).ok_or(NOT_PROVEN)?;
     let kept = app.db.look("proof", token).await?.ok_or(NOT_PROVEN)?;
     let proof: Proof = serde_json::from_str(&kept).map_err(Fail::fault)?;
     let here: [u8; 32] = Sha256::digest(page.as_bytes()).into();
@@ -520,6 +594,17 @@ async fn back_to_app(
     Ok(format!("{APP_SCHEME}://signin?code={code}"))
 }
 
+/// The app that opened the sign-in page in this browser is told of an account made in any of its tabs.
+fn waiting(public: &Public, challenge: &str) -> (HeaderName, String) {
+    set_cookie(public, APP, None, challenge)
+}
+
+/// The challenge of the app that waits in this browser, if one does.
+fn waiting_app(app: &App, headers: &HeaderMap) -> Option<String> {
+    let challenge = cookie(headers, &app.public, APP, None)?;
+    is_challenge(challenge).then(|| challenge.into())
+}
+
 /// A page of another site cannot make the browser act here: what changes something comes from our own pages.
 async fn same_origin(State(app): State<App>, request: Request, next: Next) -> Response {
     let ours = request
@@ -617,22 +702,31 @@ mod tests {
             origin: url.into(),
             behind_proxy: false,
         };
-        let (_, cookie_here) = set_cookie(&at("http://localhost:8740"), CEREMONY, "t");
+        let (_, cookie_here) = set_cookie(&at("http://localhost:8740"), NEW_WAY, None, "t");
         assert_eq!(
             cookie_here,
-            "vera_flow=t; Path=/; Max-Age=300; HttpOnly; SameSite=Lax"
+            "vera_newway=t; Path=/; Max-Age=300; HttpOnly; SameSite=Lax"
         );
         let there = at("https://vera.example.com");
-        let (_, cookie_there) = set_cookie(&there, CEREMONY, "t");
+        let (_, cookie_there) = set_cookie(&there, NEW_WAY, None, "t");
         assert_eq!(
             cookie_there,
-            "__Host-flow=t; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax"
+            "__Host-newway=t; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax"
         );
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
-            "__Host-flow=t; vera_flow=other".parse().unwrap(),
+            "__Host-newway=t; vera_newway=other".parse().unwrap(),
         );
-        assert_eq!(cookie(&headers, &there, CEREMONY), Some("t"));
+        assert_eq!(cookie(&headers, &there, NEW_WAY, None), Some("t"));
+        // The proof of one page is not taken for another's.
+        let (_, one) = set_cookie(&there, PROOF, Some("page one"), "a");
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            one.split(';').next().unwrap().parse().unwrap(),
+        );
+        assert_eq!(cookie(&headers, &there, PROOF, Some("page one")), Some("a"));
+        assert_eq!(cookie(&headers, &there, PROOF, Some("page two")), None);
     }
 }

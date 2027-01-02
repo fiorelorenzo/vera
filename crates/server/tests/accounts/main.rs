@@ -17,6 +17,7 @@ mod owner;
 mod pictures;
 mod provider;
 mod smtp;
+mod tabs;
 mod ways;
 mod world;
 
