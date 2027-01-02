@@ -253,18 +253,15 @@
 	justify-content: flex-end;
 	gap: var(--space-2);
 }
-.way {
-	display: grid;
-	gap: var(--space-2);
-}
-.way > button {
-	justify-content: flex-start;
-	text-align: left;
-}
-.way small {
-	display: block;
-	font: var(--text-caption);
+/* Quiet, under the line that waits: for the browser that did not open. */
+.actions .reopen {
+	margin-inline-start: calc(-1 * var(--space-3));
+	padding-inline: var(--space-3);
 	color: var(--muted);
+	font: var(--text-small);
+	text-decoration: underline;
+	white-space: normal;
+	text-align: left;
 }
 
 /* A provider's own drawing, in the colour of the text so that it reads in both themes. */

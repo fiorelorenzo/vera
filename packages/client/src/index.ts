@@ -43,6 +43,7 @@ export type { Unseen } from "./generated/Unseen";
 
 export const about = () => invoke<About>("about");
 
+export * from "./files";
 export * from "./here";
 export * from "./models";
 export type { Failed, Stop } from "./watch";
@@ -131,8 +132,11 @@ export const drafts = () => invoke<Draft[]>("drafts");
 export const setDraft = (conversation: ConversationId | null, text: string) =>
 	invoke<void>("set_draft", { conversation, text });
 
-/** The longest message, in bytes of UTF-8, and the longest title, in characters. */
-export type Limits = { message: number; title: number };
+/**
+ * The longest message, in bytes of UTF-8, the longest title, in characters, the largest file, in bytes, and the most
+ * files of one message.
+ */
+export type Limits = { message: number; title: number; file: number; files: number };
 
 export const limits = () => invoke<Limits>("limits");
 

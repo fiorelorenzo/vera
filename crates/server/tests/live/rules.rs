@@ -93,6 +93,7 @@ async fn two_people_in_overlapping_teams_see_their_own() {
         conversation,
         message: MessageId::new(),
         text: "Io".into(),
+        files: Vec::new(),
     };
     sara_device.send(&say(private)).await;
     assert_eq!(sara_device.refusal().await, Refusal::Unknown);
@@ -321,6 +322,7 @@ async fn an_outdated_device_and_what_is_too_long_are_refused() {
         conversation: chat,
         message: MessageId::new(),
         text: "a".repeat(LONGEST_MESSAGE + 1),
+        files: Vec::new(),
     })
     .await;
     assert_eq!(old.refusal().await, Refusal::TooLong);

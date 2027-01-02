@@ -5,6 +5,7 @@
 mod gate;
 
 use crate::{
+    files::Attached,
     journal::Journal,
     models::Held,
     permission::Judge,
@@ -31,8 +32,8 @@ use tokio::{
 };
 use uuid::Uuid;
 use vera_omp::{
-    Answer, Approval, Decision, Event, Note, Notice, Returned, Running, Saved, Session, Setup,
-    Unchecked, Written,
+    Answer, Approval, Decision, Delivery, Event, Give, Handed, Handing, Note, Notice, Picture,
+    Returned, Running, Saved, Session, Setup, Unchecked, Written,
 };
 use vera_protocol::{AccountId, ConversationId, Permissions, runner::Chains};
 
@@ -130,6 +131,8 @@ pub struct Happened {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("a file sent with the words could not be taken: {0}")]
+    File(String),
     #[error(transparent)]
     Omp(#[from] vera_omp::Error),
     #[error("the data of the runner could not be read or written: {0}")]
@@ -273,30 +276,29 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-#[derive(Clone, Copy)]
-enum How {
-    Say,
-    Steer,
-    Queue,
+/// Words on their way to a session.
+struct Said<'a> {
+    /// As the agent is given them.
+    text: &'a str,
+    /// What of them the person wrote themselves.
+    written: &'a str,
+    /// What came with them, staged by [`Engine::stage`].
+    files: &'a [Attached],
+    id: Option<Uuid>,
+    how: Delivery,
+    /// Something of the runner's own that the agent reads before them, in the same turn.
+    told: Option<&'a str>,
 }
 
-impl How {
-    /// `told` goes with words that are said or queued, never with words that steer.
-    async fn send(
-        self,
-        session: &Session,
-        told: Option<&str>,
-        text: &str,
-    ) -> Result<(), vera_omp::Error> {
-        match (self, told) {
-            (Self::Steer, _) => session.steer(text).await,
-            (how, Some(told)) => {
-                session
-                    .say_after(told, text, matches!(how, Self::Queue))
-                    .await
-            }
-            (Self::Say, None) => session.say(text).await,
-            (Self::Queue, None) => session.queue(text).await,
+impl<'a> Said<'a> {
+    fn new(text: &'a str, id: Option<Uuid>, how: Delivery) -> Self {
+        Self {
+            text,
+            written: text,
+            files: &[],
+            id,
+            how,
+            told: None,
         }
     }
 }
@@ -464,13 +466,12 @@ impl Engine {
         job: &Job,
         text: &str,
     ) -> Result<(), Error> {
-        self.words(person, conversation, job, text, None, None, How::Say)
-            .await
+        let said = Said::new(text, None, Delivery::Say);
+        self.words(person, conversation, job, said).await
     }
 
     /// Says something that carries an id, or queues it: the same id again changes nothing, whatever happened to the
-    /// runner in between. `told` is something of the runner's own that the agent reads before it, in the same turn.
-    #[expect(clippy::too_many_arguments, reason = "one message and where it goes")]
+    /// runner in between.
     pub async fn deliver(
         &self,
         person: AccountId,
@@ -479,11 +480,74 @@ impl Engine {
         id: Uuid,
         text: &str,
         queued: bool,
-        told: Option<&str>,
     ) -> Result<(), Error> {
-        let how = if queued { How::Queue } else { How::Say };
-        self.words(person, conversation, job, text, Some(id), told, how)
-            .await
+        let how = if queued {
+            Delivery::Queue
+        } else {
+            Delivery::Say
+        };
+        let said = Said::new(text, Some(id), how);
+        self.words(person, conversation, job, said).await
+    }
+
+    /// The same, for words that came with files: `written` is what the person wrote of `text`, and the files were
+    /// staged with [`Engine::stage`]. `told` is something of the runner's own that the agent reads before them, in the
+    /// same turn.
+    pub(crate) async fn deliver_with(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        job: &Job,
+        id: Uuid,
+        (text, written, files, told): (&str, &str, &[Attached], Option<&str>),
+        queued: bool,
+    ) -> Result<(), Error> {
+        let how = if queued {
+            Delivery::Queue
+        } else {
+            Delivery::Say
+        };
+        let said = Said {
+            written,
+            files,
+            told,
+            ..Said::new(text, Some(id), how)
+        };
+        self.words(person, conversation, job, said).await
+    }
+
+    /// Whether a file of a conversation is on this computer already.
+    pub(crate) fn has_file(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        file: &Attached,
+    ) -> bool {
+        let staged = self
+            .find(person, conversation)
+            .ok()
+            .flatten()
+            .map(|found| staged(&found.folder, file));
+        staged.is_some_and(|staged| staged.is_file())
+    }
+
+    /// Keeps a file the person sent, beside what the job writes and out of its reach, until the words it came with are
+    /// given.
+    pub(crate) fn stage(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        job: &Job,
+        file: &Attached,
+        content: &[u8],
+    ) -> Result<(), Error> {
+        let found = self.conversation(person, conversation, job)?;
+        let to = staged(&found.folder, file);
+        private(&found.folder.join(STAGED))?;
+        let part = to.with_extension("part");
+        std::fs::write(&part, content)?;
+        std::fs::rename(part, to)?;
+        Ok(())
     }
 
     /// Says something that enters the work at its next step.
@@ -494,8 +558,8 @@ impl Engine {
         job: &Job,
         text: &str,
     ) -> Result<(), Error> {
-        self.words(person, conversation, job, text, None, None, How::Steer)
-            .await
+        let said = Said::new(text, None, Delivery::Steer);
+        self.words(person, conversation, job, said).await
     }
 
     /// Says something that waits for the work in hand to be done.
@@ -506,21 +570,25 @@ impl Engine {
         job: &Job,
         text: &str,
     ) -> Result<(), Error> {
-        self.words(person, conversation, job, text, None, None, How::Queue)
-            .await
+        let said = Said::new(text, None, Delivery::Queue);
+        self.words(person, conversation, job, said).await
     }
 
-    #[expect(clippy::too_many_arguments, reason = "one message and where it goes")]
     async fn words(
         &self,
         person: AccountId,
         id: ConversationId,
         job: &Job,
-        text: &str,
-        words: Option<Uuid>,
-        told: Option<&str>,
-        how: How,
+        said: Said<'_>,
     ) -> Result<(), Error> {
+        let Said {
+            text,
+            written,
+            files,
+            id: words,
+            how,
+            told,
+        } = said;
         let conversation = self.conversation(person, id, job)?;
         let mut live = conversation.live.lock().await;
         if words.is_some_and(|words| locked(&conversation.journal).given.contains(&words)) {
@@ -530,10 +598,22 @@ impl Engine {
         let saved = conversation.saved()?;
         self.record(&conversation, |j| {
             j.job = job.clone();
-            j.said(text, &saved, words);
+            j.said(text, written, &saved, words, files);
         })?;
         let sent = match self.open(&conversation, &mut live, job).await {
-            Ok((session, _)) => how.send(&session, told, text).await.map_err(Error::from),
+            Ok((session, _)) => {
+                let at = live
+                    .as_ref()
+                    .map(|live| (live.place.root.clone(), live.place.folder.clone()));
+                match at.map(|(root, folder)| self.lay(&conversation, &root, &folder, files)) {
+                    Some(Ok(pictures)) => session
+                        .words_after(told, text, &pictures, how)
+                        .await
+                        .map_err(Error::from),
+                    Some(Err(error)) => Err(error),
+                    None => Err(Error::Omp(vera_omp::Error::Ended("closed".into()))),
+                }
+            }
             Err(error) => Err(error),
         };
         match sent {
@@ -559,6 +639,40 @@ impl Engine {
                 Err(error)
             }
         }
+    }
+
+    /// Puts the staged files in the folder of the job, and gives the pictures among them.
+    fn lay(
+        &self,
+        conversation: &Conversation,
+        root: &Path,
+        folder: &Path,
+        files: &[Attached],
+    ) -> Result<Vec<Picture>, Error> {
+        let mut pictures = Vec::new();
+        for file in files {
+            let from = staged(&conversation.folder, file);
+            let laid = crate::files::lay(root, folder, file, &from)?;
+            self.record(conversation, |j| {
+                j.laid.insert((root.to_owned(), laid));
+            })?;
+            pictures.extend(file.picture(folder));
+        }
+        Ok(pictures)
+    }
+
+    /// Answers an agent that hands the person a file.
+    pub async fn given(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        call: &str,
+        handed: Handed,
+    ) -> Result<(), Error> {
+        if let Some((_, session)) = self.live(person, conversation).await? {
+            session.given(call, handed)?;
+        }
+        Ok(())
     }
 
     /// Whether the words of this id were taken, read or not.
@@ -595,7 +709,19 @@ impl Engine {
     ) -> Result<(), Error> {
         self.stop(person, conversation).await?;
         if let Some(found) = self.find(person, conversation)? {
-            self.record(&found, |j| j.given.clear())?;
+            // What the person sent to it goes from this computer with it.
+            let laid = std::mem::take(&mut locked(&found.journal).laid.clone());
+            for (root, file) in &laid {
+                crate::files::lift(root, file);
+            }
+            match std::fs::remove_dir_all(found.folder.join(STAGED)) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+            self.record(&found, |j| {
+                j.given.clear();
+                j.laid.clear();
+            })?;
         }
         Ok(())
     }
@@ -657,11 +783,16 @@ impl Engine {
             return Ok(());
         };
         let live = found.live.lock().await;
-        let text = locked(&found.journal).unread(id).map(|w| w.text.clone());
-        if let (Some(open), Some(text)) = (&*live, text)
+        let words = locked(&found.journal)
+            .unread(id)
+            .map(|w| (w.text.clone(), w.files.clone()));
+        if let (Some(open), Some((text, files))) = (&*live, words)
             && open.session.take_back(&text).await?
         {
-            open.session.steer(&text).await?;
+            let pictures = pictures(&open.place.folder, &files);
+            open.session
+                .words(&text, &pictures, Delivery::Steer)
+                .await?;
         }
         Ok(())
     }
@@ -1182,7 +1313,14 @@ impl Engine {
             session.tell(&job_changed(&helpers)).await?;
             self.record(conversation, |j| j.helpers.clear())?;
             for text in waiting {
-                session.queue(&text).await?;
+                let files = locked(&conversation.journal)
+                    .pending
+                    .iter()
+                    .find(|w| w.text == text)
+                    .map(|w| w.files.clone())
+                    .unwrap_or_default();
+                let pictures = pictures(&place.folder, &files);
+                session.words(&text, &pictures, Delivery::Queue).await?;
             }
         }
         if let Some(saved) = known(conversation) {
@@ -1241,6 +1379,14 @@ impl Engine {
                             && let Err(error) = session.decide(&asked.id, Decision::Allow)
                         {
                             unread.push_back(failed(Error::Omp(error).to_string()));
+                        }
+                    }
+                    Some(Event::Give(give)) => {
+                        if conversation.current.load(Ordering::SeqCst) == number {
+                            rest_at = Instant::now() + self.0.config.idle;
+                            if let Some(event) = self.take_handed(&gated, give).await {
+                                unread.push_back(event);
+                            }
                         }
                     }
                     // Told already, before the person was asked about it.
@@ -1337,6 +1483,30 @@ impl Engine {
                     rest_at = Instant::now() + self.0.config.idle;
                     tokio::spawn(self.clone().rest(conversation.clone(), number));
                 }
+            }
+        }
+    }
+
+    /// Reads the file an agent hands over, when it is one of its job's; otherwise it is told why not at once.
+    async fn take_handed(&self, gated: &gate::Gated, give: Give) -> Option<Event> {
+        let place = gated.place.clone();
+        let path = give.path;
+        let read = tokio::task::spawn_blocking(move || place.handed(&path))
+            .await
+            .unwrap_or(Err(Handed::NotSent));
+        match read {
+            Ok((name, content)) => Some(Event::Handing(Handing {
+                id: give.id,
+                name,
+                content: Arc::new(content),
+            })),
+            Err(why) => {
+                if let Some(session) = gated.session.upgrade()
+                    && let Err(error) = session.given(&give.id, why)
+                {
+                    return Some(failed(Error::Omp(error).to_string()));
+                }
+                None
             }
         }
     }
@@ -1582,15 +1752,38 @@ impl Engine {
         } else if journal.pending.is_empty() {
             self.record(conversation, |j| j.working = false)?;
         }
+        let folder = live
+            .as_ref()
+            .map(|live| (live.place.root.clone(), live.place.folder.clone()));
         for (at, words) in journal.pending.iter().enumerate() {
-            if at == 0 && !told {
-                session.say(&words.text).await?;
+            let pictures = match &folder {
+                Some((root, folder)) => self.lay(conversation, root, folder, &words.files)?,
+                None => Vec::new(),
+            };
+            let how = if at == 0 && !told {
+                Delivery::Say
             } else {
-                session.queue(&words.text).await?;
-            }
+                Delivery::Queue
+            };
+            session.words(&words.text, &pictures, how).await?;
         }
         Ok(())
     }
+}
+
+/// The folder of the runner, in a conversation's own, where what the person sent waits to be given.
+const STAGED: &str = "attached";
+
+fn staged(conversation: &Path, file: &Attached) -> PathBuf {
+    conversation.join(STAGED).join(file.id().to_string())
+}
+
+/// What of these files the model is shown, where they were laid in `folder`.
+fn pictures(folder: &Path, files: &[Attached]) -> Vec<Picture> {
+    files
+        .iter()
+        .filter_map(|file| file.picture(folder))
+        .collect()
 }
 
 /// Idle, with nothing running behind it.
@@ -1754,7 +1947,7 @@ mod tests {
             shared: false,
             approval: Approval::Always,
         });
-        journal.said("ciao", &Saved::default(), None);
+        journal.said("ciao", "ciao", &Saved::default(), None, &[]);
         journal.heard("ciao");
         journal.write(&folder).unwrap();
         let config = Config {

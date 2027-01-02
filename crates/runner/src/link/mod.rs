@@ -4,10 +4,12 @@
 mod book;
 pub mod consent;
 mod conversation;
+mod remote;
 
 use crate::{Config, Engine, Error, Happened, Job};
 use conversation::{Accounts, Conversation, In};
 use futures_util::{SinkExt, StreamExt};
+use remote::Remote;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -155,6 +157,8 @@ struct Conversations {
     may_work: MayWork,
     books: PathBuf,
     out: Out,
+    /// Where files are fetched from and handed to.
+    remote: Remote,
     person: Option<AccountId>,
     live: HashMap<ConversationId, mpsc::UnboundedSender<In>>,
     /// The mode of each conversation, as the server last said.
@@ -175,6 +179,8 @@ impl Conversations {
                 self.may_work.clone(),
                 self.books.clone(),
                 self.out.clone(),
+                self.remote.clone(),
+                to.downgrade(),
             );
             self.tasks.spawn(one.run(inbox));
             to
@@ -360,6 +366,7 @@ pub async fn run(link: Link, stop: impl Future<Output = ()>) -> Result<(), Faile
         may_work: link.may_work,
         books,
         out: out.clone(),
+        remote: Remote::new(&link.server, &link.token),
         person: None,
         live: HashMap::new(),
         modes: HashMap::new(),

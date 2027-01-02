@@ -2,6 +2,7 @@
 
 mod agents;
 mod door;
+mod files;
 #[cfg(desktop)]
 mod here;
 mod models;
@@ -93,7 +94,17 @@ pub fn run() {
             // What the system keeps for the app is under the app's own name: a build of another name has its own.
             let keychain = Keychain::new(&app.config().identifier);
             let door = Door::open(folder, keychain);
+            // A model account that a browser has just connected: the app comes back in front of it.
+            let mut connected = door.gate.model_connections();
+            let front = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                while connected.changed().await.is_ok() {
+                    show(&front);
+                }
+            });
             app.manage(door);
+            app.manage(files::Saved::default());
+            files::forget_handed(app.handle());
             let handle = app.handle().clone();
             app.deep_link()
                 .on_open_url(move |event| arrived(&handle, event.urls()));
@@ -131,6 +142,16 @@ pub fn run() {
             door::open_link,
             door::network_back,
             door::in_view,
+            files::attach_file,
+            files::detach_file,
+            files::move_files,
+            files::refill_files,
+            files::file_content,
+            files::save_file,
+            files::show_file,
+            files::open_file,
+            #[cfg(desktop)]
+            files::drag_file,
             agents::create_agent,
             agents::change_look,
             #[cfg(desktop)]

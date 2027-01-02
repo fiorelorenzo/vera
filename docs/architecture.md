@@ -33,7 +33,7 @@ As of 2 January 2027, on `main`. There are no releases.
 
 | State | Parts |
 | -- | -- |
-| Built | Getting in on one's own Mac with a name and no account; server with accounts, invitations, getting in from inside the app with six numbers by mail or an outside account, the fingerprint, devices and recovery codes; the ordered event log with row-level security; the vault, with its master key in a file; sign-in to the providers of omp that a server can hold; the runner joined to a server on macOS and Linux, behind a wall that keeps Vera's own server and services out of reach; omp 19.9.1; permission modes; the desktop app (getting in with or without an account, the yes to a new device, Today, chats and jobs, steps, permissions and questions, search, devices, model accounts, new agent); install, update and removal on one Mac, with an optional signature; `vera-line` for development |
+| Built | Getting in on one's own Mac with a name and no account; server with accounts, invitations, getting in from inside the app with six numbers by mail or an outside account, the fingerprint, devices and recovery codes; the ordered event log with row-level security; the vault, with its master key in a file; sign-in to the providers of omp that a server can hold; the runner joined to a server on macOS and Linux, behind a wall that keeps Vera's own server and services out of reach; omp 19.9.1; permission modes; files and pictures in a conversation, both ways; the desktop app (getting in with or without an account, the yes to a new device, Today, chats and jobs, steps, permissions and questions, search, devices, model accounts, new agent); install, update and removal on one Mac, with an optional signature; `vera-line` for development |
 | Being built | A live first screen; animated waiting; a model for each kind of work |
 | Not built | Opening a new device with a code shown by the old phone, and proposing an account to whoever has none (both decided on 2 January); hosting on Azure, cloud computers and the agent's browser (tried in `spikes/` only), the app on a phone as a product, a wall on Windows, the settings pages beyond those named above, mini apps, the assistant's connections to mail and calendar, team screens, projects and cards, signed downloads |
 
@@ -64,7 +64,7 @@ flowchart LR
 * **Apps.** React inside Tauri 2 on desktop and phone. The Rust core holds the local copy of conversations, the connection, the keychain, notifications and native audio. Confirmed on simulated phones on 31 December 2026.
 * **Pages still served by the server.** Sign-in return, invitation, terms and privacy. They are pages, not a web client.
 * **Server.** One Rust program with three roles: access (sign-in, spaces, live events), jobs (schedules, queues, starting and stopping computers), tools (connectors, secrets, approvals, audit).
-* **Account service.** A small TypeScript service on omp's own `pi-ai` library, on the same omp version as the runners. It signs people in, renews and speaks each provider's language, and keeps nothing; it runs each account's calls in a process of their own, which reaches public addresses only. The server keeps provider credentials sealed per person and gives runners limited, revocable tokens. The provider list comes from omp, so a new provider appears with an omp update.
+* **Account service.** A small TypeScript service on omp's own `pi-ai` library, on the same omp version as the runners. It signs people in, by one way for each provider that we choose ([table](../services/accounts/README.md)), renews and speaks each provider's language, and keeps nothing; the device the person is at hears the browser come back and serves the page it ends on; it runs each account's calls in a process of their own, which reaches public addresses only. The server keeps provider credentials sealed per person and gives runners limited, revocable tokens. The provider list comes from omp, so a new provider appears with an omp update.
 * **Data.** Postgres with row-level security as a second wall. Every record has one owner space: personal, organization or team. Conversations are an ordered event log.
 * **Runner.** Installed as a per-user service, connects outward, keeps a local journal, pins one omp version, sandboxes commands.
 * **Cloud computers.** Azure Container Apps Sandboxes behind a `Computer` interface, with E2B in the EU as the replacement. The browser is described in its own section below.
@@ -247,6 +247,15 @@ A model account paid by use is never a reserve by itself. The choice of models a
 ## Team rules
 
 One registry holds every setting with its value for the product, the team and the person. A team value is free, default or locked, and a locked value wins over every role. The server applies it, not the app. Every change is an event with author and time. Recordings of browser steps are visible only to whoever started the work.
+
+## Files of a conversation
+
+Files are not in the event log, which carries only their name, size and kind. Their bytes go over HTTP in parts of 1 MiB that can be taken up again, and are held by one message.
+
+1. The device keeps an attached file sealed, uploads it when there is a line and only then sends the words.
+2. The server decides the name and the kind from the content and keeps the parts in Postgres under row-level rules.
+3. The runner fetches them with its job's lease, writes them in the job's folder and gives pictures to omp as pictures.
+4. The agent hands one back with the tool `give_file`; the runner reads it, uploads it and adds it to the conversation.
 
 ## omp
 
