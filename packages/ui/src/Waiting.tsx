@@ -48,8 +48,8 @@ export function Waiting({
 		<div className={`${look.line} ${className}`}>
 			{/* The mark follows its words, as everywhere it does not stand in the place of an icon. */}
 			<p>
-				{children}
-				{late && ` ${late}`} <Dots />
+				{children} <Dots />
+				{late && <span className={look.more}>{late}</span>}
 			</p>
 			{late && action && <Button onClick={action.onAct}>{action.label}</Button>}
 		</div>

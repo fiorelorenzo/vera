@@ -57,6 +57,10 @@
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
+/* That it is long is a sentence of its own, under what is being done. */
+.more {
+	display: block;
+}
 
 .coming {
 	display: grid;
