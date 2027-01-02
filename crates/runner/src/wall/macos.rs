@@ -227,6 +227,7 @@ pub(crate) fn profile(allowed: &Allowed, network: &Network) -> String {
         &allowed.pinned,
     );
 
+    // The port of the proxy stays the first rule: tried without it, "localhost:*" left open the ports denied after it.
     let mut ports = vec![format!("localhost:{}", network.proxy)];
     let local: Vec<_> = if network.all_local {
         vec!["localhost:*".to_owned()]
