@@ -10,6 +10,7 @@ use std::{
 };
 use uuid::Uuid;
 use vera_omp::Written;
+use vera_protocol::Described;
 use vera_protocol::{
     ActionId, AgentId, Decision, HelperState, MessageId, Reply, RequestId, Running,
     runner::{Part, Report},
@@ -56,6 +57,12 @@ pub(crate) struct Book {
     pub helpers: BTreeMap<String, HelperState>,
     /// Whole inputs and outputs of steps not confirmed.
     pub wholes: VecDeque<Whole>,
+    /// What the agent last said of its changes.
+    #[serde(default)]
+    pub described: Option<Described>,
+    /// The hashes of the files and of the whole of the list of changes last reported.
+    #[serde(default)]
+    pub reviewed: (String, String),
 }
 
 /// The last things of a kind, oldest forgotten first.

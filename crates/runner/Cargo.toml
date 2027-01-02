@@ -27,6 +27,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The differences a person looks at: lines compared with no program run on what a job wrote.
+similar = "2"
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "sync"] }
 # To reach a model service on the way out of a wall.

@@ -1,4 +1,4 @@
-import type { Agent, Ask, Closed, Computer, Message, Notice, Work } from "@vera/client";
+import type { Agent, Ask, Closed, Computer, FileDiff, Review as Listed, Message, Notice, Work } from "@vera/client";
 import {
 	Behind,
 	ComputerLines,
@@ -9,6 +9,7 @@ import {
 	ModeMenu,
 	NowLine,
 	Request,
+	Review,
 	Segment,
 	shapes,
 } from "@vera/conversation";
@@ -172,6 +173,8 @@ const live = (more: Partial<Live> = {}): Live => ({
 	refused: new Map(),
 	yours: true,
 	openModels: () => {},
+	openChanges: () => {},
+	openLink: () => {},
 	stopped: undefined,
 	resumesAt: null,
 	helpers: [{ helper: "h1", steps: 4, doing: "read" }],
@@ -187,6 +190,109 @@ const live = (more: Partial<Live> = {}): Live => ({
 const With = ({ value, children }: { value?: Partial<Live>; children: ReactNode }) => (
 	<LiveContext value={live(value)}>{children}</LiveContext>
 );
+
+const REVIEW: Listed = {
+	files: [
+		{
+			path: "src/prenota/disponibilita.ts",
+			from: null,
+			state: "changed",
+			added: 2,
+			removed: 1,
+			content: "text",
+		},
+		{ path: "src/pagine/contatti.tsx", from: null, state: "added", added: 12, removed: 0, content: "text" },
+		{
+			path: "foto/studio.png",
+			from: "foto/vecchia.png",
+			state: "renamed",
+			added: null,
+			removed: null,
+			content: "picture",
+		},
+		{ path: "dati.bin", from: null, state: "removed", added: null, removed: null, content: "binary" },
+	],
+	unsaved: [{ path: "appunti.txt", from: null, state: "added", added: 2, removed: 0, content: "text" }],
+	more: 3,
+	described: {
+		summary: "Le visite ora si salvano con l'ora di Roma.",
+		parts: [{ title: "Orari", why: "Le 15 venivano salvate come 14.", files: ["src/prenota/disponibilita.ts"] }],
+	},
+	branch: {
+		name: "vera/visite",
+		into: "main",
+		ahead: 2,
+		commits: 2,
+		commit: "4f2a9c1e",
+		squashed: false,
+		rewritten: null,
+		published: null,
+	},
+	in_place: false,
+};
+
+const DIFF: FileDiff = {
+	hunks: [
+		{
+			old: 8,
+			new: 8,
+			lines: [
+				{ kind: "same", text: "export async function prenota(giorno: string, ora: string) {", cut: false },
+				{ kind: "removed", text: '  const inizio = new Date(giorno + "T" + ora)', cut: false },
+				{ kind: "added", text: '  const inizio = inZona(giorno, ora, "Europe/Rome")', cut: false },
+				{ kind: "same", text: "  return calendario.scrivi({ inizio })", cut: false },
+			],
+		},
+	],
+	folded: true,
+	cut: false,
+	unknown_before: false,
+	size_before: 400,
+	size: 420,
+	before: null,
+	after: null,
+};
+
+/** What a job changed, beside its conversation. */
+function Changes({ asleep }: { asleep?: boolean }) {
+	return (
+		<Review
+			loaded={{ review: REVIEW, at: AT }}
+			failed={false}
+			onRetry={() => {}}
+			agent={asleep ? "Ada" : ELIA.name}
+			face={ELIA.look}
+			asleep={!!asleep}
+			file={async () => (asleep ? null : DIFF)}
+			checks={[
+				{ command: "pnpm test", ok: true, output: "14 passed", stale: false },
+				{ command: "pnpm lint", ok: false, output: "1 error", stale: true },
+			]}
+			comments={[
+				{
+					id: "c1",
+					path: "src/prenota/disponibilita.ts",
+					line: 9,
+					removed: false,
+					quote: ['  const inizio = inZona(giorno, ora, "Europe/Rome")'],
+					text: "Vale anche d'estate?",
+					answer: "Sì, la zona considera l'ora legale.",
+				},
+			]}
+			drafts={[]}
+			onDrafts={() => {}}
+			onSend={async () => {}}
+			yours
+			merging={false}
+			onMerge={() => {}}
+			publishing={false}
+			onPublish={() => {}}
+			onOpenLink={() => {}}
+			onCatchUp={() => {}}
+			onClose={() => {}}
+		/>
+	);
+}
 
 /** What an agent does inside a conversation, in every state. */
 export function WorkStates() {
@@ -275,7 +381,10 @@ export function WorkStates() {
 				/>
 				<Segment items={[step("s4", "bash", say.intent, null)]} />
 				<Behind />
+				<Segment items={[work({ did: "changed", files: 4, added: 14, removed: 1 })]} />
 			</With>
+			<Changes />
+			<Changes asleep />
 			<With>
 				<Segment
 					items={[

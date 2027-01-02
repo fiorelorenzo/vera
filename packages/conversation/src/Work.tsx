@@ -3,7 +3,7 @@ import { memo, type ReactNode } from "react";
 import { Attached } from "./Attached";
 import { type Helper, Helpers } from "./Helpers";
 import { ModeLine } from "./Mode";
-import { NoticeLine, RunsLater, StopLine, TurnLine, Unknown } from "./Notes";
+import { ChangedLine, NoticeLine, RunsLater, StopLine, TurnLine, Unknown } from "./Notes";
 import { OfferLine } from "./Offer";
 import { Request } from "./Request";
 import { type Step, Steps } from "./Steps";
@@ -47,6 +47,8 @@ function one(
 			return <NoticeLine key={work.n} notice={work.notice} />;
 		case "runs_later":
 			return <RunsLater key={work.n} work={work} />;
+		case "changed":
+			return <ChangedLine key={work.n} work={work} />;
 		case "gave":
 			return <Attached key={work.n} files={work.files} />;
 		case "unknown":

@@ -43,6 +43,8 @@ const live: Live = {
 	refused: new Map(),
 	yours: true,
 	openModels: () => {},
+	openChanges: () => {},
+	openLink: () => {},
 	stopped: undefined,
 	resumesAt: null,
 	helpers: [],
@@ -116,6 +118,9 @@ const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
 	},
 	paid_now: { notice: "paid_now", to: "model-14" },
 	still_limited: { notice: "still_limited", tries: 13 },
+	merged: { notice: "merged", branch: "branch-15", into: "branch-16" },
+	not_merged: { notice: "not_merged", why: { why: "conflict" } },
+	published: { notice: "published", branch: "branch-17", url: null },
 	unknown: { notice: "unknown" },
 };
 
@@ -146,6 +151,7 @@ const DID: { [K in Work["did"]]: object } = {
 	turn: { did: "turn", ending: "failed", error: "why", model: null, usage, paid: "account" },
 	notice: { did: "notice", notice: NOTICES.skipped },
 	runs_later: { did: "runs_later", files: [{ path: "package.json", at: 0, aside: null }] },
+	changed: { did: "changed", files: 2, added: 3, removed: 1 },
 	gave: { did: "gave", files: [{ id: "f", name: "file-18.pdf", bytes: 1, media: "pdf" }] },
 	unknown: { did: "unknown" },
 };
@@ -202,6 +208,7 @@ const EVENTS: Record<Event["what"], "messages" | "a mark of a message" | "work" 
 	mode: "work",
 	notice: "work",
 	runs_later: "work",
+	changed: "work",
 	offered: "work",
 	ruled: "work",
 	unknown: "work",

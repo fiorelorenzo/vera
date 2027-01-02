@@ -201,6 +201,23 @@
 	}
 }
 
+/* With the changes beside the conversation each needs a width one can read: where the window does not have room for the
+   jobs too, their list folds away until the changes are closed. */
+@container (min-width: 60rem) and (max-width: 100rem) {
+	.app[data-reviewing] .columns {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.app[data-reviewing] .columns > nav {
+		display: none;
+	}
+}
+@container (min-width: 60rem) {
+	/* The name of the job over both of them. */
+	.app[data-reviewing] .columns .titled {
+		max-width: none;
+	}
+}
+
 /* The start, where the app will be. */
 .opening {
 	width: 100%;

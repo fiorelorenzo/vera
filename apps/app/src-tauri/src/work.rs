@@ -2,9 +2,10 @@
 
 use tauri::State;
 use tauri::ipc::Channel;
-use vera_device::{Detail, Problem, Team, WorkChange};
+use vera_device::{Detail, Problem, Reviewed, Team, WorkChange};
 use vera_protocol::{
-    AgentId, ConversationId, Decision, JobFolder, MessageId, Mode, Reach, Reply, RequestId, SpaceId,
+    AgentId, ConversationId, Decision, FileDiff, JobFolder, MessageId, Mode, Reach, Reply,
+    RequestId, SpaceId,
 };
 
 use crate::door::{Door, forward};
@@ -207,4 +208,40 @@ pub async fn open_step(
 ) -> Result<Option<Detail>, Problem> {
     let opened = door.device().await?.open_step(conversation, step).await;
     opened.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn review(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+) -> Result<Option<Reviewed>, Problem> {
+    let found = door.device().await?.review(conversation).await;
+    found.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn review_file(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    path: String,
+    whole: bool,
+    unsaved: bool,
+) -> Result<Option<FileDiff>, Problem> {
+    let found = door
+        .device()
+        .await?
+        .review_file(conversation, path, whole, unsaved)
+        .await;
+    found.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn merge(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    commit: String,
+    into: String,
+) -> Result<(), Problem> {
+    let done = door.device().await?.merge(conversation, commit, into).await;
+    done.map_err(|error| Problem::from(&error))
 }

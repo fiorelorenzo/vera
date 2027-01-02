@@ -405,6 +405,12 @@ pub enum Notice {
     TooManyAsks { to: String, again: bool },
     /// The commits of the job are on a branch of the person's repository, up to this one.
     Committed { branch: String, commit: String },
+    /// The person had the commits of the job brought into their project.
+    Merged { branch: String, into: String },
+    /// They were not: the project is as it was.
+    NotMerged { why: crate::NotMerged },
+    /// The branch of the job was pushed, with a pull request where one could be opened.
+    Published { url: Option<String>, branch: String },
     /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
     /// there before using git in it.
     Unchecked { places: Vec<Unchecked> },
@@ -513,6 +519,8 @@ pub enum Grounds {
     Harmless,
     /// A message, a payment or a publication.
     Leaves { kind: Leaving },
+    /// A branch of the job is pushed to a remote of the project, and a pull request opened there.
+    Publishes(Box<Publication>),
     /// The model that looked at it, with its reason in a few words.
     Model { why: String },
     /// No model could be reached, and the rules do not know the call.
@@ -582,6 +590,23 @@ pub struct Rule {
     /// How many times it let a call by.
     #[ts(type = "number")]
     pub used: u64,
+}
+
+/// What publishing the work of a job does, as the person is asked about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Publication {
+    /// Where git sends it, without what signs in.
+    pub address: String,
+    pub branch: String,
+    /// The repository on GitHub the pull request is opened on; none when the person opens it there.
+    pub repository: Option<String>,
+    /// The job's commits go as one.
+    pub squashed: bool,
+    /// What was pushed there before is replaced.
+    pub replaces: bool,
+    /// The messages of the commits that go: the list does not show them.
+    pub messages: Vec<String>,
 }
 
 /// How long a yes to a connection near the computer lasts.

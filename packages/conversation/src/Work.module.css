@@ -143,6 +143,9 @@
 	font: var(--text-code);
 	overflow-wrap: anywhere;
 }
+.changed {
+	display: flex;
+}
 .cost {
 	padding: 0 var(--space-2);
 	font: var(--text-caption);

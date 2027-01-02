@@ -4,6 +4,7 @@ import type { AgentId } from "./generated/AgentId";
 import type { ConversationId } from "./generated/ConversationId";
 import type { Decision } from "./generated/Decision";
 import type { Detail } from "./generated/Detail";
+import type { FileDiff } from "./generated/FileDiff";
 import type { JobFolder } from "./generated/JobFolder";
 import type { Look } from "./generated/Look";
 import type { MessageId } from "./generated/MessageId";
@@ -11,6 +12,7 @@ import type { Mode } from "./generated/Mode";
 import type { Reach } from "./generated/Reach";
 import type { Reply } from "./generated/Reply";
 import type { RequestId } from "./generated/RequestId";
+import type { Reviewed } from "./generated/Reviewed";
 import type { SpaceId } from "./generated/SpaceId";
 import type { Team } from "./generated/Team";
 import type { Work } from "./generated/Work";
@@ -22,6 +24,8 @@ export type { Act } from "./generated/Act";
 export type { Agent } from "./generated/Agent";
 export type { AgentId } from "./generated/AgentId";
 export type { Ask } from "./generated/Ask";
+export type { Branch } from "./generated/Branch";
+export type { ChangedFile } from "./generated/ChangedFile";
 export type { Character } from "./generated/Character";
 export type { Choice } from "./generated/Choice";
 export type { Closed } from "./generated/Closed";
@@ -29,18 +33,22 @@ export type { Colour } from "./generated/Colour";
 export type { Computer } from "./generated/Computer";
 export type { ComputerId } from "./generated/ComputerId";
 export type { Decision } from "./generated/Decision";
+export type { Described } from "./generated/Described";
 export type { Detail } from "./generated/Detail";
 export type { Did } from "./generated/Did";
 export type { Doing } from "./generated/Doing";
 export type { Figure } from "./generated/Figure";
+export type { FileDiff } from "./generated/FileDiff";
 export type { FromDevice } from "./generated/FromDevice";
 export type { Grounds } from "./generated/Grounds";
 export type { HelperNow } from "./generated/HelperNow";
 export type { HelperState } from "./generated/HelperState";
 export type { How } from "./generated/How";
+export type { Hunk } from "./generated/Hunk";
 export type { JobFolder } from "./generated/JobFolder";
 export type { Later } from "./generated/Later";
 export type { Leaving } from "./generated/Leaving";
+export type { Line } from "./generated/Line";
 export type { Look } from "./generated/Look";
 export type { Missing } from "./generated/Missing";
 export type { Mode } from "./generated/Mode";
@@ -53,6 +61,8 @@ export type { Query } from "./generated/Query";
 export type { RefusedAction } from "./generated/RefusedAction";
 export type { Reply } from "./generated/Reply";
 export type { RequestId } from "./generated/RequestId";
+export type { Review } from "./generated/Review";
+export type { Reviewed } from "./generated/Reviewed";
 export type { Rule } from "./generated/Rule";
 export type { RuleId } from "./generated/RuleId";
 export type { Running } from "./generated/Running";
@@ -179,3 +189,17 @@ export const stopRunning = (conversation: ConversationId, running: string) =>
 /** The whole input and output of a step that was shortened. `null` without a line to the server. */
 export const openStep = (conversation: ConversationId, step: string) =>
 	invoke<Detail | null>("open_step", { conversation, step });
+
+/** What the job of a conversation changed, as its computer last said it. `null` without a line to the server. */
+export const review = (conversation: ConversationId) => invoke<Reviewed | null>("review", { conversation });
+
+/**
+ * The difference of one file of it, from the computer: `null` without a line or when the computer cannot give it now.
+ * With no answer it waits.
+ */
+export const reviewFile = (conversation: ConversationId, path: string, whole: boolean, unsaved: boolean) =>
+	invoke<FileDiff | null>("review_file", { conversation, path, whole, unsaved });
+
+/** Brings the commits of the job into the branch checked out in the person's project: what came of it is a notice. */
+export const merge = (conversation: ConversationId, commit: string, into: string) =>
+	invoke<void>("merge", { conversation, commit, into });

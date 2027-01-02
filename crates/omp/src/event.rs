@@ -36,6 +36,20 @@ pub enum Event {
     Gate(Gate),
     /// A call was let through or asked about by whoever decides for the person.
     Judged(Judged),
+    /// A call that publishes the work was allowed and waits to be done: answered with
+    /// [`crate::Session::tell_asked`].
+    Publish {
+        id: String,
+        title: String,
+        body: String,
+    },
+    /// What the job changed, once a turn is over: the list, never the content of a file.
+    Review(Box<vera_protocol::Review>),
+    /// The work was sent to the remote of the project, with a pull request where one could be opened.
+    Published {
+        branch: String,
+        url: Option<String>,
+    },
     /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
     /// there before using git in it.
     Unchecked(Vec<Unchecked>),

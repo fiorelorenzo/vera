@@ -550,6 +550,7 @@ async fn apply(
             allowed(what, mine.agent)?;
             add(tx, conversation, mine, what).await
         }
+        Report::Review { review } => crate::review::keep(tx, conversation, review).await,
         Report::Cut { message, how } => {
             answers::cut(tx, conversation, mine.writing, *message, *how).await
         }

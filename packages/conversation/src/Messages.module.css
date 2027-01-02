@@ -32,6 +32,16 @@
 	gap: var(--space-1);
 	max-width: 80%;
 }
+.comments {
+	display: grid;
+	justify-items: end;
+	gap: var(--space-1);
+}
+.comments strong {
+	display: block;
+	font: var(--text-caption);
+	font-weight: var(--weight-strong);
+}
 .mine p {
 	white-space: pre-wrap;
 	/* Not `anywhere`, which would have the browser try every letter of a long word as the width of the bubble: seconds

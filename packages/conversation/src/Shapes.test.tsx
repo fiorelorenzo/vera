@@ -48,6 +48,8 @@ test.each(shapes)("$name", async (shape) => {
 		refused: new Map(),
 		yours: true,
 		openModels: () => {},
+		openChanges: () => {},
+		openLink: () => {},
 		stopped: undefined,
 		resumesAt: null,
 		helpers: [],

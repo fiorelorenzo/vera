@@ -47,7 +47,7 @@ pub struct Chat {
     #[arg(
         long,
         value_delimiter = ',',
-        default_value = "read,glob,grep,edit,write,bash,ask,give_file,task,wait"
+        default_value = "read,glob,grep,edit,write,bash,ask,give_file,task,wait,describe_changes,answer_comment,open_pull_request"
     )]
     tools: Vec<String>,
     /// What the agent does before it asks: `always`, `commands` or `never`.
@@ -405,6 +405,12 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
             .iter()
             .try_for_each(|r| writeln!(out, "still running: {}", r.label)),
         Event::Notice(notice) => writeln!(out, "! {notice:?}"),
+        Event::Review(review) => writeln!(out, "· {} files changed", review.files.len()),
+        Event::Published { branch, url } => {
+            writeln!(out, "published the branch {branch} {}", url.unwrap_or_default())
+        }
+        // The engine's own to answer.
+        Event::Publish { .. } => Ok(()),
         Event::Returned(returned) => {
             if let (Some(branch), Some(commit)) = (returned.branch, returned.commit) {
                 writeln!(out, "commits are on the branch {branch}, up to {commit}")?;

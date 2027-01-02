@@ -1,3 +1,23 @@
+/* The conversation, and beside it what the job changed: where there is no room for both, one at a time. */
+.sides {
+	display: flex;
+	flex: 1;
+	gap: var(--space-3);
+	min-height: 0;
+	min-width: 0;
+	container-type: inline-size;
+}
+.sides[data-reviewing] > .talk {
+	flex: 2 1 0;
+}
+.sides[data-reviewing] > section {
+	flex: 3 1 0;
+}
+@container (max-width: 47.5rem) {
+	.sides[data-reviewing] > .talk {
+		display: none;
+	}
+}
 .talk {
 	display: flex;
 	flex: 1;

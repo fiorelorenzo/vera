@@ -63,7 +63,8 @@ import {
 	Waiting,
 	words,
 } from "@vera/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Changes } from "./Changes";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
 import { Failed } from "./Failed";
@@ -101,6 +102,7 @@ const all = words({
 		close: "Chiudi avviso",
 		after: "Quando finisce",
 		stop: "Ferma il lavoro",
+		changes: "Modifiche",
 		dontRestart: "Non ripartire",
 		paying: "Qui continua a consumo, quando il piano è finito.",
 		stopPaying: "Smetti",
@@ -156,6 +158,7 @@ const all = words({
 		close: "Close the notice",
 		after: "When it finishes",
 		stop: "Stop the work",
+		changes: "Changes",
 		dontRestart: "Do not restart",
 		paying: "This goes on paid by use when the plan is used up.",
 		stopPaying: "Stop that",
@@ -204,6 +207,9 @@ export function Talk({
 	focus,
 	onRewriteAsNew,
 	onModels,
+	reviewing,
+	onReview,
+	onReviewed,
 }: {
 	id: ConversationId;
 	listed: Listed | undefined;
@@ -223,6 +229,10 @@ export function Talk({
 	onRewriteAsNew(returned: Returned): void;
 	/** To the person's model accounts, and with a team to their yes for it. */
 	onModels(team?: SpaceId): void;
+	/** What the job changed is on show. */
+	reviewing: boolean;
+	onReview(): void;
+	onReviewed(): void;
 }) {
 	const say = useWords(all);
 	const [messages, setMessages] = useState<readonly Message[]>();
@@ -398,6 +408,17 @@ export function Talk({
 	handlers.current = { letGo, sendNow: (message) => act(sendNow(id, message.id)) };
 
 	const judged = work.some((one) => one.did === "judged");
+	const changed = work.some((one) => one.did === "changed");
+	const openAddress = useCallback(
+		(address: string) => {
+			setNotOpened(false);
+			openLink(address).catch(() => {
+				setNotOpened(true);
+				announce(say.notOpened);
+			});
+		},
+		[say],
+	);
 	const newFolder = useNewFolder(folders);
 	const live = useLive(id, {
 		name: agent?.name ?? say.agent,
@@ -407,10 +428,19 @@ export function Talk({
 		offline,
 		yours,
 		openModels: onModels,
+		openChanges: onReview,
+		openLink: openAddress,
 		resumesAt: listed?.resumes_at ?? null,
 		newFolder,
 	});
 	const standing = standingOf(work, state, working);
+	// Where the changes took the place of the conversation, as on a phone, what the agent asks is behind them: they
+	// give way to it.
+	const conversationBox = useRef<HTMLDivElement>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a request that arrives closes them, not their opening
+	useEffect(() => {
+		if (waitsFor && reviewing && conversationBox.current?.offsetParent === null) onReviewed();
+	}, [waitsFor]);
 	const waitingSteps = work
 		.flatMap((one) => (one.did === "request" && !one.closed && one.ask.kind === "permission" ? [one.ask.step] : []))
 		.join("\n");
@@ -563,122 +593,141 @@ export function Talk({
 			<LiveContext value={live}>
 				{newFolder.dialogs}
 				<StatusContext value={status}>
-					<div className={look.talk}>
-						{/* The cards in the conversation have headings of their own, under this one. */}
-						<h2 className="unseen">{say.messages}</h2>
-						{unreadable ? (
-							<EmptyState failed title={say.goneTitle}>
-								{say.unreadable}
-							</EmptyState>
-						) : (
-							<Thread
-								messages={shown}
-								agent={agent?.name ?? say.agent}
-								face={agent?.look}
-								work={gone || opening ? undefined : work}
-								marked={marked}
-								sent={sent}
-								onCancel={letGo}
-								onOpenLink={(address) => {
-									setNotOpened(false);
-									openLink(address).catch(() => {
-										setNotOpened(true);
-										announce(say.notOpened);
-									});
-								}}
-							>
-								{gone && <EmptyState title={say.goneTitle}>{say.gone}</EmptyState>}
-								{opening && (
-									<Skeleton
-										of="messages"
-										label={say.reading}
-										long={{ action: { label: say.retry, onAct: () => setTries(tries + 1) } }}
+					<div className={look.sides} data-reviewing={(reviewing && yours && !gone) || undefined}>
+						<div className={look.talk} ref={conversationBox}>
+							{/* The cards in the conversation have headings of their own, under this one. */}
+							<h2 className="unseen">{say.messages}</h2>
+							{unreadable ? (
+								<EmptyState failed title={say.goneTitle}>
+									{say.unreadable}
+								</EmptyState>
+							) : (
+								<Thread
+									messages={shown}
+									agent={agent?.name ?? say.agent}
+									face={agent?.look}
+									work={gone || opening ? undefined : work}
+									marked={marked}
+									sent={sent}
+									onCancel={letGo}
+									onOpenLink={openAddress}
+								>
+									{gone && <EmptyState title={say.goneTitle}>{say.gone}</EmptyState>}
+									{opening && (
+										<Skeleton
+											of="messages"
+											label={say.reading}
+											long={{ action: { label: say.retry, onAct: () => setTries(tries + 1) } }}
+										/>
+									)}
+									{!gone && !opening && messages?.length === 0 && !behind && returned.length === 0 && empty}
+									{after}
+								</Thread>
+							)}
+							<div className={look.foot}>
+								{notOpened && (
+									<Notice tone="warning" action={{ label: say.close, icon: "close", onAct: () => setNotOpened(false) }}>
+										{say.notOpened}
+									</Notice>
+								)}
+								{foot}
+								{/* The yes given here is seen here, and taken back here. */}
+								{!gone && yours && listed?.paying && (
+									<p className={look.quiet} data-paying="">
+										{say.paying}{" "}
+										<Button kind="quiet" onClick={() => act(stopPaying(id))}>
+											{say.stopPaying}
+										</Button>
+									</p>
+								)}
+								{!gone && folder && (
+									<FolderChip
+										path={folder.path}
+										copy={choices.find((one) => same(folder, one))?.copy}
+										onRemove={yours ? () => act(setFolder(id, null)) : undefined}
 									/>
 								)}
-								{!gone && !opening && messages?.length === 0 && !behind && returned.length === 0 && empty}
-								{after}
-							</Thread>
-						)}
-						<div className={look.foot}>
-							{notOpened && (
-								<Notice tone="warning" action={{ label: say.close, icon: "close", onAct: () => setNotOpened(false) }}>
-									{say.notOpened}
-								</Notice>
-							)}
-							{foot}
-							{/* The yes given here is seen here, and taken back here. */}
-							{!gone && yours && listed?.paying && (
-								<p className={look.quiet} data-paying="">
-									{say.paying}{" "}
-									<Button kind="quiet" onClick={() => act(stopPaying(id))}>
-										{say.stopPaying}
-									</Button>
-								</p>
-							)}
-							{!gone && folder && (
-								<FolderChip
-									path={folder.path}
-									copy={choices.find((one) => same(folder, one))?.copy}
-									onRemove={yours ? () => act(setFolder(id, null)) : undefined}
-								/>
-							)}
-							{!gone && (
-								<Composer
-									drafts={drafts}
-									field={id}
-									limits={limits}
-									placeholder={
-										waiting ? say.writeWaiting : queued ? say.writeLater : stoppable ? say.writeWorking : say.write
-									}
-									stop={
-										stoppable
-											? {
-													label: waiting ? say.dontRestart : say.stop,
-													shortcut: STOP_KEYS,
-													onStop: stop,
-													busy: going.stop || stopAsked !== undefined,
-												}
-											: undefined
-									}
-									before={
-										<>
-											{yours && listed?.agent && (
-												<FolderButton
-													folders={folders}
-													choices={choices}
-													chosen={folder}
-													choose={(picked) => act(setFolder(id, { computer: picked.computer, path: picked.path }))}
-													on={on}
-												/>
-											)}
-											{listed && (
-												<ModeMenu
-													mode={listed.mode}
-													onMode={yours ? (mode) => act(setMode(id, mode)) : undefined}
-													unwalled={!!state.now?.computer?.missing}
-													onDecided={judged ? () => setDecided(true) : undefined}
-												/>
-											)}
-											{/* While the agent works, words can wait until it has finished. */}
-											{steering && (
-												<IconButton
-													icon="clock"
-													label={say.after}
-													aria-pressed={later === "after"}
-													onClick={() => setLater(later === "after" ? "now" : "after")}
-												/>
-											)}
-										</>
-									}
-									focus={focus}
-									onSend={async (text) => {
-										await (queued ? queue : send)(id, text, id);
-										setSent((n) => n + 1);
-									}}
-								/>
-							)}
+								{!gone && (
+									<Composer
+										drafts={drafts}
+										field={id}
+										limits={limits}
+										placeholder={
+											waiting ? say.writeWaiting : queued ? say.writeLater : stoppable ? say.writeWorking : say.write
+										}
+										stop={
+											stoppable
+												? {
+														label: waiting ? say.dontRestart : say.stop,
+														shortcut: STOP_KEYS,
+														onStop: stop,
+														busy: going.stop || stopAsked !== undefined,
+													}
+												: undefined
+										}
+										before={
+											<>
+												{yours && listed?.agent && (
+													<FolderButton
+														folders={folders}
+														choices={choices}
+														chosen={folder}
+														choose={(picked) => act(setFolder(id, { computer: picked.computer, path: picked.path }))}
+														on={on}
+													/>
+												)}
+												{listed && (
+													<ModeMenu
+														mode={listed.mode}
+														onMode={yours ? (mode) => act(setMode(id, mode)) : undefined}
+														unwalled={!!state.now?.computer?.missing}
+														onDecided={judged ? () => setDecided(true) : undefined}
+													/>
+												)}
+												{yours && changed && (
+													<IconButton
+														icon="changes"
+														label={say.changes}
+														aria-expanded={reviewing}
+														onClick={reviewing ? onReviewed : onReview}
+													/>
+												)}
+												{/* While the agent works, words can wait until it has finished. */}
+												{steering && (
+													<IconButton
+														icon="clock"
+														label={say.after}
+														aria-pressed={later === "after"}
+														onClick={() => setLater(later === "after" ? "now" : "after")}
+													/>
+												)}
+											</>
+										}
+										focus={focus}
+										onSend={async (text) => {
+											await (queued ? queue : send)(id, text, id);
+											setSent((n) => n + 1);
+										}}
+									/>
+								)}
+							</div>
+							<Decided open={decided} onClose={() => setDecided(false)} work={work} />
 						</div>
-						<Decided open={decided} onClose={() => setDecided(false)} work={work} />
+						{reviewing && yours && !gone && (
+							<Changes
+								key={id}
+								conversation={id}
+								messages={messages ?? []}
+								work={work}
+								agent={agent?.name ?? say.agent}
+								face={live.look}
+								computer={state.now?.computer}
+								online={connection === "online"}
+								onOpenLink={openAddress}
+								asks={waitsFor !== undefined}
+								onClose={onReviewed}
+							/>
+						)}
 					</div>
 				</StatusContext>
 			</LiveContext>

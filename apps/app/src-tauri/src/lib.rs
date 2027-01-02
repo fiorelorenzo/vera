@@ -137,6 +137,8 @@ pub fn run() {
             door::retry,
             door::dismiss,
             door::drafts,
+            door::comments,
+            door::set_comments,
             door::set_draft,
             door::limits,
             door::open_link,
@@ -243,6 +245,9 @@ pub fn run() {
             work::set_mode,
             work::set_folder,
             work::open_step,
+            work::review,
+            work::review_file,
+            work::merge,
         ])
         .run(tauri::generate_context!())
         .expect("the app did not start");

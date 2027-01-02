@@ -13,10 +13,10 @@ use vera_domain::{
     files,
 };
 use vera_protocol::{
-    AccountId, ActionId, AgentId, Asked, Author, ConversationId, Ending, Event, FileId, FileRef,
-    FromDevice, JobFolder, LARGEST_FILE, LONGEST_MESSAGE, LONGEST_TITLE, MOST_FILES, MessageId,
-    Mode, Now, Piece, Reach, Refusal, RequestId, Space, SpaceId, SpaceKind, Summary, ToDevice,
-    VERSION, What,
+    AccountId, ActionId, AgentId, Asked, Author, ConversationId, Ending, Event, FileDiff, FileId,
+    FileRef, FromDevice, JobFolder, LARGEST_FILE, LONGEST_MESSAGE, LONGEST_TITLE, MOST_FILES,
+    MessageId, Mode, Now, Piece, Reach, Refusal, RequestId, Space, SpaceId, SpaceKind, Summary,
+    ToDevice, VERSION, What,
 };
 
 use crate::Error;
@@ -25,7 +25,7 @@ use crate::store::{Item, Store};
 use crate::upload;
 use crate::view::{
     Change, Connection, Detail, Draft, Held, Listed, ListedComputer, Listing, RefusedAction,
-    Returned, Stands, Team, WorkChange, WorkPage, WorkState, changes, work_changes,
+    Returned, Reviewed, Stands, Team, WorkChange, WorkPage, WorkState, changes, work_changes,
 };
 
 /// The page is told at most once in this time: once a picture.
@@ -61,10 +61,20 @@ pub(crate) enum Command {
     Dismiss(Asked, oneshot::Sender<Result<(), Error>>),
     Drafts(oneshot::Sender<Result<Vec<Draft>, Error>>),
     SetDraft(Draft, oneshot::Sender<Result<(), Error>>),
+    Comments(ConversationId, oneshot::Sender<Result<String, Error>>),
+    SetComments(ConversationId, String, oneshot::Sender<Result<(), Error>>),
     Act(Act, oneshot::Sender<Result<(), Error>>),
     Work(ConversationId, mpsc::UnboundedSender<Vec<WorkChange>>),
     Team(mpsc::UnboundedSender<Team>),
     Detail(ConversationId, String, oneshot::Sender<Option<Detail>>),
+    Review(ConversationId, oneshot::Sender<Option<Reviewed>>),
+    ReviewFile(
+        ConversationId,
+        String,
+        bool,
+        bool,
+        oneshot::Sender<Option<FileDiff>>,
+    ),
     /// A file is put in a field.
     Attach(
         Option<ConversationId>,
@@ -201,6 +211,9 @@ pub(crate) struct Engine {
     now: HashMap<ConversationId, Now>,
     /// Who waits for the whole of a step.
     details: HashMap<(ConversationId, String), Vec<oneshot::Sender<Option<Detail>>>>,
+    /// Who waits for the list of what a job changed, and for the difference of a file of it.
+    reviews: HashMap<ConversationId, Vec<oneshot::Sender<Option<Reviewed>>>>,
+    diffs: HashMap<Wanted, Vec<oneshot::Sender<Option<FileDiff>>>>,
     /// Where files go.
     server: upload::Server,
     /// What the uploads say: the other end is taken by `run`.
@@ -225,6 +238,9 @@ struct Uploading {
     held: u64,
     task: AbortHandle,
 }
+
+/// A difference asked for: of which conversation, which file, and whether whole.
+type Wanted = (ConversationId, String, bool, bool);
 
 impl Engine {
     pub fn load(
@@ -305,6 +321,8 @@ impl Engine {
             teamed: None,
             now: HashMap::new(),
             details: HashMap::new(),
+            reviews: HashMap::new(),
+            diffs: HashMap::new(),
         })
     }
 
@@ -331,7 +349,13 @@ impl Engine {
                 command = commands.recv() => {
                     let Some(command) = command else { break };
                     // Nothing on the screen comes from a draft, and one is written at each key.
-                    self.changed |= !matches!(command, Command::Drafts(_) | Command::SetDraft(..));
+                    self.changed |= !matches!(
+                        command,
+                        Command::Drafts(_)
+                            | Command::SetDraft(..)
+                            | Command::Comments(..)
+                            | Command::SetComments(..)
+                    );
                     self.command(command);
                 }
                 Some(news) = news.recv() => {
@@ -413,7 +437,38 @@ impl Engine {
             }
             Command::Drafts(reply) => drop(reply.send(self.store.drafts())),
             Command::SetDraft(draft, reply) => drop(reply.send(self.set_draft(draft))),
+            Command::Comments(id, reply) => drop(reply.send(self.store.comments(id))),
+            Command::SetComments(id, text, reply) => {
+                drop(reply.send(self.set_comments(id, &text)));
+            }
             Command::Act(act, reply) => drop(reply.send(self.act(act))),
+            Command::Review(conversation, reply) => {
+                let Some(out) = &self.out else {
+                    drop(reply.send(None));
+                    return;
+                };
+                out.send(&FromDevice::Review { conversation });
+                self.reviews.entry(conversation).or_default().push(reply);
+            }
+            Command::ReviewFile(conversation, path, whole, unsaved, reply) => {
+                let Some(out) = &self.out else {
+                    drop(reply.send(None));
+                    return;
+                };
+                out.send(&FromDevice::ReviewFile {
+                    conversation,
+                    path: path.clone(),
+                    whole,
+                    unsaved,
+                });
+                let waiting = self
+                    .diffs
+                    .entry((conversation, path, whole, unsaved))
+                    .or_default();
+                // One that was given up waits no more.
+                waiting.retain(|one| !one.is_closed());
+                waiting.push(reply);
+            }
             Command::Detail(conversation, step, reply) => {
                 let Some(out) = &self.out else {
                     // Nothing to say without a line.
@@ -441,6 +496,14 @@ impl Engine {
             return Err(Error::Unknown);
         }
         self.store.draft(&draft)
+    }
+
+    fn set_comments(&mut self, id: ConversationId, text: &str) -> Result<(), Error> {
+        // As a draft: a conversation that is gone leaves nothing behind.
+        if !self.chats.contains_key(&id) {
+            return Err(Error::Unknown);
+        }
+        self.store.set_comments(id, text)
     }
 
     fn attach(
@@ -894,6 +957,33 @@ impl Engine {
                     }
                     Ok(())
                 }
+                ToDevice::Review {
+                    conversation,
+                    review,
+                    at,
+                } => {
+                    let waiting = self.reviews.remove(&conversation);
+                    for reply in waiting.into_iter().flatten() {
+                        drop(reply.send(Some(Reviewed {
+                            review: review.as_deref().cloned(),
+                            at,
+                        })));
+                    }
+                    Ok(())
+                }
+                ToDevice::ReviewFile {
+                    conversation,
+                    path,
+                    whole,
+                    unsaved,
+                    file,
+                } => {
+                    let waiting = self.diffs.remove(&(conversation, path, whole, unsaved));
+                    for reply in waiting.into_iter().flatten() {
+                        drop(reply.send(file.as_deref().cloned()));
+                    }
+                    Ok(())
+                }
                 ToDevice::Now { conversation, now } => {
                     self.now.insert(conversation, now);
                     Ok(())
@@ -930,6 +1020,12 @@ impl Engine {
         self.postponed = 0;
         self.now.clear();
         for reply in std::mem::take(&mut self.details).into_values().flatten() {
+            drop(reply.send(None));
+        }
+        for reply in std::mem::take(&mut self.reviews).into_values().flatten() {
+            drop(reply.send(None));
+        }
+        for reply in std::mem::take(&mut self.diffs).into_values().flatten() {
             drop(reply.send(None));
         }
     }

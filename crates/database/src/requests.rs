@@ -436,6 +436,27 @@ impl Database {
         Ok(())
     }
 
+    /// Asks for the commits of the job to be brought into the branch checked out in the person's project.
+    pub async fn merge(
+        &self,
+        me: AccountId,
+        conversation: ConversationId,
+        action: ActionId,
+        (commit, into): (String, String),
+    ) -> Result<()> {
+        // A commit and a branch of git are short.
+        if commit.len() > 64 || into.len() > 255 {
+            return Err(Error::No(Refusal::TooLong));
+        }
+        let Some((mut tx, _)) = self.acting(me, conversation, action).await? else {
+            return Ok(());
+        };
+        let order = Order::Merge { commit, into };
+        remember(&mut tx, conversation, action, Some(&order)).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// The whole input and output of a step, when they were too long for its events.
     pub async fn detail(
         &self,

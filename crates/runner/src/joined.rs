@@ -26,7 +26,7 @@ use vera_runner::{
 };
 
 /// The tools of the jobs, as `run` gives them.
-const TOOLS: &str = "read,glob,grep,edit,write,bash,ask,give_file,task,wait";
+const TOOLS: &str = "read,glob,grep,edit,write,bash,ask,give_file,task,wait,describe_changes,answer_comment,open_pull_request";
 /// How long a conversation with nothing to do keeps its process.
 const IDLE: Duration = Duration::from_secs(300);
 /// How often the computer looks at itself, and at what its person changed.

@@ -134,6 +134,7 @@ pub mod link;
 pub use link::consent;
 mod models;
 pub mod permission;
+mod review;
 mod wall;
 
 pub use engine::{Config, Engine, Error, Happened, Job, Kept};

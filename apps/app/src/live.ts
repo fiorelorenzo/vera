@@ -42,6 +42,8 @@ export function useLive(
 		offline,
 		yours,
 		openModels,
+		openChanges,
+		openLink,
 		resumesAt,
 		newFolder,
 	}: {
@@ -54,6 +56,8 @@ export function useLive(
 		yours: boolean;
 		/** To the person's model accounts. */
 		openModels: Live["openModels"];
+		openChanges?: Live["openChanges"] | undefined;
+		openLink?: Live["openLink"] | undefined;
 		/** When the plan the work waits for restarts. */
 		resumesAt: number | null;
 		/** The folder picker of the computer the app runs on. */
@@ -122,6 +126,8 @@ export function useLive(
 			),
 			yours,
 			openModels,
+			openChanges,
+			openLink,
 			stopped,
 			resumesAt,
 			helpers: state.now?.helpers ?? [],
@@ -138,6 +144,8 @@ export function useLive(
 		tasks,
 		yours,
 		openModels,
+		openChanges,
+		openLink,
 		stopped,
 		resumesAt,
 		newFolder.computer,

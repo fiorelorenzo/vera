@@ -6,11 +6,13 @@ import type { Asked } from "./Asked";
 import type { Computer } from "./Computer";
 import type { ConversationId } from "./ConversationId";
 import type { Event } from "./Event";
+import type { FileDiff } from "./FileDiff";
 import type { MessageId } from "./MessageId";
 import type { Now } from "./Now";
 import type { Piece } from "./Piece";
 import type { ProgramDevice } from "./ProgramDevice";
 import type { Refusal } from "./Refusal";
+import type { Review } from "./Review";
 import type { Space } from "./Space";
 import type { Summary } from "./Summary";
 
@@ -25,7 +27,11 @@ more: boolean, } | { "is": "changed", conversation: Summary, } | { "is": "gone",
 /**
  * The text so far of an answer that is being written, with the last events only.
  */
-draft: Piece | null, more: boolean, } | { "is": "piece", conversation: ConversationId, piece: Piece, } | { "is": "started", conversation: ConversationId, } | { "is": "taken", conversation: ConversationId, message: MessageId, n: number, } | { "is": "refused", asked: Asked, why: Refusal, } | { "is": "done", conversation: ConversationId, action: ActionId, } | { "is": "detail", conversation: ConversationId, step: string, input: string | null, output: string | null, } | { "is": "now", conversation: ConversationId, now: Now, } | { "is": "team", agents: Array<Agent>, computers: Array<Computer>, 
+draft: Piece | null, more: boolean, } | { "is": "piece", conversation: ConversationId, piece: Piece, } | { "is": "started", conversation: ConversationId, } | { "is": "taken", conversation: ConversationId, message: MessageId, n: number, } | { "is": "refused", asked: Asked, why: Refusal, } | { "is": "done", conversation: ConversationId, action: ActionId, } | { "is": "detail", conversation: ConversationId, step: string, input: string | null, output: string | null, } | { "is": "review", conversation: ConversationId, review: Review | null, 
+/**
+ * When the computer said it. Milliseconds since 1970.
+ */
+at: number | null, } | { "is": "review_file", conversation: ConversationId, path: string, whole: boolean, unsaved: boolean, file: FileDiff | null, } | { "is": "now", conversation: ConversationId, now: Now, } | { "is": "team", agents: Array<Agent>, computers: Array<Computer>, 
 /**
  * The programs that are signed in as the person.
  */

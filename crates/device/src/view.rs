@@ -5,7 +5,7 @@ use ts_rs::TS;
 use vera_domain::conversation::{Did, Message, Pending, State, Work};
 use vera_protocol::{
     AccountId, Agent, Ask, Asked, Computer, ComputerId, ConversationId, FileId, FileRef,
-    FromDevice, MessageId, Now, ProgramDevice, Refusal, Running, Space, Summary,
+    FromDevice, MessageId, Now, ProgramDevice, Refusal, Review, Running, Space, Summary,
 };
 
 use crate::Error;
@@ -180,6 +180,17 @@ pub struct RefusedAction {
 pub struct Detail {
     pub input: Option<String>,
     pub output: Option<String>,
+}
+
+/// What a job changed, as the server holds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Reviewed {
+    /// Nothing when nothing was ever said of it.
+    pub review: Option<Review>,
+    /// When the computer said it. Milliseconds since 1970.
+    #[ts(type = "number | null")]
+    pub at: Option<i64>,
 }
 
 /// Why something the page asked for was not done.

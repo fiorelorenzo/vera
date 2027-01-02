@@ -67,6 +67,9 @@ pub async fn watch_computers(db: Database) {
         if let Err(error) = db.lose_computers(LOST_AFTER).await {
             tracing::warn!("computers that are gone could not be turned off: {error}");
         }
+        if let Err(error) = db.forget_looks().await {
+            tracing::warn!("what was shown of files could not be forgotten: {error}");
+        }
         if let Err(error) = db.forget_origins().await {
             tracing::warn!("where devices got in from could not be forgotten: {error}");
         }
@@ -346,6 +349,24 @@ impl Link {
                 // Words go with their token and accounts, not a while after.
                 self.keep_jobs().await?;
                 self.give_orders().await
+            }
+            Note::Look {
+                computer,
+                conversation,
+            } if computer == mine => {
+                for (lease, path, whole, unsaved) in
+                    turn!(self, self.db.diffs_wanted(self.runner, conversation))?
+                {
+                    let look = ToRunner::Look {
+                        conversation,
+                        lease,
+                        path,
+                        whole,
+                        unsaved,
+                    };
+                    self.send(&look).await?;
+                }
+                Ok(())
             }
             Note::Given {
                 to, conversation, ..
@@ -739,6 +760,26 @@ impl Link {
             FromRunner::Machine { machine } => {
                 let machine = bounded(machine);
                 turn!(self, self.db.described(self.runner, &machine))?;
+                Ok(())
+            }
+            FromRunner::Looked {
+                conversation,
+                lease,
+                path,
+                whole,
+                unsaved,
+                file,
+            } => {
+                turn!(
+                    self,
+                    self.db.show_diff(
+                        self.runner,
+                        conversation,
+                        lease,
+                        (&path, whole, unsaved),
+                        file.as_deref()
+                    )
+                )?;
                 Ok(())
             }
             FromRunner::Stale {

@@ -147,6 +147,12 @@ pub enum Did {
     RunsLater {
         files: Vec<Later>,
     },
+    /// What the job changed is not what it was: the line that opens it.
+    Changed {
+        files: u32,
+        added: u32,
+        removed: u32,
+    },
     /// Files the agent made for the person.
     Gave {
         files: Vec<vera_protocol::FileRef>,
@@ -500,6 +506,18 @@ impl Conversation {
             }
             What::RunsLater { files } => {
                 self.did(None, event.n, at, Did::RunsLater { files });
+            }
+            What::Changed {
+                files,
+                added,
+                removed,
+            } => {
+                let changed = Did::Changed {
+                    files,
+                    added,
+                    removed,
+                };
+                self.did(None, event.n, at, changed);
             }
             What::Gave { files } => self.did(None, event.n, at, Did::Gave { files }),
             What::Unknown => {

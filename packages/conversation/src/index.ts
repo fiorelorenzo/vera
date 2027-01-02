@@ -1,3 +1,5 @@
+export { type Check, checksOf } from "./checks";
+export { type Comment, sent as sentComments, written as writtenComments } from "./comments";
 export { type Actions, type Live, LiveContext, type Status, StatusContext } from "./context";
 export { Decided } from "./Decided";
 export { address, type Files, FilesContext, isPicture } from "./files";
@@ -8,6 +10,7 @@ export { NoticeLine, RunsLater, StopLine, TurnLine, Unknown } from "./Notes";
 export { called, FIRST, useRestarts } from "./providers";
 export { Refused } from "./Refused";
 export { Request } from "./Request";
+export { Review, type ReviewProps } from "./Review";
 export { Behind, ComputerLines, NowLine, Unprotected } from "./Standing";
 export { default as shapes } from "./shapes.json";
 export { asking, FACES, marksOf, onWay, type Standing, standingOf, tasksOf } from "./state";

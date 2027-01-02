@@ -54,4 +54,4 @@ until: number, } | { "what": "ruled", request: RequestId, given: boolean, } | { 
 /**
  * As `provider/model`.
  */
-model: string | null, usage: Usage, paid: Paid | null, } | { "what": "notice", notice: Notice, } | { "what": "runs_later", files: Array<Later>, } | { "what": "unknown" };
+model: string | null, usage: Usage, paid: Paid | null, } | { "what": "notice", notice: Notice, } | { "what": "runs_later", files: Array<Later>, } | { "what": "changed", files: number, added: number, removed: number, } | { "what": "unknown" };

@@ -32,8 +32,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use vera_protocol::{
-    AgentId, Asked, ConversationId, Decision, FileId, FileRef, FromDevice, JobFolder, MessageId,
-    Mode, Reach, Reply, RequestId, SpaceId,
+    AgentId, Asked, ConversationId, Decision, FileDiff, FileId, FileRef, FromDevice, JobFolder,
+    MessageId, Mode, Reach, Reply, RequestId, SpaceId,
 };
 
 use engine::{Act, Command, Engine, New};
@@ -52,7 +52,7 @@ pub use standing::{Standing, Todo, Unfinished};
 pub use store::Key;
 pub use view::{
     Change, Connection, Detail, Draft, Listed, ListedComputer, Listing, Problem, RefusedAction,
-    Returned, Stands, Team, WorkChange, WorkState,
+    Returned, Reviewed, Stands, Team, WorkChange, WorkState,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -378,6 +378,22 @@ impl Device {
         self.ask(Command::Drafts).await
     }
 
+    /// The comments on changes that were written here and not sent, as they were given. Empty when there are none.
+    pub async fn comments(&self, conversation: ConversationId) -> Result<String, Error> {
+        self.ask(|reply| Command::Comments(conversation, reply))
+            .await
+    }
+
+    /// Keeps them on this device, in place of what was there.
+    pub async fn set_comments(
+        &self,
+        conversation: ConversationId,
+        text: String,
+    ) -> Result<(), Error> {
+        self.ask(|reply| Command::SetComments(conversation, text, reply))
+            .await
+    }
+
     /// Keeps what is in the field of a conversation, or of the one that starts a new one. An empty text forgets it.
     pub async fn set_draft(
         &self,
@@ -592,6 +608,54 @@ impl Device {
             .send(Command::Detail(conversation, step, reply))
             .map_err(|_| Error::Closed)?;
         answer.await.map_err(|_| Error::Closed)
+    }
+
+    /// What the job of a conversation changed, as its computer last said it. Nothing without a line.
+    pub async fn review(&self, conversation: ConversationId) -> Result<Option<Reviewed>, Error> {
+        let (reply, answer) = oneshot::channel();
+        self.commands
+            .send(Command::Review(conversation, reply))
+            .map_err(|_| Error::Closed)?;
+        answer.await.map_err(|_| Error::Closed)
+    }
+
+    /// The difference of one file of it, from the computer. Nothing without a line, or when the computer cannot give
+    /// it now. With no answer it waits: whoever asks gives up when they will.
+    pub async fn review_file(
+        &self,
+        conversation: ConversationId,
+        path: String,
+        whole: bool,
+        unsaved: bool,
+    ) -> Result<Option<FileDiff>, Error> {
+        let (reply, answer) = oneshot::channel();
+        self.commands
+            .send(Command::ReviewFile(
+                conversation,
+                path,
+                whole,
+                unsaved,
+                reply,
+            ))
+            .map_err(|_| Error::Closed)?;
+        answer.await.map_err(|_| Error::Closed)
+    }
+
+    /// Brings the commits of the job, up to the one looked at, into that branch of the person's project, on its
+    /// computer.
+    pub async fn merge(
+        &self,
+        conversation: ConversationId,
+        commit: String,
+        into: String,
+    ) -> Result<(), Error> {
+        self.act(conversation, |conversation, action| FromDevice::Merge {
+            conversation,
+            action,
+            commit,
+            into,
+        })
+        .await
     }
 
     /// The agents and computers of the person: now, then again whenever they change.

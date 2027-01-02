@@ -5,6 +5,30 @@
 .where strong {
 	color: var(--ink);
 }
+.outgoing {
+	display: grid;
+	gap: var(--space-1);
+	border-radius: var(--radius-field);
+	background: var(--surface-2);
+	padding: var(--space-3);
+	font: var(--text-small);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.messages {
+	font: var(--text-small);
+	color: var(--muted);
+}
+.messages summary {
+	cursor: pointer;
+	min-height: var(--touch);
+	align-content: center;
+}
+.messages p {
+	margin-block: var(--space-1);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
 .reaches {
 	display: grid;
 	gap: var(--space-1);

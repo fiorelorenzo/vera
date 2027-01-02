@@ -2,6 +2,7 @@ import type { Message, MessageId, Work } from "@vera/client";
 import { Dots, Face, IconButton, type Look, useWords, words } from "@vera/ui";
 import { Fragment, memo } from "react";
 import { Attached } from "./Attached";
+import { read as readComments } from "./comments";
 import { inParts, Markdown } from "./Markdown";
 import look from "./Messages.module.css";
 import { Segment, same } from "./Work";
@@ -24,6 +25,7 @@ const all = words({
 		sendHeld: "Invia",
 		takeBack: "Ritira",
 		leaving: "Richiesta in invio…",
+		on: (file: string, line: number) => `${file}, riga ${line}`,
 	},
 	en: {
 		you: "You",
@@ -42,6 +44,7 @@ const all = words({
 		sendHeld: "Send",
 		takeBack: "Take back",
 		leaving: "Sending the request…",
+		on: (file: string, line: number) => `${file}, line ${line}`,
 	},
 });
 
@@ -188,6 +191,23 @@ const Group = memo(
 
 type Drawn = Said & { message: Message; first: boolean; mark: Shown };
 
+/** The words of the person: comments on lines are shown as what they are on, not as they travel. */
+function Mine({ text }: { text: string }) {
+	const say = useWords(all);
+	const comments = readComments(text);
+	if (!comments) return <p>{inParts(text)}</p>;
+	return (
+		<div className={look.comments}>
+			{comments.map((one) => (
+				<p key={one.id}>
+					<strong>{say.on(one.path.slice(one.path.lastIndexOf("/") + 1), one.line)}</strong>
+					{one.text}
+				</p>
+			))}
+		</div>
+	);
+}
+
 /** Why a message of the person has not been read, and what they can do about it. */
 function Standing({
 	mark,
@@ -252,7 +272,7 @@ const Row = memo(
 				{message.files.length > 0 && (
 					<Attached files={message.files} mine={mine} sending={message.sending ?? undefined} />
 				)}
-				{mine ? message.text && <p>{inParts(message.text)}</p> : <Markdown text={message.text} />}
+				{mine ? message.text && <Mine text={message.text} /> : <Markdown text={message.text} />}
 				{mark && mine && <Standing mark={mark} message={message} onSendNow={onSendNow} onTakeBack={onTakeBack} />}
 				{writing && (
 					<span className={look.writing} role="img" aria-label={say.writing}>

@@ -23,6 +23,8 @@ type Step =
 			settings?: { page: SettingsPage | null; deep: boolean; team?: SpaceId };
 			/** A question about an address is on show, which has a step of the history to itself. */
 			asking?: boolean;
+			/** What the job changed is on show, beside the conversation or in its place. */
+			review?: boolean;
 	  })
 	| null;
 
@@ -35,6 +37,7 @@ const read = () => ({
 	making: step()?.making,
 	jobs: step()?.jobs,
 	settings: step()?.settings,
+	review: step()?.review,
 });
 const where = (): Where => {
 	const { talk, agent, fresh, origin, making } = step() ?? {};
@@ -46,7 +49,8 @@ const where = (): Where => {
 		...(making ? { making } : {}),
 	};
 };
-const away = () => !!(step()?.talk || step()?.agent || step()?.fresh || step()?.making || step()?.jobs);
+const away = () =>
+	!!(step()?.talk || step()?.agent || step()?.fresh || step()?.making || step()?.jobs || step()?.review);
 
 // A page loaded again with a question on show keeps that step in the history, and nothing shows it: leave it.
 if (step()?.asking) history.back();
@@ -128,5 +132,23 @@ export function useRoute() {
 		const settings = step()?.settings;
 		if (settings && !refusing()) history.go(settings.deep ? -2 : -1);
 	}, []);
-	return { ...route, open, close, openJobs, openSettings, openPage, openModels, closeSettings };
+	// A step of its own, so that back closes it.
+	const openReview = useCallback(() => {
+		if (!step()?.review) go({ ...where(), review: true }, true);
+	}, [go]);
+	const closeReview = useCallback(() => {
+		if (step()?.review) history.back();
+	}, []);
+	return {
+		...route,
+		open,
+		close,
+		openJobs,
+		openSettings,
+		openPage,
+		openModels,
+		closeSettings,
+		openReview,
+		closeReview,
+	};
 }

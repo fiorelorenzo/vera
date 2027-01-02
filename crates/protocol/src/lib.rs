@@ -31,10 +31,12 @@ impl About {
 }
 
 mod models;
+mod review;
 pub mod runner;
 mod work;
 
 pub use models::*;
+pub use review::*;
 pub use work::*;
 
 macro_rules! ids {
@@ -534,6 +536,13 @@ pub enum What {
     Notice { notice: Notice },
     /// The work changed files that something on the computer may run later: the person is to look at them.
     RunsLater { files: Vec<Later> },
+    /// What the job changed is not what it was: this many files, and lines where they can be counted. The list
+    /// itself is asked with `Review`.
+    Changed {
+        files: u32,
+        added: u32,
+        removed: u32,
+    },
     /// Something this app is too old to understand. It still counts as an event, so that the list has no hole, and the
     /// app reads the conversation again once it is updated.
     #[serde(other)]
@@ -558,6 +567,7 @@ impl What {
                 | Self::Turn { .. }
                 | Self::Notice { .. }
                 | Self::RunsLater { .. }
+                | Self::Changed { .. }
                 | Self::Gave { .. }
         )
     }
@@ -959,6 +969,24 @@ pub enum FromDevice {
         conversation: ConversationId,
         step: String,
     },
+    /// What the job of a conversation changed. Only its author.
+    Review { conversation: ConversationId },
+    /// The difference of one file of it. `whole` with the lines that did not change.
+    ReviewFile {
+        conversation: ConversationId,
+        path: String,
+        whole: bool,
+        /// Of what no commit holds.
+        unsaved: bool,
+    },
+    /// Brings the commits of the job into the branch checked out in the person's project. Only its author.
+    Merge {
+        conversation: ConversationId,
+        action: ActionId,
+        /// The commit and the branch the person looked at.
+        commit: String,
+        into: String,
+    },
     /// This device has shown the conversation up to event `n`: work that ended by then is news no longer, on any
     /// device of the person.
     Seen {
@@ -1025,6 +1053,23 @@ pub enum ToDevice {
         step: String,
         input: Option<String>,
         output: Option<String>,
+    },
+    /// The answer to `Review`. Nothing when nothing was ever said of it.
+    Review {
+        conversation: ConversationId,
+        review: Option<Box<Review>>,
+        /// When the computer said it. Milliseconds since 1970.
+        #[ts(type = "number | null")]
+        at: Option<i64>,
+    },
+    /// The answer to `ReviewFile`. Nothing when it cannot be had now: the computer is off, or the file is not of
+    /// the changes.
+    ReviewFile {
+        conversation: ConversationId,
+        path: String,
+        whole: bool,
+        unsaved: bool,
+        file: Option<Box<FileDiff>>,
     },
     /// What is happening now in a conversation with an agent.
     Now {

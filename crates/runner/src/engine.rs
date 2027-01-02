@@ -21,7 +21,7 @@ use std::{
     path::{Path, PathBuf},
     pin::Pin,
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, SystemTime},
@@ -36,7 +36,7 @@ use vera_omp::{
     Proposed, Returned, Running, Saved, Session, Setup, Unchecked, Written,
 };
 use vera_protocol::{
-    AccountId, AgentId, ConversationId, Permissions,
+    AccountId, AgentId, ChangedFile, ConversationId, FileDiff, NotMerged, Permissions, Review,
     runner::{Allowed, Chains},
 };
 
@@ -705,6 +705,14 @@ impl Engine {
         match sent {
             Ok(()) => {
                 if let Some(live) = &*live {
+                    // What git needs to take the project in again is the app's to say, not the person's.
+                    if let Some(note) = rewritten_history(&conversation.folder)
+                        && let Err(error) = live.session.tell(&note).await
+                    {
+                        tracing::warn!(
+                            "the agent could not be told of the project's history: {error}"
+                        );
+                    }
                     live.touched.notify_one();
                 }
                 Ok(())
@@ -1461,6 +1469,15 @@ impl Engine {
                             self.weigh(&conversation, &gated, gate, decided.clone());
                         }
                     }
+                    // Apart, so that a slow network holds nothing else back.
+                    Some(Event::Publish { id, .. }) => {
+                        let approved = locked(&conversation.gates).publishing();
+                        let (engine, conversation) = (self.clone(), conversation.clone());
+                        let (session, place) = (gated.session.clone(), place.clone());
+                        tokio::spawn(async move {
+                            engine.publish(&conversation, &place, &session, &id, approved).await;
+                        });
+                    }
                     Some(Event::Permission(asked)) if self.approves(&conversation, &place, &asked) => {
                         if let Some(session) = gated.session.upgrade()
                             && let Err(error) = session.decide(&asked.id, Decision::Allow)
@@ -1525,6 +1542,13 @@ impl Engine {
                                 Err(error) => unread.push_back(failed(error.to_string())),
                             }
                         }
+                        // A process that is closed at rest changed nothing since its turn.
+                        if matches!(event, Event::Settled(_) | Event::Closed(Some(_))) {
+                            match listed(&conversation, &place).await {
+                                Ok(review) => unread.extend(review.map(|r| Event::Review(Box::new(r)))),
+                                Err(error) => unread.push_back(failed(error.to_string())),
+                            }
+                        }
                         if !lost.is_empty() && !halted {
                             halted = true;
                             unread.push_back(Event::Unchecked(lost));
@@ -1579,6 +1603,161 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Brings the commits of the turn so far into the person's repository and says what is there now: what publishing
+    /// would send, and what the person is to see before saying yes. Then where it would go.
+    async fn plan_publish(
+        &self,
+        conversation: &Conversation,
+        place: &Place,
+    ) -> Result<crate::wall::Plan, Error> {
+        self.gather(conversation, place).await?;
+        crate::wall::plan(&conversation.folder).await
+    }
+
+    /// The commits the job has made are taken into the person's repository, and the list is said anew.
+    async fn gather(&self, conversation: &Conversation, place: &Place) -> Result<(), Error> {
+        let (returned, _) = place.returned().await?;
+        if let Some(returned) = returned {
+            self.tell(conversation, Event::Returned(returned)).await;
+        }
+        if let Some(review) = listed(conversation, place).await? {
+            self.tell(conversation, Event::Review(Box::new(review)))
+                .await;
+        }
+        Ok(())
+    }
+
+    /// Publishes what the person said yes to, and says to the agent what came of it.
+    async fn publish(
+        &self,
+        conversation: &Conversation,
+        place: &Place,
+        session: &Weak<Session>,
+        id: &str,
+        approved: Option<Result<gate::Approved, String>>,
+    ) {
+        let answer = match approved {
+            None => "It was not allowed.".to_owned(),
+            Some(Err(why)) => format!("It could not be published: {why}"),
+            Some(Ok(approved)) => {
+                // What was committed since the person was asked shows, and is refused.
+                let published = match self.gather(conversation, place).await {
+                    Ok(()) => {
+                        crate::wall::publish(
+                            &conversation.folder,
+                            &approved.plan,
+                            &approved.title,
+                            &approved.body,
+                        )
+                        .await
+                    }
+                    Err(error) => Err(error),
+                };
+                match published {
+                    Ok((branch, url)) => {
+                        let answer = match &url {
+                            Some(url) => format!("The branch {branch} is published: {url}"),
+                            None => format!("The branch {branch} is published."),
+                        };
+                        self.tell(conversation, Event::Published { branch, url })
+                            .await;
+                        answer
+                    }
+                    Err(error) => format!("It could not be published: {error}"),
+                }
+            }
+        };
+        if let Some(session) = session.upgrade()
+            && let Err(error) = session.tell_asked(id, &answer)
+        {
+            self.tell(conversation, failed(Error::Omp(error).to_string()))
+                .await;
+        }
+    }
+
+    /// The difference of one file of what the job of a conversation changed, as it is now. Nothing when the file is
+    /// not in its list.
+    pub async fn file_diff(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        path: &str,
+        whole: bool,
+        unsaved: bool,
+    ) -> Result<Option<FileDiff>, Error> {
+        Ok(match self.find(person, conversation)? {
+            Some(found) => crate::review::file(&found.folder, path, whole, unsaved).await,
+            None => None,
+        })
+    }
+
+    /// Brings the commits of the job up to `commit`, which the person looked at, into the branch `into` of their
+    /// project. Gives the two branches.
+    pub async fn merge(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        commit: &str,
+        into: &str,
+    ) -> Result<Result<(String, String), NotMerged>, Error> {
+        let Some(found) = self.find(person, conversation)? else {
+            return Ok(Err(NotMerged::Failed(
+                "the work is not on this computer".into(),
+            )));
+        };
+        // Only what the list on the screen was made of: the press carries its commit.
+        let shown = crate::review::Record::read(&found.folder).and_then(|record| record.going);
+        Ok(match shown {
+            Some(shown) if shown.commit == commit => {
+                crate::wall::merge(&found.folder, &shown, into).await
+            }
+            _ => Err(NotMerged::Moved),
+        })
+    }
+
+    /// The list of the last turn, with where its commits are now. Nothing when the job has no list.
+    pub async fn review(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+    ) -> Result<Option<Review>, Error> {
+        let Some(found) = self.find(person, conversation)? else {
+            return Ok(None);
+        };
+        let Some(mut record) = crate::review::Record::read(&found.folder) else {
+            return Ok(None);
+        };
+        let in_place = matches!(record.source, crate::review::Source::Folder { .. });
+        // The project or the job moved since the list was made: it is made anew, so that it and what a press would
+        // bring in are again of one moment.
+        if !in_place {
+            let (going, rewritten) = crate::wall::going_now(&found.folder).await?;
+            if going != record.going || rewritten != record.rewritten {
+                record.retake(crate::wall::take(&found.folder).await?);
+                record.write(&found.folder)?;
+            }
+        }
+        let branch = match in_place {
+            true => None,
+            false => {
+                crate::wall::branch(
+                    &found.folder,
+                    record.going.as_ref(),
+                    record.rewritten.as_deref(),
+                )
+                .await
+            }
+        };
+        Ok(Some(Review {
+            files: record.files,
+            unsaved: record.unsaved,
+            more: record.more,
+            described: None,
+            branch,
+            in_place,
+        }))
     }
 
     /// Reads the file an agent hands over, when it is one of its job's; otherwise it is told why not at once.
@@ -1865,6 +2044,48 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+/// What the agent of a copy is told when the history of the project was rewritten under its work, as the list last
+/// made says it: nothing otherwise.
+fn rewritten_history(conversation: &Path) -> Option<String> {
+    let record = crate::review::Record::read(conversation)?;
+    let crate::review::Source::Copy { base, .. } = record.source else {
+        return None;
+    };
+    let head = record.rewritten?;
+    Some(format!(
+        "The history of the project was rewritten since your copy was made, so your commits cannot go into it as they are. When the person asks you to take the project as it is now and put your changes back on top: move your commits onto {head}, the commit the project is at (git rebase --onto {head} {base}), keep your changes, and commit."
+    ))
+}
+
+/// The list of what the job has changed so far, kept beside the conversation. Nothing while it has changed nothing.
+async fn listed(conversation: &Conversation, place: &Place) -> Result<Option<Review>, Error> {
+    let record = place.changes().await?;
+    let had = crate::review::Record::read(&conversation.folder);
+    let branch = crate::wall::branch(
+        &conversation.folder,
+        record.going.as_ref(),
+        record.rewritten.as_deref(),
+    )
+    .await;
+    let nothing =
+        |files: &[ChangedFile], unsaved: &[ChangedFile]| files.is_empty() && unsaved.is_empty();
+    if nothing(&record.files, &record.unsaved)
+        && had.is_none_or(|had| nothing(&had.files, &had.unsaved))
+    {
+        return Ok(None);
+    }
+    record.write(&conversation.folder)?;
+    let in_place = matches!(record.source, crate::review::Source::Folder { .. });
+    Ok(Some(Review {
+        files: record.files,
+        unsaved: record.unsaved,
+        more: record.more,
+        described: None,
+        branch: branch.filter(|_| !in_place),
+        in_place,
+    }))
 }
 
 /// The folder of the runner, in a conversation's own, where what the person sent waits to be given.

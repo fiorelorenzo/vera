@@ -46,4 +46,12 @@ after: number, } | { "do": "decide", conversation: ConversationId, action: Actio
  * The number of the last event the device held when the person chose, as in `Stop`: a mode that lets more by
  * is not set over a change of mode they had not seen.
  */
-after: number, } | { "do": "set_folder", conversation: ConversationId, action: ActionId, folder: JobFolder | null, } | { "do": "open", conversation: ConversationId, step: string, } | { "do": "seen", conversation: ConversationId, action: ActionId, n: number, };
+after: number, } | { "do": "set_folder", conversation: ConversationId, action: ActionId, folder: JobFolder | null, } | { "do": "open", conversation: ConversationId, step: string, } | { "do": "review", conversation: ConversationId, } | { "do": "review_file", conversation: ConversationId, path: string, whole: boolean, 
+/**
+ * Of what no commit holds.
+ */
+unsaved: boolean, } | { "do": "merge", conversation: ConversationId, action: ActionId, 
+/**
+ * The commit and the branch the person looked at.
+ */
+commit: string, into: string, } | { "do": "seen", conversation: ConversationId, action: ActionId, n: number, };

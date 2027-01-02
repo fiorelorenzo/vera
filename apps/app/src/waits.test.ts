@@ -111,6 +111,44 @@ type State = {
 	mark: string;
 };
 
+/** A job that changed a file of its copy, and the ways to its changes. */
+const changes = {
+	state: atWork([did("m2", { did: "changed", files: 1, added: 1, removed: 0 })], beside(), {
+		reviews: {
+			c1: {
+				review: {
+					files: [{ path: "a.ts", from: null, state: "changed", added: 1, removed: 0, content: "text" }],
+					unsaved: [],
+					more: 0,
+					described: null,
+					branch: {
+						name: "vera/prova",
+						into: "main",
+						ahead: 1,
+						commits: 1,
+						commit: "4f2a9c1e",
+						squashed: false,
+						rewritten: null,
+						published: null,
+					},
+					in_place: false,
+				},
+				at: 0,
+			},
+		},
+	}),
+	region: 'section[aria-label="Modifiche di Elia"]',
+	async open(page: Page) {
+		await openTalk(page, "Catalogo di primavera");
+		await page.click("::-p-xpath(//button[contains(., 'Guarda le modifiche')])");
+	},
+	async file(page: Page) {
+		await changes.open(page);
+		const row = await page.waitForSelector(`${changes.region} li > button[aria-expanded]`);
+		await row?.click();
+	},
+};
+
 /** Not in yet: the first screen, on a server or, with an `owner`, on a machine of one's own. */
 /* On one's own machine the server offers no account here, so that the name is what is asked. */
 const NOTHING = { mail: false, outside: null, finger: null, numbers_sent_to: null };
@@ -361,6 +399,32 @@ const STATES: Record<string, State> = {
 			await press(page, "Usa l'impronta");
 		},
 		mark: "main button[aria-busy] > [data-wait]",
+	},
+	"the changes being opened": {
+		seed: { state: changes.state, silent: ["review"] },
+		go: changes.open,
+		mark: `${changes.region} [data-wait]`,
+	},
+	"a changed file being read": {
+		seed: { state: changes.state, silent: ["review_file"] },
+		go: changes.file,
+		mark: `${changes.region} li [data-wait]`,
+	},
+	"the commits being brought into the project": {
+		seed: { state: changes.state },
+		go: async (page) => {
+			await changes.open(page);
+			await press(page, "Porta nel progetto");
+		},
+		mark: `${changes.region} button[aria-busy] > [data-wait]`,
+	},
+	"a pull request being asked for": {
+		seed: { state: changes.state, silent: ["retry"] },
+		go: async (page) => {
+			await changes.open(page);
+			await press(page, "Apri una pull request");
+		},
+		mark: `${changes.region} button[aria-busy] > [data-wait]`,
 	},
 	"a device being signed out": {
 		seed: {
@@ -627,6 +691,27 @@ const FAILURES: Record<string, Failing> = {
 		},
 		mark: "[data-wait]",
 		says: "connessione",
+	},
+	"the changes": {
+		seed: failing(changes.state, "review", "offline"),
+		go: changes.open,
+		mark: `${changes.region} [data-wait]`,
+		says: "Le modifiche non si sono potute aprire.",
+	},
+	"a changed file": {
+		seed: { state: { ...changes.state, files: {} } },
+		go: changes.file,
+		mark: `${changes.region} li [data-wait]`,
+		says: "Adesso non si apre",
+	},
+	"bringing the commits into the project": {
+		seed: failing(changes.state, "merge"),
+		go: async (page) => {
+			await changes.open(page);
+			await press(page, "Porta nel progetto");
+		},
+		mark: `${changes.region} [data-wait]`,
+		says: "Non è stato salvato. Riprova.",
 	},
 	"erasing another account's copy": {
 		seed: failing(world({ todo: { pending: [], kept: 1 } }), "erase_kept"),

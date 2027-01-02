@@ -1,0 +1,419 @@
+/* The changes of a job: a column of its own beside the conversation, the whole screen on a phone. */
+.review {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	/* Inside a white surface what is under the pointer is grey. */
+	--hover: var(--surface-2);
+}
+.head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2);
+	padding: var(--space-2) var(--space-2) 0 var(--space-4);
+}
+.head h2 {
+	font: var(--text-heading);
+	letter-spacing: var(--tracking-title);
+}
+.body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-content: start;
+	gap: var(--space-4);
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: var(--space-2) var(--space-3) var(--space-4);
+}
+.summary {
+	padding: 0 var(--space-1);
+	white-space: pre-line;
+}
+.quiet {
+	padding: 0 var(--space-1);
+	font: var(--text-small);
+	color: var(--muted);
+}
+.subject {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1-5);
+	border-radius: var(--radius-bubble);
+	background: var(--surface-2);
+	padding: var(--space-3) var(--space-2) var(--space-2);
+	--hover: var(--surface-3);
+}
+.subject h3,
+.subject > p {
+	padding: 0 var(--space-2);
+}
+.subject h3 {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-3);
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+}
+.subject h3 > span:first-child {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.subject > p {
+	font: var(--text-small);
+	color: var(--muted);
+}
+.review ul {
+	list-style: none;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+	padding: 0;
+}
+.counts {
+	flex: none;
+	font: var(--text-caption);
+	font-weight: var(--weight-strong);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.counts i {
+	font-style: normal;
+	color: var(--good);
+}
+.counts s {
+	text-decoration: none;
+	color: var(--danger);
+}
+
+/* A file: a line that opens. One off the screen is not laid out, so that a thousand cost little. */
+.file {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+	min-width: 0;
+	content-visibility: auto;
+	contain-intrinsic-size: auto var(--button-tall);
+}
+.name {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2-5);
+	width: 100%;
+	min-height: var(--button-tall);
+	border: 0;
+	border-radius: var(--radius-item);
+	background: none;
+	padding: var(--space-1) var(--space-2);
+	text-align: left;
+	color: inherit;
+	cursor: pointer;
+}
+.name:hover {
+	background: var(--hover);
+}
+.name svg {
+	flex: none;
+	rotate: -90deg;
+}
+.name[aria-expanded="true"] svg {
+	rotate: 0deg;
+}
+.name > span:not([class]) {
+	display: grid;
+	flex: 1;
+	min-width: 0;
+}
+.name b {
+	font-weight: var(--weight-medium);
+	overflow-wrap: anywhere;
+}
+.name small {
+	font: var(--text-caption);
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+.name em {
+	display: inline-grid;
+	place-items: center;
+	min-width: var(--check);
+	height: var(--check);
+	border-radius: var(--radius-chip);
+	background: var(--agent);
+	color: var(--on-agent);
+	padding: 0 var(--space-1);
+	font: var(--text-caption);
+	font-style: normal;
+	font-weight: var(--weight-strong);
+}
+.said {
+	display: grid;
+	justify-items: start;
+	gap: var(--space-1);
+	padding: var(--space-1) var(--space-2);
+	font: var(--text-small);
+	color: var(--muted);
+}
+
+.difference {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+	min-width: 0;
+}
+.hunk {
+	border-radius: var(--radius-field);
+	background: var(--surface);
+	padding-block: var(--space-1);
+	font: var(--text-code);
+	overflow: clip;
+}
+.line {
+	display: grid;
+	grid-template-columns: var(--touch) var(--space-3) minmax(0, 1fr);
+	gap: var(--space-1-5);
+	align-items: start;
+	padding-right: var(--space-2);
+}
+.line button {
+	min-height: var(--line);
+	height: 100%;
+	border: 0;
+	background: none;
+	padding: 0 var(--space-1);
+	text-align: right;
+	font: inherit;
+	color: var(--muted);
+	cursor: pointer;
+}
+.line button:hover,
+.line[data-chosen] button {
+	background: var(--surface-3);
+	color: var(--ink);
+}
+/* A finger needs more than a line of code gives. */
+@media (pointer: coarse) {
+	.line button {
+		min-height: var(--touch);
+	}
+}
+.line code {
+	align-self: center;
+	font: inherit;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.line[data-kind="added"] {
+	background: color-mix(in srgb, var(--good) 13%, transparent);
+}
+.line[data-kind="removed"] {
+	background: color-mix(in srgb, var(--danger) 11%, transparent);
+}
+.line mark {
+	border-radius: var(--radius-tail);
+	color: inherit;
+}
+.line[data-kind="added"] mark {
+	background: color-mix(in srgb, var(--good) 30%, transparent);
+}
+.line[data-kind="removed"] mark {
+	background: color-mix(in srgb, var(--danger) 26%, transparent);
+}
+.line[data-chosen] code {
+	text-decoration: underline;
+	text-decoration-color: var(--muted);
+}
+.line em {
+	color: var(--muted);
+}
+
+.comment,
+.composer {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+	margin: var(--space-1-5) var(--space-2) var(--space-2) var(--space-8);
+	border-radius: var(--radius-row);
+	background: var(--surface-2);
+	padding: var(--space-3);
+	font: var(--text-small);
+	--hover: var(--surface-3);
+}
+.comment p,
+.comment code {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.comment code {
+	font: var(--text-code);
+	color: var(--muted);
+}
+.whose {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2);
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.whose > span {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+}
+.whose strong {
+	color: var(--warning);
+	font-weight: var(--weight-strong);
+}
+.whose button {
+	margin-block: calc(-1 * var(--space-3));
+}
+.answer {
+	display: grid;
+	grid-template-columns: var(--face) minmax(0, 1fr);
+	gap: var(--space-2);
+	align-items: start;
+}
+.composer label {
+	font-weight: var(--weight-strong);
+}
+.composer textarea {
+	width: 100%;
+	resize: vertical;
+	border: var(--stroke) solid transparent;
+	border-radius: var(--radius-field);
+	background: var(--surface);
+	padding: var(--space-2) var(--space-3);
+	font: var(--text-body);
+	color: var(--ink);
+}
+.composer textarea:focus-visible {
+	border-color: var(--ring);
+	outline: none;
+}
+.composer small {
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}
+
+.pictures {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(var(--card-min), 1fr));
+	gap: var(--space-2);
+	padding: var(--space-1) var(--space-2);
+}
+.pictures figure {
+	display: grid;
+	align-content: start;
+	gap: var(--space-1);
+	min-width: 0;
+}
+.pictures figcaption,
+.pictures figure p {
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.pictures img {
+	max-width: 100%;
+	height: auto;
+	border-radius: var(--radius-field);
+	background: var(--surface-3);
+}
+
+.checks {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+}
+.checks h3 {
+	padding: 0 var(--space-1);
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+}
+.checks button {
+	display: grid;
+	grid-template-columns: var(--icon) minmax(0, 1fr);
+	column-gap: var(--space-2-5);
+	align-items: center;
+	width: 100%;
+	min-height: var(--button-tall);
+	border: 0;
+	border-radius: var(--radius-item);
+	background: none;
+	padding: var(--space-1) var(--space-2);
+	text-align: left;
+	color: inherit;
+	cursor: pointer;
+}
+.checks button:hover {
+	background: var(--hover);
+}
+.checks button svg {
+	grid-row: 1 / 3;
+	color: var(--good);
+}
+.checks li[data-ok="false"] button svg,
+.checks li[data-ok="false"] small {
+	color: var(--danger);
+}
+.checks code {
+	font: var(--text-code);
+	overflow-wrap: anywhere;
+}
+.checks small {
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.checks pre {
+	max-height: var(--phone);
+	overflow: auto;
+	border-radius: var(--radius-field);
+	background: var(--surface-2);
+	padding: var(--space-3);
+	font: var(--text-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.branch {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+	border-radius: var(--radius-bubble);
+	background: var(--surface-2);
+	padding: var(--space-3);
+	overflow-wrap: anywhere;
+	--hover: var(--surface-3);
+}
+.published {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+}
+.foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--space-2);
+	padding: var(--space-2) var(--space-3) var(--space-3);
+}
+/* Beside the conversation its card is in sight. */
+@container (min-width: 47.5rem) {
+	.asks {
+		display: none;
+	}
+}

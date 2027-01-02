@@ -52,6 +52,10 @@ export type Live = {
 	yours: boolean;
 	/** Goes where the person's model accounts are; with a team, to their yes for it. */
 	openModels(team?: SpaceId): void;
+	/** Shows what the job changed, beside the conversation. Absent where only its cards are shown. */
+	openChanges?: (() => void) | undefined;
+	/** Opens an address the person has read. Absent where only cards are shown. */
+	openLink?: ((address: string) => void) | undefined;
 	/** The line of an account the work still stands at: only its card offers what to do. */
 	stopped: Notice | undefined;
 	/** When the plan it waits for restarts. */
