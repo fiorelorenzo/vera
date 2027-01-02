@@ -4,7 +4,7 @@
  * out as data, a helper never holds more than the job that started it, no tool reaches the data of the product, and
  * nothing outlives the session.
  */
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { findScopedSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgBashPatterns } from "@oh-my-pi/pi-coding-agent/exec/settings";
@@ -474,7 +474,15 @@ export default function vera(omp: Host) {
 				_update: unknown,
 				ctx: Context,
 			) {
-				const asked = JSON.stringify({ path: resolve(ctx.cwd, params.path) });
+				// As the disk names it: omp may name a folder through a link of the system. The runner reads only what is
+				// under the folders of the job with no link on the way, whatever is said here.
+				let path = resolve(ctx.cwd, params.path);
+				try {
+					path = realpathSync(path);
+				} catch {
+					// Not there: the runner says so.
+				}
+				const asked = JSON.stringify({ path });
 				const answer = await ctx.ui.select(`${GIVE}\n${asked}`, Object.keys(GIVEN), { signal });
 				const text = GIVEN[answer ?? ""] ?? GIVEN.not_sent;
 				return { content: [{ type: "text", text }], isError: answer !== "given" };

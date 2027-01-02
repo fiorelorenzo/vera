@@ -70,7 +70,7 @@ pub struct Computer {
     pub folder: Folder,
     /// The tools its jobs are given.
     pub tools: &'static str,
-    models: PathBuf,
+    pub models: PathBuf,
     omp: PathBuf,
     pub runner: Option<Child>,
 }

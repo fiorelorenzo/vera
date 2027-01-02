@@ -323,16 +323,18 @@ impl Place {
     pub(crate) fn handed(&self, path: &str) -> Result<(String, Vec<u8>), vera_omp::Handed> {
         // Linux shows the temporary folder of a walled job as /tmp.
         let seen = if self.walled && cfg!(target_os = "linux") {
-            Path::new("/tmp")
+            PathBuf::from("/tmp")
         } else {
-            &self.temporary
+            self.temporary
+                .canonicalize()
+                .unwrap_or_else(|_| self.temporary.clone())
         };
         crate::files::handed(
             path,
             &[
                 (&self.folder, &self.folder),
                 (&self.root, &self.root),
-                (seen, &self.temporary),
+                (&seen, &self.temporary),
             ],
         )
     }
