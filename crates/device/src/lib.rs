@@ -288,6 +288,22 @@ impl Device {
         self.ask(Command::Drafts).await
     }
 
+    /// The comments on changes that were written here and not sent, as they were given. Empty when there are none.
+    pub async fn comments(&self, conversation: ConversationId) -> Result<String, Error> {
+        self.ask(|reply| Command::Comments(conversation, reply))
+            .await
+    }
+
+    /// Keeps them on this device, in place of what was there.
+    pub async fn set_comments(
+        &self,
+        conversation: ConversationId,
+        text: String,
+    ) -> Result<(), Error> {
+        self.ask(|reply| Command::SetComments(conversation, text, reply))
+            .await
+    }
+
     /// Keeps what is in the field of a conversation, or of the one that starts a new one. An empty text forgets it.
     pub async fn set_draft(
         &self,

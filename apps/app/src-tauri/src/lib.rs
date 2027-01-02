@@ -126,6 +126,8 @@ pub fn run() {
             door::retry,
             door::dismiss,
             door::drafts,
+            door::comments,
+            door::set_comments,
             door::set_draft,
             door::limits,
             door::open_link,

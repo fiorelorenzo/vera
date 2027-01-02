@@ -220,6 +220,10 @@
 		limits: () => ({ message: seed.longest ?? 262144, title: 200 }),
 		drafts: () =>
 			Object.entries(state.drafts).map(([conversation, text]) => ({ conversation: conversation || null, text })),
+		comments: ({ conversation }) => state.comments?.[conversation] ?? "",
+		set_comments: ({ conversation, text }) => {
+			state.comments = { ...state.comments, [conversation]: text };
+		},
 		set_draft: ({ conversation, text }) => {
 			if (text) state.drafts[conversation ?? ""] = text;
 			else delete state.drafts[conversation ?? ""];

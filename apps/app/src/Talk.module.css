@@ -8,7 +8,10 @@
 	container-type: inline-size;
 }
 .sides[data-reviewing] > .talk {
-	flex: 0 1 var(--aside);
+	flex: 2 1 0;
+}
+.sides[data-reviewing] > section {
+	flex: 3 1 0;
 }
 @container (max-width: 47.5rem) {
 	.sides[data-reviewing] > .talk {

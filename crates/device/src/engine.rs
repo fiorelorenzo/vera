@@ -58,6 +58,8 @@ pub(crate) enum Command {
     Dismiss(Asked, oneshot::Sender<Result<(), Error>>),
     Drafts(oneshot::Sender<Result<Vec<Draft>, Error>>),
     SetDraft(Draft, oneshot::Sender<Result<(), Error>>),
+    Comments(ConversationId, oneshot::Sender<Result<String, Error>>),
+    SetComments(ConversationId, String, oneshot::Sender<Result<(), Error>>),
     Act(Act, oneshot::Sender<Result<(), Error>>),
     Work(ConversationId, mpsc::UnboundedSender<Vec<WorkChange>>),
     Team(mpsc::UnboundedSender<Team>),
@@ -279,7 +281,13 @@ impl Engine {
                 command = commands.recv() => {
                     let Some(command) = command else { break };
                     // Nothing on the screen comes from a draft, and one is written at each key.
-                    self.changed |= !matches!(command, Command::Drafts(_) | Command::SetDraft(..));
+                    self.changed |= !matches!(
+                        command,
+                        Command::Drafts(_)
+                            | Command::SetDraft(..)
+                            | Command::Comments(..)
+                            | Command::SetComments(..)
+                    );
                     self.command(command);
                 }
                 Some(news) = news.recv() => {
@@ -343,6 +351,10 @@ impl Engine {
             Command::Dismiss(asked, reply) => drop(reply.send(self.dismiss(asked))),
             Command::Drafts(reply) => drop(reply.send(self.store.drafts())),
             Command::SetDraft(draft, reply) => drop(reply.send(self.set_draft(draft))),
+            Command::Comments(id, reply) => drop(reply.send(self.store.comments(id))),
+            Command::SetComments(id, text, reply) => {
+                drop(reply.send(self.set_comments(id, &text)));
+            }
             Command::Act(act, reply) => drop(reply.send(self.act(act))),
             Command::Review(conversation, reply) => {
                 let Some(out) = &self.out else {
@@ -394,6 +406,14 @@ impl Engine {
             return Err(Error::Unknown);
         }
         self.store.draft(&draft)
+    }
+
+    fn set_comments(&mut self, id: ConversationId, text: &str) -> Result<(), Error> {
+        // As a draft: a conversation that is gone leaves nothing behind.
+        if !self.chats.contains_key(&id) {
+            return Err(Error::Unknown);
+        }
+        self.store.set_comments(id, text)
     }
 
     /// The conversation in memory, the one opened last.

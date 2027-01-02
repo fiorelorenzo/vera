@@ -215,6 +215,25 @@ pub async fn set_draft(
     kept.map_err(|error| Problem::from(&error))
 }
 
+#[tauri::command]
+pub async fn comments(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+) -> Result<String, Problem> {
+    let kept = door.device().await?.comments(conversation).await;
+    kept.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn set_comments(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    text: String,
+) -> Result<(), Problem> {
+    let kept = door.device().await?.set_comments(conversation, text).await;
+    kept.map_err(|error| Problem::from(&error))
+}
+
 /// What the server takes, so that the page can say so before anything is sent.
 #[derive(serde::Serialize)]
 pub struct Limits {

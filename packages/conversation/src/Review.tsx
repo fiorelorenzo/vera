@@ -174,6 +174,8 @@ export type ReviewProps = {
 	onMerge(): void;
 	publishing: boolean;
 	onPublish(): void;
+	/** What was written could not be kept on this device. */
+	unsaved?: boolean;
 	/** What was pressed of the two could not be asked. */
 	unasked?: boolean;
 	onOpenLink(address: string): void;
@@ -184,6 +186,8 @@ export function Review(props: ReviewProps) {
 	const say = useWords(all);
 	const formats = useFormats();
 	const { loaded, asleep, drafts } = props;
+	/** Those that leave at the press: not the ones still being written. */
+	const ready = drafts.filter((one) => !one.begun).length;
 	const review = loaded?.review;
 	const waiting = useWaiting(!loaded && !props.failed);
 	const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -340,11 +344,11 @@ export function Review(props: ReviewProps) {
 					</section>
 				)}
 			</div>
-			{drafts.length > 0 && (
+			{ready > 0 && (
 				<footer className={look.foot}>
-					{notSent && <span role="alert">{say.notSentFailed}</span>}
+					{(notSent || props.unsaved) && <span role="alert">{say.notSentFailed}</span>}
 					<Button kind="main" busy={sending} onClick={send}>
-						{say.send(drafts.length)}
+						{say.send(ready)}
 					</Button>
 				</footer>
 			)}
@@ -444,11 +448,11 @@ const FileRow = memo(
 		a.file === b.file &&
 		a.open === b.open &&
 		a.version === b.version &&
+		// A closed file says how many comments it has.
+		a.comments.length === b.comments.length &&
+		a.drafts.length === b.drafts.length &&
 		// The rest is read only by an open file.
-		(!a.open ||
-			(a.allDrafts === b.allDrafts &&
-				a.comments.length === b.comments.length &&
-				a.comments.every((one, at) => one.answer === b.comments[at]?.answer))),
+		(!a.open || (a.allDrafts === b.allDrafts && a.comments.every((one, at) => one.answer === b.comments[at]?.answer))),
 );
 
 function FileView({ file, load, ...comments }: Omit<FileProps, "open" | "onToggle" | "version">) {
@@ -549,9 +553,8 @@ function Difference({
 	face,
 }: Omit<FileProps, "open" | "onToggle" | "version" | "load"> & { hunks: readonly Hunk[] }) {
 	const say = useWords(all);
-	/** The lines a comment is being written on. */
-	const [writing, setWriting] = useState<{ from: Row; to: Row }>();
-	const [text, setText] = useState("");
+	/** The comment being written on this file: kept with the drafts, so that closing the app loses nothing of it. */
+	const begun = allDrafts.find((one) => one.begun && one.path === file.path);
 	// Numbered once, with the words that changed marked.
 	const parts = useMemo(
 		() =>
@@ -587,42 +590,33 @@ function Difference({
 			else under.set(row.key, [...(under.get(row.key) ?? []), entry]);
 		};
 		for (const one of comments) place(one, false);
-		// While they leave, the drafts are already among what was sent.
-		for (const one of drafts) if (!comments.some((other) => other.id === one.id)) place(one, true);
+		for (const one of drafts) if (!one.begun) place(one, true);
 		return { under, above };
 	}, [rows, comments, drafts]);
 
+	const keep = (next?: Comment) => onDrafts([...allDrafts.filter((one) => one !== begun), ...(next ? [next] : [])]);
 	const tap = (row: Row) => {
-		setWriting((was) => {
-			// A second number on the same side takes the lines in between.
-			if (!was || was.from.removed !== row.removed) return { from: row, to: row };
-			if (row.number < was.from.number) return { from: row, to: was.to };
-			return { from: was.from, to: row };
+		// A second number on the same side takes the lines in between.
+		const other = begun?.removed === row.removed ? begun : undefined;
+		const line = Math.min(row.number, other?.line ?? row.number);
+		const end = other && row.number < other.line ? (other.last ?? other.line) : row.number;
+		keep({
+			id: begun?.id ?? commentId(),
+			path: file.path,
+			line,
+			last: end > line ? end : undefined,
+			removed: row.removed,
+			quote: rows
+				.filter((one) => one.removed === row.removed && one.number >= line && one.number <= end)
+				.map((one) => one.text),
+			text: begun?.text ?? "",
+			begun: true,
 		});
 	};
-	const cancel = () => {
-		setWriting(undefined);
-		setText("");
-	};
+	const cancel = () => keep();
 	const add = () => {
-		if (!writing || !text.trim()) return;
-		const { from, to } = writing;
-		const quote = rows
-			.filter((row) => row.removed === from.removed && row.number >= from.number && row.number <= to.number)
-			.map((row) => row.text);
-		onDrafts([
-			...allDrafts,
-			{
-				id: commentId(),
-				path: file.path,
-				line: from.number,
-				last: to.number > from.number ? to.number : undefined,
-				removed: from.removed,
-				quote,
-				text: text.trim(),
-			},
-		]);
-		cancel();
+		const said = begun?.text.trim();
+		if (begun && said) keep({ ...begun, text: said, begun: undefined });
 	};
 
 	const note = ({ comment, changed, draft }: { comment: Comment; changed: boolean; draft: boolean }) => (
@@ -657,7 +651,8 @@ function Difference({
 	);
 
 	const composer = (row: Row): ReactNode =>
-		writing?.to.key === row.key && (
+		begun?.removed === row.removed &&
+		(begun.last ?? begun.line) === row.number && (
 			<form
 				className={look.composer}
 				onSubmit={(event) => {
@@ -665,15 +660,15 @@ function Difference({
 					add();
 				}}
 			>
-				<label htmlFor={`comment-${file.path}`}>{say.lines(writing.from.number, writing.to.number)}</label>
+				<label htmlFor={`comment-${file.path}`}>{say.lines(begun.line, begun.last ?? begun.line)}</label>
 				<textarea
 					id={`comment-${file.path}`}
 					// biome-ignore lint/a11y/noAutofocus: the person just asked to write here
 					autoFocus
 					rows={2}
 					placeholder={say.write(agent)}
-					value={text}
-					onChange={(event) => setText(event.target.value)}
+					value={begun.text}
+					onChange={(event) => keep({ ...begun, text: event.target.value })}
 					onKeyDown={(event) => {
 						if (event.key === "Escape") {
 							event.preventDefault();
@@ -703,10 +698,7 @@ function Difference({
 				<div key={part[0]?.row.key} className={look.hunk}>
 					{part.map(({ line, row, marks }) => {
 						const chosen =
-							writing &&
-							writing.from.removed === row.removed &&
-							row.number >= writing.from.number &&
-							row.number <= writing.to.number;
+							begun?.removed === row.removed && row.number >= begun.line && row.number <= (begun.last ?? begun.line);
 						return (
 							<div key={row.key}>
 								<div className={look.line} data-kind={line.kind} data-chosen={chosen || undefined}>

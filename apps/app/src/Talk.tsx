@@ -674,6 +674,7 @@ export function Talk({
 					</div>
 					{reviewing && yours && !gone && (
 						<Changes
+							key={id}
 							conversation={id}
 							messages={messages ?? []}
 							work={work}

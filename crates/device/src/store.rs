@@ -189,6 +189,8 @@ const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS turn (conversation BLOB PRIMARY KEY, ending TEXT NOT NULL) WITHOUT ROWID;
     -- What was begun and not sent. The nil id is the field that starts a new conversation.
     CREATE TABLE IF NOT EXISTS draft (conversation BLOB PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID;
+    -- The comments on changes that were written and not sent, as the page wrote them.
+    CREATE TABLE IF NOT EXISTS comment (conversation BLOB PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID;
 ";
 
 /// Seals and opens values. Each is bound to the row it is in, so that it cannot be moved to another.
@@ -334,6 +336,31 @@ impl Store {
         let done = self.write(|copy| copy.draft(draft));
         self.db.execute_batch("PRAGMA synchronous = FULL")?;
         done
+    }
+
+    /// Keeps the comments of a conversation that were not sent, or forgets them when there are none. Written as often as
+    /// a draft, and as a draft.
+    pub fn set_comments(&mut self, conversation: ConversationId, text: &str) -> Result<(), Error> {
+        self.db.execute_batch("PRAGMA synchronous = NORMAL")?;
+        let done = self.write(|copy| copy.comments(conversation, text));
+        self.db.execute_batch("PRAGMA synchronous = FULL")?;
+        done
+    }
+
+    pub fn comments(&self, conversation: ConversationId) -> Result<String, Error> {
+        let id = conversation.0.as_bytes();
+        let blob: Option<Vec<u8>> = self
+            .db
+            .query_row(
+                "SELECT body FROM comment WHERE conversation = ?",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(blob
+            .map(|blob| self.seal.open(&Seal::place("comment", id, 0), &blob))
+            .transpose()?
+            .unwrap_or_default())
     }
 
     /// Leaves nothing of what was erased in the log beside the database.
@@ -597,9 +624,22 @@ impl Writing<'_> {
         )
     }
 
+    pub fn comments(&self, conversation: ConversationId, text: &str) -> Result<(), Error> {
+        let id = conversation.0.as_bytes();
+        if text.is_empty() {
+            return self.run("DELETE FROM comment WHERE conversation = ?", [id]);
+        }
+        let blob = self.seal.close(&Seal::place("comment", id, 0), &text)?;
+        self.run(
+            "INSERT OR REPLACE INTO comment (conversation, body) VALUES (?, ?)",
+            params![id, blob],
+        )
+    }
+
     /// Erases a conversation and what is held of it.
     pub fn forget(&self, conversation: ConversationId) -> Result<(), Error> {
         self.empty(conversation)?;
+        self.comments(conversation, "")?;
         self.run(
             "DELETE FROM conversation WHERE id = ?",
             [conversation.0.as_bytes()],

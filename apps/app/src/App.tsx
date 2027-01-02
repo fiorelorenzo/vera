@@ -417,7 +417,12 @@ export function App({ connectNow }: { connectNow: boolean }) {
 		</div>
 	);
 	return (
-		<div className={look.app} data-jobs={listing ? "" : undefined} data-settings={settings ? "" : undefined}>
+		<div
+			className={look.app}
+			data-jobs={listing ? "" : undefined}
+			data-settings={settings ? "" : undefined}
+			data-reviewing={route.review && showing ? "" : undefined}
+		>
 			<header>
 				<div className={look.header}>
 					<Top

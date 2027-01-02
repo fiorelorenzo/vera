@@ -2,12 +2,14 @@
 import {
 	type Computer,
 	type ConversationId,
+	comments as keptComments,
 	type Message,
 	merge,
 	type Reviewed,
 	retry,
 	review,
 	reviewFile,
+	setComments,
 	type Work,
 } from "@vera/client";
 import { type Comment, checksOf, Review, sentComments, writtenComments } from "@vera/conversation";
@@ -18,9 +20,6 @@ const all = words({
 	it: { publish: "Apri una pull request con queste modifiche." },
 	en: { publish: "Open a pull request with these changes." },
 });
-
-/** Comments written and not sent, kept while the app is open, whatever is on screen. */
-const written = new Map<ConversationId, readonly Comment[]>();
 
 /** What of the work says the list is not the one it was. */
 const moved = (one: Work) =>
@@ -71,18 +70,39 @@ export function Changes({
 		};
 	}, [conversation, version, online, tries]);
 
-	const [drafts, setDrafts] = useState(() => written.get(conversation) ?? []);
+	/** What was written and not sent: kept on the device, as the words of a field are. */
+	const [drafts, setDrafts] = useState<readonly Comment[]>([]);
+	const [unsaved, setUnsaved] = useState(false);
+	useEffect(() => {
+		let live = true;
+		keptComments(conversation).then(
+			(text) => {
+				if (live && text) setDrafts(JSON.parse(text) as Comment[]);
+			},
+			() => live && setUnsaved(true),
+		);
+		return () => {
+			live = false;
+		};
+	}, [conversation]);
 	const keep = useCallback(
 		(next: readonly Comment[]) => {
-			if (next.length) written.set(conversation, next);
-			else written.delete(conversation);
 			setDrafts(next);
+			setComments(conversation, next.length ? JSON.stringify(next) : "").then(
+				() => setUnsaved(false),
+				() => setUnsaved(true),
+			);
 		},
 		[conversation],
 	);
 	const file = useCallback((path: string, whole: boolean) => reviewFile(conversation, path, whole), [conversation]);
 	const checks = useMemo(() => checksOf(work), [work]);
 	const comments = useMemo(() => sentComments(messages, work), [messages, work]);
+	// Those that have left are not drafts any more, also when the app was closed before it could say so.
+	const unsent = useMemo(
+		() => drafts.filter((one) => one.begun || !comments.some((sent) => sent.id === one.id)),
+		[drafts, comments],
+	);
 
 	// What was asked of the commits is on its way until the conversation says what came of it.
 	const [asked, setAsked] = useState<{ what: "merge" | "publish"; at: number }>();
@@ -119,11 +139,12 @@ export function Changes({
 			file={file}
 			checks={checks}
 			comments={comments}
-			drafts={drafts}
+			drafts={unsent}
 			onDrafts={keep}
+			unsaved={unsaved}
 			onSend={async () => {
-				await retry(conversation, writtenComments(drafts));
-				keep([]);
+				await retry(conversation, writtenComments(unsent.filter((one) => !one.begun)));
+				keep(unsent.filter((one) => one.begun));
 			}}
 			yours
 			merging={asked?.what === "merge"}

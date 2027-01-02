@@ -15,6 +15,8 @@ export type Comment = {
 	text: string;
 	/** What the agent answered. */
 	answer?: string | undefined;
+	/** Still being written in its box: it does not leave with the others. */
+	begun?: boolean | undefined;
 };
 
 const HEAD = /^(.+):(-?)(\d+)(?:-(\d+))? \[#([a-z0-9]{4,8})\]$/;

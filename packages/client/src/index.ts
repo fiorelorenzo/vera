@@ -131,6 +131,13 @@ export const drafts = () => invoke<Draft[]>("drafts");
 export const setDraft = (conversation: ConversationId | null, text: string) =>
 	invoke<void>("set_draft", { conversation, text });
 
+/** The comments on the changes of a conversation that were written and not sent, kept on this device. */
+export const comments = (conversation: ConversationId) => invoke<string>("comments", { conversation });
+
+/** An empty text forgets them. */
+export const setComments = (conversation: ConversationId, text: string) =>
+	invoke<void>("set_comments", { conversation, text });
+
 /** The longest message, in bytes of UTF-8, and the longest title, in characters. */
 export type Limits = { message: number; title: number };
 
