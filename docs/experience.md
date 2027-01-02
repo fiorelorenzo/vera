@@ -174,6 +174,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2027-01-02 | An invitation | The same page, with Google or the mail, and the person is in the team. Their chats and passwords stay their own |
 | 2027-01-02 | The whole experience | Fluid and intuitive. Waiting is always shown by motion, in one way everywhere |
 | 2027-01-02 | The repository | It presents itself well, and its documents follow every product choice |
+| 2027-01-02 | Connecting a model account | Vera chooses how to sign in to each provider and shows no choice. The browser opens at the press on the provider, and the page it ends on is ours |
 | 2027-01-02 | A program that gets in | Today says at once that a program signed in as the person, with one act to send it away and one to say it is theirs |
 
 ## Mini apps
@@ -224,6 +225,16 @@ No question about the account opens by itself: an invitation and the offer of th
 **Decided on 2 January, not built yet:** a code shown by the old phone and framed by the new one, which opens everything at once; and proposing an account later to whoever has none, keeping what is on the Mac.
 
 **The design.** The person picks the first job, and the app asks only for what that job needs. The agent wakes up during the setup, and its name and look are chosen while it does the first job, so the wait is used. Someone who is not technical is not asked about models. On a computer that already has omp, the app offers to import accounts, skills, rules, the reviewer and conversations without changing the original. An invited person sees who pays, what the team can see and what stays private.
+
+## Connecting a model account
+
+**One press.** The person presses the provider. There is one way to sign in to each, chosen by Vera ([the choices and why](../services/accounts/README.md)); a subscription and a key of the same company are two different things and both are offered. The browser opens by itself, and the app keeps one line that says to go on there, moving, with a small "Open the browser again" under it and a cross to give up. A warning, or something to switch on at the provider first, is said before, with one yes.
+
+**Where a way cannot work,** the app takes the next one by itself: ChatGPT normally comes back to the computer in front of the person, and where Vera cannot hear it there (a phone, or another program holding the place) it gives a code to type, after saying that ChatGPT must have that switched on.
+
+**The way back.** The browser ends on a page of Vera's, in its look, in the person's language, light or dark: done, refused, too late, another account than the one signing in again, or not reached, each with what to do. It tries to close itself, and the app comes in front with the account there. Signing in again with another mail never takes the place of the account that was there.
+
+An account connected in a way no longer offered goes on working.
 
 ## Settings on every machine
 

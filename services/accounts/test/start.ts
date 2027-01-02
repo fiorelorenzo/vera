@@ -1,6 +1,6 @@
 /** The service against the stand-ins, in this process. Import it in a process with a home of its own only. */
 import { authProviders } from "@oh-my-pi/pi-catalog/compat/auth";
-import { PLANS, SETTINGS, STOPPED } from "../src/providers";
+import { CHOSEN, PLANS, SETTINGS, SETTLED, STOPPED } from "../src/providers";
 import { serve } from "../src/service";
 import { StandIn } from "./standin";
 
@@ -23,7 +23,13 @@ export async function world(most?: number) {
 	// What we wrote about omp's providers, for the test that it still is omp's.
 	standIn.facts = {
 		omp: authProviders().map((policy) => policy.id),
-		ours: [...Object.keys(PLANS), ...Object.keys(STOPPED), ...Object.keys(SETTINGS)],
+		ours: [
+			...Object.keys(PLANS),
+			...Object.keys(STOPPED),
+			...Object.keys(SETTINGS),
+			...Object.values(CHOSEN).flat(),
+			...Object.keys(SETTLED),
+		],
 	};
 	return { standIn, secret, service };
 }

@@ -5,6 +5,7 @@
    server and the account service, with stand-ins for the providers. The server's test that runs this says where the
    bridge is (`crates/server/tests/models/page.rs`). */
 import { mkdirSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import axe from "axe-core";
 import type { ElementHandle, Page } from "puppeteer-core";
@@ -32,18 +33,17 @@ const TEAMS = JSON.parse(process.env.VERA_TEAMS ?? "{}") as Record<string, strin
 const WORDS = {
 	it: {
 		menu: "Il tuo menu",
-		page: "Modelli",
-		open: "Apri la pagina di accesso",
 		confirm: "Conferma",
 		close: "Chiudi",
 		cancel: "Annulla il collegamento",
 		other: "Altro fornitore",
 		apiKey: "Chiave API",
-		browser: "Accedendo dal sito",
-		paste: "Dal sito, incollando l'indirizzo",
-		device: "Con un codice",
+		inBrowser: "Continua nel browser",
+		go: "Continua",
 		setting: "Sicurezza e accesso",
-		comeBack: "il collegamento si completa da solo",
+		done: "Fatto. Torna in Vera.",
+		denied: "Accesso rifiutato",
+		other_account: "Hai usato un altro account",
 		refused: "Il fornitore ha rifiutato il collegamento",
 		emailCode: "Codice ricevuto per email",
 		again: "Accedi di nuovo",
@@ -57,17 +57,17 @@ const WORDS = {
 	en: {
 		menu: "Your menu",
 		page: "Models",
-		open: "Open the sign-in page",
 		confirm: "Confirm",
 		close: "Close",
 		cancel: "Cancel the connection",
 		other: "Another provider",
 		apiKey: "API key",
-		browser: "By signing in on its site",
-		paste: "On its site, pasting the address",
-		device: "With a code",
+		inBrowser: "Go on in your browser",
+		go: "Continue",
 		setting: "Security and login",
-		comeBack: "the connection completes by itself",
+		done: "Done. Go back to Vera.",
+		denied: "Access refused",
+		other_account: "You used a different account",
 		refused: "The provider refused the connection",
 		emailCode: "Code sent to your email",
 		again: "Sign in again",
@@ -123,6 +123,11 @@ async function walker(app: string, lang: Lang, width: number) {
 	await toModels();
 	await page.evaluate(axe.source);
 
+	/** How many pages the app had opened before the last press. */
+	let seen = 0;
+	const mark = async () => {
+		seen = (await calls(page, "open_link")).length;
+	};
 	/** Presses the button that holds these words, once it is there. */
 	const holding = async (words: string) => {
 		const button = await page.waitForFunction(
@@ -140,12 +145,8 @@ async function walker(app: string, lang: Lang, width: number) {
 		);
 		// What was waited for is a button.
 		const element = button.asElement() as ElementHandle<Element>;
+		await mark();
 		await element.click();
-	};
-	/** Chooses a way in the dialog that asks which, and waits for the dialog to be gone. */
-	const way = async (words: string) => {
-		await holding(words);
-		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
 	};
 	const status = (status: string) => page.waitForSelector(`[data-status=${status}]`);
 	const accessible = async (state: string) => {
@@ -161,15 +162,17 @@ async function walker(app: string, lang: Lang, width: number) {
 		await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
 	};
 	/** Presses a drawing, or a button named for more than it shows, once it is there. */
-	const pressed = async (name: string) => (await page.waitForSelector(`main button[aria-label="${name}"]`))?.click();
-	/** Opens the provider's page as the app does, and gives its address. */
+	const pressed = async (name: string) => {
+		const button = await page.waitForSelector(`main button[aria-label="${name}"]`);
+		await mark();
+		await button?.click();
+	};
+	/** The page that the app opened by itself for what was last pressed, once it did. */
 	const opened = async () => {
-		const before = (await calls(page, "open_link")).length;
-		await pressed(say.open);
 		await page.waitForFunction(
-			(before) => window.core.calls.filter(([name]) => name === "open_link").length > before,
+			(seen) => window.core.calls.filter(([name]) => name === "open_link").length > seen,
 			{},
-			before,
+			seen,
 		);
 		return (await calls(page, "open_link")).at(-1)?.address as string;
 	};
@@ -192,10 +195,36 @@ async function walker(app: string, lang: Lang, width: number) {
 		await closed();
 		await page.waitForFunction(() => !document.querySelector("[data-status]"));
 	};
-	/** The browser comes back to this device. */
-	const comesBack = async (back: string) => {
-		const answer = await fetch(back.replace("localhost", "127.0.0.1"));
-		expect(answer.status).toBe(200);
+	/** The browser comes back to this device, and ends on a page that says `words`. */
+	const comesBack = async (back: string, words: string = say.done, state = "done") => {
+		const tab = await page.browser().newPage();
+		try {
+			await tab.setExtraHTTPHeaders({ "accept-language": lang });
+			await tab.setViewport({ width, height: 700 });
+			await tab.goto(back.replace("localhost", "127.0.0.1"), { waitUntil: "load" });
+			expect(await tab.$eval("h1", (h) => h.textContent)).toBe(words);
+			await tab.evaluate(() => document.fonts.ready);
+			const folder = process.env.VERA_PICTURES;
+			if (!folder) return;
+			mkdirSync(folder, { recursive: true });
+			for (const theme of ["light", "dark"] as const) {
+				await tab.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
+				// Past the entrance of the words.
+				await tab.evaluate(() =>
+					Promise.all(
+						document
+							.getAnimations()
+							.filter((a) => a.effect?.getTiming().iterations === 1)
+							.map((a) => a.finished),
+					),
+				);
+				await tab.screenshot({
+					path: join(folder, `browser-${state}-${lang}-${width}-${theme}.png`) as `${string}.png`,
+				});
+			}
+		} finally {
+			await tab.close();
+		}
 	};
 	const provider = async (name: string) => {
 		await holding(say.other);
@@ -207,12 +236,16 @@ async function walker(app: string, lang: Lang, width: number) {
 		await page.evaluate(axe.source);
 		await toModels();
 	};
+	const reload = async () => {
+		await page.reload({ waitUntil: "networkidle0" });
+		await page.evaluate(axe.source);
+		await toModels();
+	};
 	return {
 		page,
 		say,
 		holding,
 		pressed,
-		way,
 		status,
 		accessible,
 		opened,
@@ -224,7 +257,7 @@ async function walker(app: string, lang: Lang, width: number) {
 		comesBack,
 		provider,
 		restart,
-		toModels,
+		reload,
 	};
 }
 
@@ -239,62 +272,72 @@ test.runIf(BRIDGE).each(VIEWS)(
 		const w = await walker(lang, lang, width);
 		const { page, say } = w;
 
-		// A browser page that comes back by itself to this device.
+		// The browser opens at the press, comes back by itself to this device, and says so.
 		await w.holding("Claude");
-		await w.way(say.browser);
-		await has(page, say.comeBack);
+		const claude = await w.opened();
+		await has(page, say.inBrowser);
 		await w.accessible("browser");
-		await w.comesBack(await w.signedIn("sara"));
+		await w.comesBack((await standIn({ browse: { url: claude, account: "sara" } })).back);
 		await w.connected("connected");
 		await has(page, "42%");
 		await w.accessible("accounts-usage");
 
-		// The same kind, its address pasted by the person.
-		await w.holding("ChatGPT");
-		await w.way(say.browser);
-		await w.typed(await w.signedIn("sara"));
-		await w.connected("connected-pasted");
+		// Refused at the provider.
+		await w.holding("Claude");
+		const back = new URL((await standIn({ browse: { url: await w.opened(), account: "sara" } })).back);
+		back.search = `error=access_denied&state=${back.searchParams.get("state")}`;
+		await w.comesBack(back.href, say.denied, "refused");
+		await w.status("failed");
+		await w.closed();
 
-		// A code typed on another page, with the setting it needs said first.
+		// Another program holds the port of the return: a code stands in, after one yes to what it needs.
+		const holder = createServer();
+		const held = () =>
+			new Promise<boolean>((done) => {
+				holder.once("error", () => done(false));
+				holder.listen(1455, "127.0.0.1", () => done(true));
+			});
+		// The app before this one lets go of it a few seconds after its last page.
+		await expect.poll(held, { timeout: 30_000 }).toBe(true);
 		await w.holding("ChatGPT");
 		await has(page, say.setting);
-		await w.accessible("ways");
-		await w.way(say.device);
+		await w.accessible("before-a-code");
+		await settle(page);
+		await press(page, say.go, "dialog button");
 		await page.waitForSelector("output");
 		await w.accessible("code");
 		await w.approve("sara");
 		await w.connected("connected-code");
+		holder.close();
 
 		// A return to another program: only pasting works.
-		await w.provider("Z.AI (GLM Coding Plan");
-		await w.way(say.paste);
-		await w.typed(await w.signedIn("sara"));
-		await w.connected("connected-zai");
 		await w.provider("GitLab Duo Agent");
 		await w.typed(await w.signedIn("sara"));
 		await w.connected("connected-gitlab");
 
 		// Cancelled, it is gone.
 		await w.holding("Claude");
-		await w.way(say.browser);
+		await w.opened();
 		await w.pressed(say.cancel);
 		await page.waitForFunction(() => !document.querySelector("[data-status]"));
 
-		// An expired account signs in again in its place.
+		// An expired account signs in again in its place, and not with another account.
 		await standIn({ settings: { tokenSeconds: 1 } });
 		await w.holding("ChatGPT");
-		await w.way(say.browser);
-		await w.typed(await w.signedIn("sara"));
+		await w.comesBack(await w.signedIn("sara"));
 		await w.connected("connected-short");
 		await standIn({ settings: { tokenSeconds: 3600, refuseRefresh: true } });
-		await page.reload({ waitUntil: "networkidle0" });
-		await page.evaluate(axe.source);
-		await w.toModels();
+		await w.reload();
 		await has(page, say.expired);
 		await w.accessible("expired-account");
 		await standIn({ settings: { refuseRefresh: false } });
 		await w.pressed(say.again);
-		await w.typed(await w.signedIn("sara"));
+		await w.comesBack(await w.signedIn("giulia"), say.other_account, "other-account");
+		await w.status("failed");
+		await w.accessible("other-account");
+		await w.closed();
+		await w.pressed(say.again);
+		await w.comesBack(await w.signedIn("sara"));
 		await w.connected("connected-again");
 		await page.waitForFunction((words) => !document.body.innerText.includes(words), {}, say.expired);
 		await page.done();
@@ -324,11 +367,8 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await w.accessible("refused");
 		await w.closed();
 
-		// Steps one by one: a question that takes no answer, then a code.
+		// A code on the provider's page, with nothing asked before it.
 		await w.holding("Copilot");
-		await page.waitForSelector("[data-status=working] form input");
-		await w.accessible("question");
-		await press(page, say.confirm);
 		await page.waitForSelector("output");
 		await w.approve("sara");
 		await w.connected("connected-copilot");
@@ -356,11 +396,10 @@ test.runIf(BRIDGE).each(VIEWS)(
 
 		// Closed while the browser is in front, the app is still there for it when it comes back.
 		await w.holding("Claude");
-		await w.way(say.browser);
 		const url = await w.opened();
-		await has(page, say.comeBack);
+		await has(page, say.inBrowser);
 		await w.restart();
-		await has(page, say.comeBack);
+		await has(page, say.inBrowser);
 		await w.accessible("after-restart");
 		await w.comesBack((await standIn({ browse: { url, account: "sara" } })).back);
 		await w.connected("connected-after-restart");

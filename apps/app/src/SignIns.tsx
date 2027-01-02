@@ -1,13 +1,6 @@
-import {
-	cancelModelSignIn,
-	forgetModelSignIn,
-	type ModelProvider,
-	openLink,
-	type SigningIn,
-	tellModelSignIn,
-} from "@vera/client";
+import { cancelModelSignIn, forgetModelSignIn, openLink, type SigningIn, tellModelSignIn } from "@vera/client";
 import { announce, Button, Field, Icon, IconButton, Notice, useWaiting, useWords, Waiting, words } from "@vera/ui";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
 import look from "./Models.module.css";
 
@@ -18,17 +11,14 @@ const all = words({
 		contacting: "Contatto il fornitore",
 		slow: "Ci sta mettendo più del solito.",
 		checking: "Controllo",
-		open: "Apri la pagina di accesso",
-		openShort: "Apri",
+		inBrowser: "Continua nel browser",
+		openAgain: "Apri di nuovo il browser",
 		copyLink: "Copia l'indirizzo della pagina",
-		code: "Scrivi questo codice sulla pagina di accesso:",
+		code: "Scrivi questo codice nel browser:",
 		copyCode: "Copia il codice",
 		copied: "Copiato.",
 		notCopied: "Non è stato possibile copiare.",
-		waiting: "Aspetto la tua conferma sulla pagina",
-		comeBack: "Quando hai confermato, torna qui: il collegamento si completa da solo.",
 		notLoading: "Quando hai confermato, la pagina può non caricarsi: copia il suo indirizzo e incollalo qui.",
-		pasteFallback: "Se non si completa da solo, copia l'indirizzo della pagina dove il browser si è fermato.",
 		pasteAddress: "Quando hai confermato, copia l'indirizzo dalla barra del browser, o il codice che vedi.",
 		pasted: "Indirizzo o codice",
 		rejected: "Quello che hai incollato non è di questo collegamento. Copialo di nuovo.",
@@ -40,6 +30,7 @@ const all = words({
 		answer: "La tua risposta",
 		maybeEmpty: "Se non ti serve, lascialo vuoto.",
 		keyHere: "Incolla qui la chiave.",
+		copyKey: "Copia la chiave dalla pagina nel browser e incollala qui.",
 		asks: "Il fornitore chiede:",
 		says: "Il fornitore dice:",
 		cancel: "Annulla il collegamento",
@@ -51,6 +42,7 @@ const all = words({
 		noKey: "Non è stata data nessuna chiave.",
 		ownAddress: "Un indirizzo personale o aziendale non si può ancora collegare.",
 		refused: "Il fornitore ha rifiutato il collegamento.",
+		otherAccount: "Hai usato un altro account. Riprova con quello di prima.",
 		retry: "Riprova",
 		close: "Chiudi",
 		codeSetting:
@@ -65,17 +57,14 @@ const all = words({
 		contacting: "Contacting the provider",
 		slow: "This is taking longer than usual.",
 		checking: "Checking",
-		open: "Open the sign-in page",
-		openShort: "Open",
+		inBrowser: "Go on in your browser",
+		openAgain: "Open the browser again",
 		copyLink: "Copy the page's address",
-		code: "Type this code on the sign-in page:",
+		code: "Type this code in your browser:",
 		copyCode: "Copy the code",
 		copied: "Copied.",
 		notCopied: "It could not be copied.",
-		waiting: "Waiting for you to confirm on the page",
-		comeBack: "Once you have confirmed, come back here: the connection completes by itself.",
 		notLoading: "Once you have confirmed, the page may not load: copy its address and paste it here.",
-		pasteFallback: "If it does not complete by itself, copy the address of the page where the browser stopped.",
 		pasteAddress: "Once you have confirmed, copy the address from the browser's bar, or the code you see.",
 		pasted: "Address or code",
 		rejected: "What you pasted does not belong to this connection. Copy it again.",
@@ -87,6 +76,7 @@ const all = words({
 		answer: "Your answer",
 		maybeEmpty: "Leave it empty if you do not need it.",
 		keyHere: "Paste the key here.",
+		copyKey: "Copy the key from the page in your browser and paste it here.",
 		asks: "The provider asks:",
 		says: "The provider says:",
 		cancel: "Cancel the connection",
@@ -98,6 +88,7 @@ const all = words({
 		noKey: "No key was given.",
 		ownAddress: "A custom or company address cannot be connected yet.",
 		refused: "The provider refused the connection.",
+		otherAccount: "You used a different account. Try again with the one from before.",
 		retry: "Retry",
 		close: "Close",
 		codeSetting:
@@ -114,7 +105,7 @@ const SLOW_MS = 6000;
 /** Where ChatGPT keeps the switch for signing in with a code. */
 const CHATGPT_SECURITY = "https://chatgpt.com/settings/security";
 
-/** What has to be switched on at the provider before a way of signing in, and where. */
+/** What has to be switched on at the provider before a sign-in, and where. */
 export function SettingNote({ setting }: { setting: string }) {
 	const say = useWords(all);
 	const chatgpt = setting === "chatgpt_device_code";
@@ -139,6 +130,7 @@ function why(error: string, say: (typeof all)["it"]) {
 		switched_off: say.switchedOff,
 		"No key was given": say.noKey,
 		"A custom or Enterprise address is not supported yet.": say.ownAddress,
+		other_account: say.otherAccount,
 	};
 	return known[error];
 }
@@ -146,17 +138,18 @@ function why(error: string, say: (typeof all)["it"]) {
 /** One sign-in under way, from what the server shows to its end. */
 export function SignIn({
 	signing,
-	provider,
 	name,
-	focus,
+	started,
+	onInstead,
 	onRestart,
 }: {
 	signing: SigningIn;
-	provider: ModelProvider | undefined;
 	/** What the provider is called on the page. */
 	name: string;
-	/** The person just started it. */
-	focus: boolean;
+	/** The person just started it: it takes the focus, and its page opens in the browser by itself. */
+	started: boolean;
+	/** Takes the way that stands in for this one, where this one cannot work here. */
+	onInstead?: (() => void) | undefined;
 	/** Starts the same sign-in again. */
 	onRestart(way: string, replaces: string | null): void;
 }) {
@@ -164,17 +157,23 @@ export function SignIn({
 	const said = useWords(failures);
 	const { sign_in: signIn, offline, listening } = signing;
 	const { id, status, show, ask, paste, rejected, error } = signIn;
-	const way = provider?.ways.find((w) => w.id === signIn.way);
+	const url = show?.url;
 	const code = show?.code;
+	/** The page sends the browser back here, and this device hears it: nothing is left to paste. */
+	const heard = !!show?.returns_to && listening;
 	const title = `sign-in-${id}`;
 	const heading = useRef<HTMLHeadingElement>(null);
 	/** What could not be done about it. */
 	const [failed, setFailed] = useState<string>();
 	const [copied, setCopied] = useState<string>();
+	/** The system did not open the browser: the address is there to copy. */
+	const [unopened, setUnopened] = useState(false);
+	/** The page that was there when the person answered a question: with no new one, the browser has no part left. */
+	const [answered, setAnswered] = useState<string>();
 
 	useEffect(() => {
-		if (focus) heading.current?.focus();
-	}, [focus]);
+		if (started) heading.current?.focus();
+	}, [started]);
 	const contacting = status === "working" && !show && !ask;
 	const reaching = useWaiting(contacting);
 
@@ -195,14 +194,37 @@ export function SignIn({
 	useEffect(() => {
 		if (question) announce(`${name}: ${question}`);
 	}, [question, name]);
+	const mistaken = rejected && !heard;
 	useEffect(() => {
-		if (rejected) announce(say.rejected);
-	}, [rejected, say]);
+		if (mistaken) announce(say.rejected);
+	}, [mistaken, say]);
 
 	const attempt = (done: Promise<unknown>) => {
 		setFailed(undefined);
 		return done.catch((cause) => setFailed(said[failureOf(cause)]));
 	};
+	const open = useCallback(
+		(address: string) => {
+			setFailed(undefined);
+			setUnopened(false);
+			openLink(address).catch((cause) => {
+				setFailed(said[failureOf(cause)]);
+				setUnopened(true);
+			});
+		},
+		[said],
+	);
+	// No press that the app can make by itself: each page of a sign-in the person started opens once.
+	const opened = useRef<string>(undefined);
+	const unheard = !!show?.returns_to && !listening;
+	/** Another way takes its place, and nothing of this one is shown meanwhile. */
+	const leaving = started && unheard && !!onInstead;
+	useEffect(() => {
+		if (!started || status !== "working" || !url || opened.current === url) return;
+		opened.current = url;
+		if (unheard && onInstead) onInstead();
+		else open(url);
+	}, [started, status, url, unheard, onInstead, open]);
 	const copy = (text: string) =>
 		navigator.clipboard.writeText(text).then(
 			() => {
@@ -238,65 +260,60 @@ export function SignIn({
 			</header>
 			{signIn.replaces && <p className={look.quiet}>{say.again}</p>}
 			{offline && status === "working" && <Notice tone="warning">{say.offline}</Notice>}
-			{status === "working" && (
+			{status === "working" && reaching && (
+				<Waiting long={{ after: SLOW_MS, words: say.slow }}>{say.contacting}</Waiting>
+			)}
+			{status === "working" && !reaching && !contacting && !leaving && (
 				<>
-					{way?.setting && <SettingNote setting={way.setting} />}
-					{reaching && <Waiting long={{ after: SLOW_MS, words: say.slow }}>{say.contacting}</Waiting>}
-					{!reaching && show && (
+					{code && (
 						<>
-							{code && (
-								<>
-									<p>{say.code}</p>
-									<div className={look.code}>
-										<output>{code}</output>
-										<IconButton
-											icon={copied === code ? "check" : "copy"}
-											label={say.copyCode}
-											onClick={() => void copy(code)}
-										/>
-									</div>
-								</>
-							)}
-							<div className={look.actions}>
-								<Button kind="main" aria-label={say.open} onClick={() => void attempt(openLink(show.url))}>
-									<Icon name="external" />
-									{say.openShort}
-								</Button>
+							<p>{say.code}</p>
+							<div className={look.code}>
+								<output>{code}</output>
 								<IconButton
-									icon={copied === show.url ? "check" : "copy"}
-									label={say.copyLink}
-									onClick={() => void copy(show.url)}
+									icon={copied === code ? "check" : "copy"}
+									label={say.copyCode}
+									onClick={() => void copy(code)}
 								/>
 							</div>
-							{show.instructions && !code && (
-								<p className={look.quiet}>
-									{say.says} <span lang="en">{show.instructions}</span>
-								</p>
-							)}
-							{show.returns_to &&
-								(listening ? (
-									// The provider's page is the person's to finish: nothing says it is taking long.
-									<Waiting long={false}>{say.comeBack}</Waiting>
-								) : (
-									<p>{say.notLoading}</p>
-								))}
 						</>
 					)}
-					{rejected && (
+					{mistaken && (
 						<Notice tone="warning" icon="warning">
 							{say.rejected}
 						</Notice>
 					)}
 					{ask ? (
-						<Question key={ask.message} id={id} ask={ask} attempt={attempt} />
-					) : paste && show ? (
-						<Paste
+						<Question
+							key={ask.message}
 							id={id}
-							hint={show.returns_to ? (listening ? say.pasteFallback : undefined) : say.pasteAddress}
+							ask={ask}
+							inBrowser={!!show}
 							attempt={attempt}
+							onAnswered={() => setAnswered(url ?? "")}
 						/>
+					) : url && answered !== url ? (
+						// The provider's page is the person's to finish: nothing says it is taking long.
+						<Waiting long={false}>{say.inBrowser}</Waiting>
 					) : (
-						!reaching && show && <Waiting long={false}>{code ? say.waiting : say.checking}</Waiting>
+						<Waiting>{say.checking}</Waiting>
+					)}
+					{show && paste && !ask && !heard && (
+						<Paste id={id} hint={show.returns_to ? say.notLoading : say.pasteAddress} attempt={attempt} />
+					)}
+					{url && (
+						<div className={look.actions}>
+							<Button kind="quiet" className={look.reopen ?? ""} onClick={() => open(url)}>
+								{say.openAgain}
+							</Button>
+							{unopened && (
+								<IconButton
+									icon={copied === url ? "check" : "copy"}
+									label={say.copyLink}
+									onClick={() => void copy(url)}
+								/>
+							)}
+						</div>
 					)}
 				</>
 			)}
@@ -323,11 +340,16 @@ type Attempt = (done: Promise<unknown>) => Promise<unknown>;
 function Question({
 	id,
 	ask,
+	inBrowser,
 	attempt,
+	onAnswered,
 }: {
 	id: string;
 	ask: NonNullable<SigningIn["sign_in"]["ask"]>;
+	/** A page of the provider was opened for it. */
+	inBrowser: boolean;
 	attempt: Attempt;
+	onAnswered(): void;
 }) {
 	const say = useWords(all);
 	const [typed, setTyped] = useState("");
@@ -349,12 +371,13 @@ function Question({
 		const given = typed;
 		// Not kept once given: it can be a key.
 		setTyped("");
+		onAnswered();
 		await attempt(tellModelSignIn(id, { answer: given }));
 		setBusy(false);
 	};
 	return (
 		<form className={look.form} onSubmit={answer}>
-			{(known || ask.secret) && <p>{known ?? say.keyHere}</p>}
+			{(known || ask.secret) && <p>{known ?? (inBrowser ? say.copyKey : say.keyHere)}</p>}
 			{!known && (
 				<p className={ask.secret ? look.quiet : undefined}>
 					{say.asks} <span lang="en">{ask.message}</span>

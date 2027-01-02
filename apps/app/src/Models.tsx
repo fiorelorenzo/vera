@@ -1,5 +1,6 @@
 import {
 	type Agent,
+	cancelModelSignIn,
 	type Failure,
 	type ModelAccount,
 	type ModelLimit,
@@ -120,7 +121,9 @@ const all = words({
 		keysOnly: "Con una chiave API",
 		noneFound: "Nessun fornitore con questo nome.",
 		offShort: "Spento dall'amministratore",
-		how: "Come vuoi collegare",
+		beforeTitle: "Prima di continuare",
+		insteadCode: "Qui il browser non riesce a rispondere a Vera, quindi si entra con un codice.",
+		go: "Continua",
 		started: "Collegamento avviato.",
 		starting: "Avvio il collegamento: il fornitore può metterci qualche secondo.",
 		riskTitle: "Rischio per il tuo account",
@@ -180,7 +183,9 @@ const all = words({
 		keysOnly: "With an API key",
 		noneFound: "No provider has this name.",
 		offShort: "Switched off by the administrator",
-		how: "How do you want to connect",
+		beforeTitle: "Before you go on",
+		insteadCode: "The browser can't reach Vera here, so you sign in with a code.",
+		go: "Continue",
 		started: "Connection started.",
 		starting: "Starting the connection: the provider can take a few seconds.",
 		riskTitle: "Risk to your account",
@@ -195,21 +200,21 @@ const all = words({
 	},
 });
 
-/** Each way of signing in: its name where one is chosen, and what a provider's row says of it. */
-const kinds = words<Record<SignInKind, { way: string; how: string }>>({
+/** What a provider's row says of how it is connected. */
+const kinds = words<Record<SignInKind, string>>({
 	it: {
-		key: { way: "Con una chiave API", how: "si collega con una chiave" },
-		browser: { way: "Accedendo dal sito", how: "accedi dal browser" },
-		paste: { way: "Dal sito, incollando l'indirizzo", how: "accedi dal browser" },
-		device: { way: "Con un codice", how: "con un codice" },
-		steps: { way: "Un passo alla volta", how: "a domande" },
+		key: "si collega con una chiave",
+		browser: "accedi dal browser",
+		paste: "accedi dal browser",
+		device: "con un codice",
+		steps: "a domande",
 	},
 	en: {
-		key: { way: "With an API key", how: "connects with a key" },
-		browser: { way: "By signing in on its site", how: "sign in in the browser" },
-		paste: { way: "On its site, pasting the address", how: "sign in in the browser" },
-		device: { way: "With a code", how: "with a code" },
-		steps: { way: "One step at a time", how: "by questions" },
+		key: "connects with a key",
+		browser: "sign in in the browser",
+		paste: "sign in in the browser",
+		device: "with a code",
+		steps: "by questions",
 	},
 });
 
@@ -245,6 +250,9 @@ type Problem = { where: "accounts" | "connect" | "teams"; why: Failure };
 
 type Start = { way: string; replaces: string | null };
 
+/** A sign-in that waits for one yes: `instead` is the one it takes the place of. */
+type Before = { way: ModelWay; replaces: string | null; instead: string | undefined };
+
 /** Models and accounts: what the person has connected, what they can connect, and their yes for a team. */
 export function Models({
 	spaces,
@@ -257,7 +265,6 @@ export function Models({
 }) {
 	const say = useWords(all);
 	const said = useWords(failures);
-	const kind = useWords(kinds);
 	const [providers, setProviders] = useState<ModelProvider[]>();
 	const [accounts, setAccounts] = useState<ModelAccount[]>();
 	// Nothing until they are read: a yes already given is never shown as a no.
@@ -270,7 +277,7 @@ export function Models({
 	/** Where the person asked for a sign-in that has not answered yet. */
 	const [starting, setStarting] = useState<Problem["where"]>();
 	const [chooser, setChooser] = useState<"all" | "key">();
-	const [pick, setPick] = useState<{ provider: ModelProvider; ways: ModelWay[]; replaces: string | null }>();
+	const [before, setBefore] = useState<Before>();
 	const [risk, setRisk] = useState<Start & { warning: string }>();
 	const [removing, setRemoving] = useState<ModelAccount>();
 	const [naming, setNaming] = useState<ModelAccount>();
@@ -322,7 +329,7 @@ export function Models({
 		setProblem(undefined);
 		try {
 			const answer = await startModelSignIn(way, replaces, acceptRisk);
-			setPick(undefined);
+			setBefore(undefined);
 			setRisk(undefined);
 			if (answer.is === "risk") setRisk({ way, replaces, warning: answer.warning });
 			else {
@@ -331,23 +338,33 @@ export function Models({
 				announce(say.started);
 			}
 		} catch (error) {
-			setPick(undefined);
+			setBefore(undefined);
 			setRisk(undefined);
 			failing(replaces ? "accounts" : "connect", error);
 		}
 		setStarting(undefined);
 	};
-	/** Starts the only way there is, or asks which one, and says first what has to be switched on. */
-	const choose = (provider: ModelProvider, ways: ModelWay[], replaces: string | null) => {
-		const [only] = ways;
-		if (ways.length === 1 && only && !only.setting) void start({ way: only.id, replaces });
-		else setPick({ provider, ways, replaces });
+	/** Starts it at once, or says first what has to be switched on at the provider. */
+	const choose = (way: ModelWay, replaces: string | null, instead?: string) => {
+		if (way.setting) setBefore({ way, replaces, instead });
+		else void start({ way: way.id, replaces });
 	};
 	const signAgain = (account: ModelAccount) => {
-		const provider = providers?.find((p) => p.provider === account.provider);
-		const way = provider?.ways.find((w) => w.id === account.way);
-		if (provider && way) choose(provider, [way], account.id);
+		const way = providers?.find((p) => p.provider === account.provider)?.ways.find((w) => !w.off);
+		if (way) choose(way, account.id);
 		else void start({ way: account.way, replaces: account.id });
+	};
+	/** The way after this one, for where this one cannot work. */
+	const instead = ({ sign_in: signIn }: SigningIn) => {
+		const ways = providers?.find((p) => p.provider === signIn.provider)?.ways.filter((w) => !w.off);
+		const at = ways?.findIndex((w) => w.id === signIn.way) ?? -1;
+		const next = at < 0 ? undefined : ways?.[at + 1];
+		return next && (() => choose(next, signIn.replaces, signIn.id));
+	};
+	/** No to what has to be done first: the sign-in that could not work here goes too. */
+	const refuse = () => {
+		if (before?.instead) cancelModelSignIn(before.instead).catch((error) => failing("connect", error));
+		setBefore(undefined);
 	};
 	const remove = async (account: ModelAccount) => {
 		setRemoving(undefined);
@@ -401,12 +418,12 @@ export function Models({
 						<SignIn
 							key={signing.sign_in.id}
 							signing={signing}
-							provider={providers?.find((p) => p.provider === signing.sign_in.provider)}
 							name={called(
 								signing.sign_in.provider,
 								providers?.find((p) => p.provider === signing.sign_in.provider)?.name ?? signing.sign_in.provider,
 							)}
-							focus={signing.sign_in.id === started}
+							started={signing.sign_in.id === started}
+							onInstead={instead(signing)}
 							onRestart={(way, replaces) => void start({ way, replaces })}
 						/>
 					))}
@@ -454,18 +471,18 @@ export function Models({
 							<div className={look.tiles}>
 								{FIRST.map((first) => {
 									const provider = providers.find((p) => p.provider === first.provider);
-									const ways = provider?.ways.filter((w) => !w.off) ?? [];
+									const way = provider?.ways.find((w) => !w.off);
 									return (
 										provider && (
 											<button
 												key={first.provider}
 												type="button"
-												disabled={!ways.length}
-												onClick={() => choose(provider, ways, null)}
+												disabled={!way}
+												onClick={() => way && choose(way, null)}
 											>
 												<Mark provider={first.provider} name={first.name} />
 												{first.name}
-												{!ways.length && <small>{say.offShort}</small>}
+												{!way && <small>{say.offShort}</small>}
 											</button>
 										)
 									);
@@ -487,7 +504,14 @@ export function Models({
 									{say.apiKey}
 								</button>
 							</div>
-							{chooser && <Chooser key={chooser} providers={providers} keys={chooser === "key"} onPick={choose} />}
+							{chooser && (
+								<Chooser
+									key={chooser}
+									providers={providers}
+									keys={chooser === "key"}
+									onPick={(way) => choose(way, null)}
+								/>
+							)}
 						</section>
 					)}
 					{plans && teams.length > 0 && (
@@ -521,22 +545,26 @@ export function Models({
 				</>
 			)}
 
-			<Dialog
-				open={!!pick}
-				onClose={() => setPick(undefined)}
-				title={pick ? `${say.how} ${called(pick.provider.provider, pick.provider.name)}?` : ""}
-			>
-				{pick?.ways.map((way) => (
-					<div key={way.id} className={look.way}>
-						<Button busy={!!starting} onClick={() => void start({ way: way.id, replaces: pick.replaces })}>
-							<span>
-								{kind[way.way].way}
-								<small lang="en">{way.name}</small>
-							</span>
-						</Button>
-						{way.setting && <SettingNote setting={way.setting} />}
-					</div>
-				))}
+			<Dialog open={!!before} onClose={refuse} title={say.beforeTitle}>
+				{before?.way.setting && (
+					<>
+						{before.instead && <p>{say.insteadCode}</p>}
+						<SettingNote setting={before.way.setting} />
+					</>
+				)}
+				<div className={look.choice}>
+					<Button kind="quiet" onClick={refuse}>
+						{say.cancel}
+					</Button>
+					<Button
+						kind="main"
+						data-autofocus
+						busy={!!starting}
+						onClick={() => before && void start({ way: before.way.id, replaces: before.replaces })}
+					>
+						{say.go}
+					</Button>
+				</div>
 			</Dialog>
 			<Dialog open={!!risk} onClose={() => setRisk(undefined)} title={say.riskTitle}>
 				<p>
@@ -708,7 +736,7 @@ function Chooser({
 	providers: readonly ModelProvider[];
 	/** Only the ways with a key. */
 	keys: boolean;
-	onPick(provider: ModelProvider, ways: ModelWay[], replaces: string | null): void;
+	onPick(way: ModelWay): void;
 }) {
 	const say = useWords(all);
 	const kind = useWords(kinds);
@@ -718,23 +746,23 @@ function Chooser({
 	useEffect(() => field.current?.focus(), []);
 	const asked = search.trim().toLocaleLowerCase();
 	const found = providers
-		.filter((p) => !keys || p.ways.some((w) => w.way === "key"))
+		.filter((p) => !keys || p.ways[0]?.way === "key")
 		.filter((p) => `${p.name} ${p.provider}`.toLocaleLowerCase().includes(asked))
 		.sort((a, b) => Number(!a.ways.length) - Number(!b.ways.length) || a.name.localeCompare(b.name));
 	const row = (provider: ModelProvider) => {
-		const ways = provider.ways.filter((w) => !w.off && (!keys || w.way === "key"));
+		const way = provider.ways.find((w) => !w.off);
 		const why = provider.unavailable;
 		const detail = why
 			? `${reason[why.code] ?? say.unavailable}${why.words ? ` ${why.words}` : ""}`
-			: !ways.length
-				? say.offShort
-				: [...new Set(ways.map((w) => kind[w.way].how))].join(", ");
+			: way
+				? kind[way.way]
+				: say.offShort;
 		return (
 			<Row
 				key={provider.provider}
 				title={provider.name}
 				detail={detail}
-				{...(ways.length ? { onOpen: () => onPick(provider, ways, null) } : {})}
+				{...(way ? { onOpen: () => onPick(way) } : {})}
 			/>
 		);
 	};

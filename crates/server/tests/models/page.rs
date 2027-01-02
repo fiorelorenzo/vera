@@ -159,7 +159,9 @@ async fn a_sign_in_outlives_the_app_and_takes_the_return_on_this_device() {
     let Ok(Started::Going { id }) = started else {
         panic!("{started:?}");
     };
-    app.until(|s| s.listening).await;
+    // The page is shown only once this device listens for it.
+    let shown = app.until(|s| s.sign_in.show.is_some()).await;
+    assert!(shown.listening);
 
     // Closed and opened again, it is followed and listened for without being asked.
     app.restart().await;
@@ -171,7 +173,9 @@ async fn a_sign_in_outlives_the_app_and_takes_the_return_on_this_device() {
         (answer.status().as_u16(), answer.text().await.unwrap())
     };
     // Anything on this device can call the address: one that is not of this sign-in ends nothing.
-    assert_eq!(get(format!("{back}?code=forged&state=forged")).await.0, 200);
+    let (status, said) = get(format!("{back}?code=forged&state=forged")).await;
+    assert_eq!(status, 200);
+    assert!(said.contains("This page is from another attempt"), "{said}");
     app.until(|s| s.sign_in.rejected).await;
     assert_eq!(
         get(back.replace("/auth/callback", "/favicon.ico")).await.0,
@@ -181,8 +185,10 @@ async fn a_sign_in_outlives_the_app_and_takes_the_return_on_this_device() {
     let (status, said) = get(returned.replace("localhost", "127.0.0.1")).await;
     assert_eq!(status, 200, "{said}");
     assert!(said.contains("Go back to Vera"), "{said}");
+    // The browser is told once the account is there, and the app is asked to come in front of it.
     app.until(|s| s.sign_in.status == SignInStatus::Connected)
         .await;
+    assert_eq!(*app.gate.model_connections().borrow(), 1);
     let accounts = app.run(async |gate| gate.model_accounts().await).await;
     assert_eq!(
         accounts.unwrap()[0].who.as_deref(),

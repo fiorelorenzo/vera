@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { authProviders } from "@oh-my-pi/pi-catalog/compat/auth";
-import type { Provider } from "../src/providers";
+import { CHOSEN, type Provider } from "../src/providers";
 import type { SignInState } from "../src/signins";
 import { reply } from "./person";
 
@@ -107,8 +107,7 @@ test("only whoever has the secret is served", async () => {
 const signed = new Map<string, SignInState>();
 async function signedIn(way: string, name: string) {
 	const key = `${way} ${name}`;
-	// Kiro asks first which of its ways to sign in.
-	const state = signed.get(key) ?? (await connect(way, name, way === "kiro" ? ["2"] : []));
+	const state = signed.get(key) ?? (await connect(way, name));
 	signed.set(key, state);
 	return state.done!;
 }
@@ -126,8 +125,7 @@ test("every provider of omp is connected by a sign-in that reaches its end, or s
 		Array.from({ length: 6 }, async () => {
 			while (next < ways.length) {
 				const way = ways[next++]!;
-				// Kiro asks first which of its ways to sign in.
-				const state = await connect(way, "sara", way === "kiro" ? ["2"] : []);
+				const state = await connect(way, "sara");
 				if (state.status !== "connected") failed.push(`${way}: ${state.error}`);
 				else signed.set(`${way} sara`, state);
 			}
@@ -137,13 +135,51 @@ test("every provider of omp is connected by a sign-in that reaches its end, or s
 	expect(ways.length).toBeGreaterThan(90);
 }, 240_000);
 
+test("every provider of omp has one way in, and another only where the first cannot work", async () => {
+	const listed = (await (await service("/providers")).json()) as Provider[];
+	// Several sign-ins of omp for one account are a choice of ours: a new one fails here until it is made.
+	const stored = new Map<string, number>();
+	for (const { id, storeAs } of authProviders()) stored.set(storeAs ?? id, (stored.get(storeAs ?? id) ?? 0) + 1);
+	const several = [...stored].filter(([, count]) => count > 1).map(([provider]) => provider);
+	expect(Object.keys(CHOSEN).sort()).toEqual(several.sort());
+	for (const { provider, ways, unavailable } of listed) {
+		if (unavailable) expect([provider, ways]).toEqual([provider, []]);
+		else {
+			const ids: (string | undefined)[] = ways.map((way) => way.id);
+			expect([provider, ids]).toEqual([provider, [...(CHOSEN[provider] ?? [ids[0]])]]);
+		}
+	}
+	const of = (provider: string) => listed.find((p) => p.provider === provider)!.ways.map((way) => way.id);
+	expect(of("anthropic")).toEqual(["anthropic"]);
+	expect(of("openai-codex")).toEqual(["openai-codex", "openai-codex-device"]);
+	expect(of("zai")).toEqual(["zai"]);
+});
+
+test("a question that is a choice we make is answered by the service, and never shown", async () => {
+	for (const [way, page] of [
+		["github-copilot", "https://github.com/device"],
+		["kiro", "sign in with Google"],
+	] as const) {
+		const { id } = (await (await post("/sign-ins", { way })).json()) as { id: string };
+		let state: SignInState;
+		do {
+			await Bun.sleep(30);
+			state = (await (await service(`/sign-ins/${id}`)).json()) as SignInState;
+		} while (state.status === "working" && !state.show && !state.ask);
+		expect([way, state.ask, `${state.show?.url} ${state.show?.instructions}`]).toEqual([
+			way,
+			undefined,
+			expect.stringContaining(page),
+		]);
+		await service(`/sign-ins/${id}`, { method: "DELETE" });
+	}
+});
+
 test("an address of the person's own is refused with a sentence, and nothing is asked of it", async () => {
 	const typed: [way: string, answers: string[]][] = [
-		["github-copilot", ["company.ghe.com"]],
 		["alibaba-coding-plan", ["3", "https://proxy.example.com/v1"]],
 		["alibaba-token-plan", ["3", "https://proxy.example.com/v1"]],
 		["otari", ["3", "https://proxy.example.com/api/v1"]],
-		["kiro", ["1", "https://internal.example.com/start"]],
 		["deepseek", ['{"token":"key-sara","baseUrl":"https://internal.example.com/v1"}']],
 	];
 	const before = (await standIn()).calls.length;

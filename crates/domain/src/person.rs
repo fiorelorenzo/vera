@@ -1,7 +1,28 @@
-//! What a person calls themselves and their devices.
+//! What a person calls themselves and their devices, and the language they read.
 
 /// The longest name of a person, a team or a device.
 pub const LONGEST_NAME: usize = 100;
+
+/// The first language of a browser's `Accept-Language` that the product speaks, by the weight it gives each.
+pub fn language(accept: Option<&str>) -> Option<&'static str> {
+    let mut best = (0.0_f32, None);
+    for part in accept.unwrap_or_default().split(',') {
+        let mut pieces = part.split(';');
+        let tag = pieces.next().unwrap_or_default().trim();
+        let weight = pieces
+            .find_map(|piece| piece.trim().strip_prefix("q=")?.parse().ok())
+            .unwrap_or(1.0);
+        let primary = tag.split('-').next().unwrap_or_default();
+        if let Some(spoken) = ["it", "en"]
+            .into_iter()
+            .find(|code| primary.eq_ignore_ascii_case(code))
+            && weight > best.0
+        {
+            best = (weight, Some(spoken));
+        }
+    }
+    best.1
+}
 
 /// The name as it is kept, or nothing when it cannot be one. It goes into mails and pages: one line, and no character
 /// that changes how the text around it reads.
