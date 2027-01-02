@@ -1,8 +1,10 @@
 /// <reference types="node" />
-/* Three promises of the interface, checked on every file of it:
+/* Four promises of the interface, checked on every file of it:
    - no component writes a colour, a size or a duration of its own: they are tokens in `src/tokens.css`;
    - no component of the product writes a text outside `words`, where a language could lack it;
-   - no component draws a wait of its own: a movement without end belongs to the waits and to the faces.
+   - no component draws a wait of its own: a movement without end belongs to the waits and to the faces;
+   - no component listens for an event of an animation: the app's root takes no such listener, as with one a web view
+     wakes the page at every turn of every animation, and what waits for it would wait for ever.
    `node check.ts` fails and says where. */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -31,6 +33,8 @@ const IN_CODE: readonly [RegExp, string][] = [
 	],
 	[/["'`](?:[^"'`\n]*[\s(:,])?-?\d*\.?\d+(px|rem|em|pt)\b/, "a size of its own"],
 	[/<svg\b[^>]*\s(width|height)=/, "a size of its own"],
+	// Ask the animation instead: `getAnimations()` and what each has `finished`.
+	[/\bonAnimation(Start|Iteration|End)\w*|["'`](webkit)?animation(start|iteration|end)["'`]/i, "an animation's event"],
 ];
 const TEXT: readonly [RegExp, string][] = [
 	[
