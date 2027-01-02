@@ -1636,7 +1636,7 @@ async fn no_job_reaches_veras_own_server_and_services() {
     ] {
         let case = format!("{mode:?} {reach:?}");
         let conversation = ConversationId::new();
-        engine.permit(conversation, vera_runner::Permissions { mode, model: None });
+        engine.permit(conversation, vera_runner::Permissions { mode });
         let mut job = Job {
             reach,
             in_place: true,
