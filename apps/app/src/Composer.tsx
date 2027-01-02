@@ -1,6 +1,6 @@
 import type { Limits } from "@vera/client";
 import { MessageField, plural, useWords, words } from "@vera/ui";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { Drafts, Field } from "./drafts";
 
 const all = words({
@@ -32,44 +32,6 @@ const bytes = new TextEncoder();
  * Where a message is written, filled with what was left there. It says before sending that the text is too long: a
  * character takes at least a byte, so removing as many characters as there are bytes over is always enough.
  */
-/** After this long with no key and no pointer, an empty field lets go of the caret. */
-const REST_MS = 30_000;
-
-/*
- * The caret of a field that has the focus costs as much as all the rest of a screen at work, and it blinks whether or not
- * anybody is there. So after a while of nothing an empty field lets go of it, and the first key or movement of the pointer
- * gives it back before the key is typed: who is there finds it where it was. Only where the field took the focus by
- * itself: on a phone letting go would close the keyboard.
- */
-function useRestingCaret(area: RefObject<HTMLTextAreaElement | null>, may: boolean) {
-	useEffect(() => {
-		if (!may) return;
-		let rested = false;
-		let timer: number;
-		const rest = () => {
-			const node = area.current;
-			// A caret somebody brought there with the keyboard stays: they are finding their way with it.
-			if (!node || node !== document.activeElement || node.value || node.closest("[data-ring]")) return;
-			rested = true;
-			node.blur();
-		};
-		const here = () => {
-			window.clearTimeout(timer);
-			timer = window.setTimeout(rest, REST_MS);
-			// Only if nothing else has taken the focus in the meantime.
-			if (rested && document.activeElement === document.body) area.current?.focus({ preventScroll: true });
-			rested = false;
-		};
-		const signs = ["keydown", "pointermove", "pointerdown"] as const;
-		for (const sign of signs) addEventListener(sign, here, true);
-		here();
-		return () => {
-			for (const sign of signs) removeEventListener(sign, here, true);
-			window.clearTimeout(timer);
-		};
-	}, [area, may]);
-}
-
 export function Composer({
 	drafts,
 	field,
@@ -108,7 +70,6 @@ export function Composer({
 		// After what was left there, where the person stopped.
 		node.setSelectionRange(node.value.length, node.value.length);
 	}, [focus]);
-	useRestingCaret(area, focus);
 
 	// Counted only when it can matter: a character is three bytes at the most.
 	const size = text.length * 3 > limits.message * 0.9 ? bytes.encode(text).length : 0;

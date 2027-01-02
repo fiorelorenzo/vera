@@ -611,20 +611,25 @@ function schedule() {
 	if (document.hidden || still) return;
 	const now = performance.now();
 	let next = Number.POSITIVE_INFINITY;
+	/* What is timed to be seen as it is: a face waking, and the quick looks of the one in front. */
+	let exact = Number.POSITIVE_INFINITY;
 	let open = false;
 	for (const face of faces.values()) {
 		if (!face.seen) continue;
 		open ||= eyesOpen(face);
-		for (const at of [face.glanceAt, face.nodAt, face.wakeAt, face.restAt, face.gestureAt])
-			if (at && at < next) next = at;
+		if (face.wakeAt) exact = Math.min(exact, face.wakeAt);
+		for (const at of [face.glanceAt, face.nodAt, face.restAt, face.gestureAt])
+			if (!at) continue;
+			else if (face.lively) exact = Math.min(exact, at);
+			else next = Math.min(next, at);
 	}
 	/* A few at a time, whatever the number: one clock for all, with long uneven pauses. */
 	if (!open || !watched()) blinkAt = 0;
 	else blinkAt ||= now + between(500, 2200);
 	if (blinkAt) next = Math.min(next, blinkAt);
+	// The rest on a shared beat, so that what falls due close together is drawn in one go and not face by face.
+	next = Math.min(Math.ceil(next / BEAT_MS) * BEAT_MS, exact);
 	if (next === Number.POSITIVE_INFINITY) return;
-	// On a shared beat, so that what falls due close together is drawn in one go and not face by face.
-	next = Math.ceil(next / BEAT_MS) * BEAT_MS;
 	timer = setTimeout(
 		() => {
 			due(performance.now() + 8);

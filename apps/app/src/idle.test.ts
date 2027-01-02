@@ -77,12 +77,14 @@ test("with a job at work the page is woken for the faces alone", async () => {
 	expect(painted).toEqual([]);
 }, 30_000);
 
-test("an empty field lets go of the caret when nobody is there, and has it back with the first key", async () => {
-	// Half a minute is a second here.
+// Dictation and "Paste" from the menu send their text with no key and no pointer: a field that had let go of the focus
+// would lose it without a word.
+test("what arrives with no key after a long rest is written in the field", async () => {
 	const page = await open(
 		{ state: busy() },
 		{
 			before: async (page) => {
+				// Minutes are a second here: whatever the page would do after a rest has been done.
 				await page.evaluateOnNewDocument(`{
 					const later = window.setTimeout.bind(window);
 					window.setTimeout = (act, ms, ...rest) => later(act, ms > 25_000 ? 800 : ms, ...rest);
@@ -91,12 +93,7 @@ test("an empty field lets go of the caret when nobody is there, and has it back 
 		},
 	);
 	await openTalk(page, "Catalogo di primavera");
-	await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA");
-	await page.waitForFunction(() => document.activeElement === document.body);
-	// The first key has the caret back and is written, not lost.
-	await page.keyboard.type("va");
-	expect(await page.evaluate(() => (document.activeElement as HTMLTextAreaElement).value)).toBe("va");
-	// With something written the field keeps it.
-	await sleep(1500);
-	expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("TEXTAREA");
+	await sleep(3000);
+	await page.keyboard.sendCharacter("detto a voce");
+	expect(await page.$eval("textarea", (field) => field.value)).toBe("detto a voce");
 }, 30_000);
