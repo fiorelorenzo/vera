@@ -1,5 +1,5 @@
 import { type Access, type AccessNote, cancelSignIn, type Failure, signIn } from "@vera/client";
-import { announce, Button, Face, Notice, useWords, words } from "@vera/ui";
+import { announce, Button, Face, type Mood, Notice, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
 import look from "./SignIn.module.css";
@@ -38,13 +38,26 @@ const all = words({
 	},
 });
 
-/** The way in: one button, then the wait for the browser. */
-export function SignIn({ access }: { access: Exclude<Access, { is: "signed_in" | "stopped" }> }) {
+export type Outside = Exclude<Access, { is: "signed_in" | "stopped" }>;
+
+/* Where the button is, under the face. */
+const TO_THE_BUTTON = [0, 0.9] as const;
+
+/**
+ * The way in: one button, then the wait for the browser. The one who greets is alive at every step: curious while the
+ * person is in the browser, busy while they come in, sorry when something failed. `arriving`: they are in, and it
+ * says so with a hop as the screen leaves for Today.
+ */
+export function SignIn({ access, arriving, onArrived }: { access: Outside; arriving: boolean; onArrived(): void }) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const shown = useShown();
 	const [failed, setFailed] = useState<Failure>();
 	const [opening, setOpening] = useState(false);
+	/** The step whose button has the pointer or the focus, for the face to look at it. A button that goes away says
+	 * nothing, so it is remembered with its step. */
+	const [hovered, setHovered] = useState<Outside["is"]>();
+	const [focused, setFocused] = useState<Outside["is"]>();
 	const open = () => {
 		setFailed(undefined);
 		setOpening(true);
@@ -74,9 +87,37 @@ export function SignIn({ access }: { access: Exclude<Access, { is: "signed_in" |
 		else if (step !== "signed_out") heading.current?.focus();
 	}, [step]);
 
+	let mood: Mood | undefined;
+	if (arriving) mood = "glad";
+	else if (why) mood = "sorry";
+	else if (step === "waiting") mood = "curious";
+	else if (step === "entering") mood = "busy";
+
+	/* The face looks at what the person is about to press. */
+	const attends = {
+		onPointerEnter: () => setHovered(step),
+		onPointerLeave: () => setHovered(undefined),
+		onFocus: () => setFocused(step),
+		onBlur: () => setFocused(undefined),
+	};
+
 	return (
-		<main className={look.way}>
-			<Face look={{ colour: "sand", character: "pebble" }} state="asleep" size="hero" />
+		<main
+			className={arriving ? `${look.way} ${look.arriving}` : look.way}
+			aria-hidden={arriving || undefined}
+			inert={arriving}
+			onAnimationEnd={(event) => {
+				/* The screen itself has left, not one of the things on it that came in. */
+				if (arriving && event.target === event.currentTarget) onArrived();
+			}}
+		>
+			<Face
+				look={{ colour: "sand", character: "pebble" }}
+				size="hero"
+				lively
+				mood={mood}
+				gaze={(hovered === step || focused === step) && !arriving ? TO_THE_BUTTON : undefined}
+			/>
 			<h1 ref={heading} tabIndex={-1}>
 				{step === "waiting" ? say.waiting : step === "entering" ? say.entering : say.title}
 			</h1>
@@ -85,13 +126,13 @@ export function SignIn({ access }: { access: Exclude<Access, { is: "signed_in" |
 			{why && <Notice tone="warning">{why}</Notice>}
 			<div className={look.actions}>
 				{step === "signed_out" && (
-					<Button className={look.enter ?? ""} busy={opening} onClick={open}>
+					<Button {...attends} className={look.enter ?? ""} busy={opening} onClick={open}>
 						{say.sign}
 					</Button>
 				)}
 				{step === "waiting" && (
 					<>
-						<Button kind="main" busy={opening} onClick={open}>
+						<Button {...attends} kind="main" busy={opening} onClick={open}>
 							{say.again}
 						</Button>
 						<Button

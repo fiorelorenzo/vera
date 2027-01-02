@@ -22,7 +22,52 @@ const devices = async (page: Page) => {
 	await has(page, "iPhone");
 };
 
+/* What the one who greets is doing: its mood, and whether its eyes are shut. */
+const greeter = (page: Page) =>
+	page.$eval("main [data-lively]", (face) => ({
+		mood: face.getAttribute("data-mood"),
+		state: face.getAttribute("data-state"),
+		shut: face.querySelectorAll(".eye[data-shut]").length,
+	}));
+/* Its eyes have opened: they are shut as the screen appears. */
+const woken = (page: Page) => page.waitForFunction(() => !document.querySelector("main [data-lively] .eye[data-shut]"));
+
 describe("the way in", () => {
+	test("the one who greets wakes, is about each step, and greets on the way into Today", async () => {
+		const page = await open({ state: out });
+		await woken(page);
+		expect(await greeter(page)).toEqual({ mood: null, state: "ready", shut: 0 });
+		// It breathes: the whole face, as a layer.
+		expect(await page.$eval("main [data-lively]", (face) => face.getAnimations().length)).toBe(1);
+		await press(page, "Accedi");
+		await title(page, "Continua nel browser");
+		expect((await greeter(page)).mood).toBe("curious");
+		await page.evaluate(() => window.core.access({ is: "waiting", note: "expired" }));
+		await has(page, "Il ritorno dal browser non era più valido");
+		expect((await greeter(page)).mood).toBe("sorry");
+		await page.evaluate(() => window.core.access({ is: "entering" }));
+		await title(page, "Accesso in corso…");
+		expect((await greeter(page)).mood).toBe("busy");
+		await page.evaluate(() => window.core.access({ is: "signed_in" }));
+		// Today is there at once, under the screen that leaves, which takes no press and is not read.
+		await page.waitForSelector("nav");
+		expect(await page.$eval("main[aria-hidden] [data-lively]", (face) => face.getAttribute("data-mood"))).toBe("glad");
+		await page.waitForFunction(() => !document.querySelector("main [data-lively]"));
+		await page.done();
+	}, 30_000);
+
+	test("for who asked for less motion it is awake and still, and Today comes with no passage", async () => {
+		const before = (page: Page) => page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+		const page = await open({ state: out }, { before });
+		expect(await greeter(page)).toEqual({ mood: null, state: "ready", shut: 0 });
+		expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+		await page.evaluate(() => window.core.access({ is: "entering" }));
+		await page.evaluate(() => window.core.access({ is: "signed_in" }));
+		await page.waitForSelector("nav");
+		expect(await page.$("main [data-lively]")).toBeNull();
+		await page.done();
+	}, 30_000);
+
 	test("opens the browser in the app's language and theme, waits with a way back, and follows the core", async () => {
 		const page = await open({ state: out }, { theme: "dark" });
 		await press(page, "Accedi");

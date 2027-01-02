@@ -8,6 +8,58 @@
 		calc(var(--space-6) + env(safe-area-inset-bottom));
 	text-align: center;
 }
+/* The face is there first; the words and the button come in softly after it, and can be pressed at once. */
+.way > h1,
+.way > p,
+.actions {
+	animation: come var(--move-rise) var(--ease) backwards;
+	animation-delay: var(--come-title);
+}
+.way > p {
+	animation-delay: var(--come-words);
+}
+.actions {
+	animation-delay: var(--come-button);
+}
+@keyframes come {
+	from {
+		opacity: 0;
+		translate: 0 var(--come-rise);
+	}
+}
+/* They are in: the face hops, then the whole screen rises and gives way to Today, in one movement. */
+.arriving {
+	position: fixed;
+	inset: 0;
+	z-index: 20;
+	background: var(--ground);
+	pointer-events: none;
+	animation: leave var(--move-arrive) var(--ease) forwards;
+}
+@keyframes leave {
+	0%,
+	55% {
+		opacity: 1;
+		translate: none;
+	}
+	100% {
+		opacity: 0;
+		translate: 0 calc(-1 * var(--come-rise));
+		visibility: hidden;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.way > h1,
+	.way > p,
+	.actions {
+		animation: none;
+	}
+}
+/* The one who greets is the largest thing on the screen. */
+.way > [data-lively] {
+	width: var(--face-greeter);
+	height: var(--face-greeter);
+}
 .way h1 {
 	font: var(--text-hero);
 	letter-spacing: var(--tracking-title);

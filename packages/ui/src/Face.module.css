@@ -52,6 +52,25 @@
 	pointer-events: none;
 }
 
+/* The one in front of the person breathes, and so does one asleep, more slowly. It is the whole face that grows, as
+   a layer the compositor moves: nothing is drawn again. */
+.face[data-lively],
+.face[data-state="asleep"][data-seen] {
+	transform-origin: 50% 88%;
+	animation: breathe var(--move-breath) ease-in-out infinite;
+}
+.face[data-state="asleep"] {
+	animation-duration: var(--move-breath-asleep);
+}
+.face[data-paused] {
+	animation-play-state: paused;
+}
+@keyframes breathe {
+	50% {
+		scale: 1.018 1.045;
+	}
+}
+
 /* ---------- what the drawings are painted with ---------- */
 .face :global(.s-hi) {
 	stop-color: var(--face-hi);
