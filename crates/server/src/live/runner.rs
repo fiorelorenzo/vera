@@ -478,7 +478,9 @@ impl Link {
     /// Whether there is something to do for a conversation: asked and not done, or as the computer says. Nothing when
     /// it has not said.
     fn activity(&self, look: &Look, conversation: &ConversationId, lease: i64) -> Option<bool> {
-        if look.looked.get(conversation).is_some_and(|l| l.ordered) {
+        let asked = look.looked.get(conversation);
+        // One that waits for its plan is looked at until it goes on.
+        if asked.is_some_and(|l| l.ordered || l.waits.is_some()) {
             return Some(true);
         }
         self.said
@@ -538,7 +540,7 @@ impl Link {
             .unwrap_or(&default);
         let wanted = Wanted {
             choice,
-            paid_goes_on: look.paid_goes_on,
+            paid_goes_on: look.paid_goes_on || looked.paid,
             chat: looked.chat,
             before: before.as_ref().and_then(|job| job.first.as_ref()),
         };
@@ -557,9 +559,19 @@ impl Link {
             let (id, until) = job.token.filter(|(id, _)| look.tokens.contains(id))?;
             Some((job.given.token.clone()?, id, until))
         });
+        // The plan restarts, or another model can answer: by a choice of the person, or a new account.
+        if let Some(due) = looked.waits
+            && !plan.pending
+            && (due || plan.free)
+        {
+            turn!(self, self.db.resume(person, conversation))?;
+        }
         if plan.pending || plan.unlisted {
             // What it had holds until the list comes: no new token, and none taken away.
-            if let (Some((token, id, until)), Some(before)) = (alive, before) {
+            if let (Some((token, id, until)), Some(mut before)) = (alive, before) {
+                // Except what money is no longer to be spent on.
+                let spared = &plan.spared;
+                before.opens.accounts.retain(|a| !spared.contains(a));
                 keep.push((id, before.opens.clone()));
                 job = Job {
                     told: job.told,

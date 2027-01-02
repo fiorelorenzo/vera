@@ -1,6 +1,7 @@
 /** The accounts of the person's models: the providers, the accounts, a team's plan and the sign-ins under way. */
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentId } from "./generated/AgentId";
+import type { ConversationId } from "./generated/ConversationId";
 import type { ModelAccount } from "./generated/ModelAccount";
 import type { ModelChoice } from "./generated/ModelChoice";
 import type { ModelChoices } from "./generated/ModelChoices";
@@ -49,6 +50,9 @@ export const setModelChoice = (agent: AgentId | null, choice: ModelChoice) =>
 	invoke<ModelChoices>("set_model_choice", { agent, choice });
 /** Whether the chains go on with what is paid by use when the plans cannot. */
 export const setPaidGoesOn = (on: boolean) => invoke<ModelChoices>("set_paid_goes_on", { on });
+/** A job that waits for its plan goes on with what is paid by use: this one, or from now on every one. */
+export const goOnJob = (conversation: ConversationId, always: boolean) =>
+	invoke<void>("go_on_job", { conversation, always });
 /** The agent takes the person's own choice again. */
 export const forgetModelChoice = (agent: AgentId) => invoke<void>("forget_model_choice", { agent });
 

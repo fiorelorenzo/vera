@@ -5,7 +5,9 @@ use super::{Models, lists::Known};
 use std::collections::HashMap;
 use vera_database::{ProviderAccount, SecretId};
 use vera_domain::models::{Source, suggested};
-use vera_protocol::{Fault, ModelChoice, ModelKind, ModelPick, ModelShown, ModelState};
+use vera_protocol::{
+    Fault, LONGEST_CHAIN, ModelChoice, ModelKind, ModelPick, ModelShown, ModelState, Notice,
+};
 
 /// How many of the last hexadecimal digits of an account's id tell it from another of its provider.
 const DIGITS: usize = 12;
@@ -186,6 +188,17 @@ impl<'a> Owned<'a> {
             .collect();
         if picks.is_empty() {
             picks = suggested(choice.profile, kind, &self.sources());
+        } else if self.goes_on && self.has_plan() {
+            // Their yes holds for a chain made by hand too: what is paid by use comes after what they put there.
+            for more in suggested(choice.profile, kind, &self.sources()) {
+                let account = SecretId(more.account);
+                if picks.len() < LONGEST_CHAIN
+                    && self.by_use(account)
+                    && !picks.iter().any(|pick| pick.account == more.account)
+                {
+                    picks.push(more);
+                }
+            }
         }
         Chain {
             picks,
@@ -219,6 +232,18 @@ impl<'a> Owned<'a> {
             // The account is gone: another that has the model says what it is called.
             .or_else(|| self.called(&pick.model))
             .unwrap_or_else(|| pick.model.clone())
+    }
+
+    /// The line that says an account cannot answer and nothing takes over from it.
+    pub fn line(&self, account: &ProviderAccount, fault: Fault, paid_off: bool) -> Notice {
+        Notice::Account {
+            provider: account.provider.clone(),
+            fault,
+            paid_off,
+            name: self.models.lists.name(&account.provider),
+            account: self.apart(account),
+            by_use: self.models.lists.by_use(&account.provider),
+        }
     }
 
     /// What tells the account from another of its provider: its name, or else its place among them as they were

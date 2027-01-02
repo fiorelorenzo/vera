@@ -245,13 +245,15 @@ async fn money_is_spent_by_no_reserve_the_person_did_not_choose() {
     sql(&world, ended).await;
     let given = until(&hers, conversation, |g| g.providers.is_empty()).await;
     assert_eq!(given.token, None);
-    let line = Notice::Account {
-        provider: "anthropic".into(),
-        fault: Fault::Ended,
-        paid_off: true,
-    };
     let said = notices(&world, &sara, conversation).await;
-    assert_eq!(said.last(), Some(&line), "{said:?}");
+    assert!(
+        matches!(
+            said.last(),
+            Some(Notice::Account { provider, fault: Fault::Ended, paid_off: true, by_use: false, .. })
+                if provider == "anthropic"
+        ),
+        "{said:?}"
+    );
 
     // A key she put by hand in the job's own chain runs it, and is not spent on the check of permissions: with no model
     // for it, she is asked.
@@ -264,6 +266,56 @@ async fn money_is_spent_by_no_reserve_the_person_did_not_choose() {
     let [own, complex, simple, reviewer, check] = kinds(&given);
     assert_eq!([complex, simple, reviewer], [own, own, own]);
     assert!(check.is_empty(), "{given:?}");
+
+    // With her yes, money that begins to be spent is said, on a job that had nothing before to fall back from.
+    let choice = json!({ "profile": "balanced", "chains": {} });
+    let (status, _) = world
+        .api(&sara.session, "PUT", "/api/models/choices", Some(choice))
+        .await;
+    assert_eq!(status, 200);
+    goes_on(&world, &sara, true).await;
+    let (on_the_key, new, _) = waiting(&world, &sara).await;
+    on_the_key.new_token(new, None).await;
+    let said = notices(&world, &sara, new).await;
+    assert!(
+        matches!(said.as_slice(), [Notice::PaidNow { .. }]),
+        "{said:?}"
+    );
+    world.end().await;
+}
+
+/// A chain made by hand on one account, two of its models: the limit stops both, and the line says until when.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chain_on_one_account_is_told_of_its_limit() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    let shown = choices(&world, &sara).await;
+    let offered = shown["offered"].as_array().unwrap();
+    chain_by_hand(
+        &world,
+        &sara,
+        "complex",
+        &[&offered[0]["pick"], &offered[1]["pick"]],
+    )
+    .await;
+
+    let (computer, conversation, _) = waiting(&world, &sara).await;
+    let token = computer.new_token(conversation, None).await;
+    let given = until(&computer, conversation, |g| g.chains.own.len() == 2).await;
+    world.set(json!({ "limited": true })).await;
+    assert_eq!(world.answered(&token, &given.chains.own[0]).await.0, 429);
+    let said = notices(&world, &sara, conversation).await;
+    assert!(
+        matches!(
+            said.as_slice(),
+            [Notice::Account {
+                fault: Fault::Limited { back_at: Some(_) },
+                ..
+            }]
+        ),
+        "{said:?}"
+    );
     world.end().await;
 }
 
@@ -295,6 +347,7 @@ async fn at_the_plans_limit_the_line_says_where_to_let_the_key_go_on() {
                 provider,
                 fault: Fault::Limited { back_at: Some(_) },
                 paid_off: true,
+                ..
             }] if provider == "anthropic"
         ),
         "{said:?}"

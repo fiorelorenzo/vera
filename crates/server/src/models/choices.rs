@@ -5,7 +5,7 @@ use super::{Models, api::known, api::models_of, lists::Known, owned::Owned};
 use crate::{App, accounts::Fail, accounts::Signed};
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::StatusCode,
 };
 use futures_util::future::join_all;
@@ -14,7 +14,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 use vera_domain::models::offered;
 use vera_protocol::{
-    AccountId, AgentId, ModelChoice, ModelChoices, ModelKind, ModelPick, ModelRow, PaidGoesOn,
+    AccountId, AgentId, ConversationId, GoOnPaid, ModelChoice, ModelChoices, ModelKind, ModelPick,
+    ModelRow, PaidGoesOn,
 };
 
 #[derive(Deserialize)]
@@ -59,7 +60,7 @@ async fn shown(
     .await;
     let goes_on = app.db.paid_goes_on(me).await?;
     // So that it is known how each is paid, also of those that cannot answer and were not asked for a list.
-    if let Err(error) = models.plans().await {
+    if let Err(error) = models.providers().await {
         tracing::warn!("the providers cannot be asked: {error:#}");
     }
     let mine = Owned::new(models, &accounts, |account| {
@@ -148,6 +149,24 @@ pub async fn go_on_paid(
         .await
         .map_err(known)?;
     shown(&app, &models, me.account, None).await.map(Json)
+}
+
+/// A job that waits for its plan goes on with what is paid by use: this one, or from now on every one.
+pub async fn go_on_job(
+    State(app): State<App>,
+    Signed(me): Signed,
+    Path(conversation): Path<Uuid>,
+    Json(said): Json<GoOnPaid>,
+) -> Result<StatusCode, Fail> {
+    models_of(&app)?;
+    app.db
+        .go_on_paid(me.account, ConversationId(conversation))
+        .await
+        .map_err(known)?;
+    if said.always {
+        app.db.set_paid_goes_on(me.account, true).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The agent takes the person's own choice again.

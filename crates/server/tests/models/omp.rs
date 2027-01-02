@@ -22,16 +22,14 @@ const PATIENCE: Duration = Duration::from_secs(60);
 struct Computer {
     root: PathBuf,
     runner: Child,
+    /// What starts its runner again.
+    token: String,
+    address: String,
+    omp: PathBuf,
 }
 
 impl Computer {
     async fn new(world: &World, person: &Person, omp: &Path) -> Self {
-        let program = Path::new(env!("CARGO_BIN_EXE_vera-server")).with_file_name("vera-runner");
-        assert!(
-            program.is_file(),
-            "no {}: build the workspace first",
-            program.display()
-        );
         let (_, token) = world
             .t
             .db
@@ -42,11 +40,39 @@ impl Computer {
         let (data, folder) = (root.join("data"), root.join("project"));
         std::fs::create_dir_all(&data).unwrap();
         std::fs::create_dir_all(&folder).unwrap();
-        let (data, folder) = (data.canonicalize().unwrap(), folder.canonicalize().unwrap());
+        let address = world.server.address.clone();
+        Self {
+            runner: Self::run(&root, &address, &token, omp),
+            root,
+            token,
+            address,
+            omp: omp.to_owned(),
+        }
+    }
+
+    /// The computer goes to sleep: its runner is gone until it wakes.
+    fn sleep(&mut self) {
+        self.runner.kill().unwrap();
+        self.runner.wait().unwrap();
+    }
+
+    fn wake(&mut self) {
+        self.runner = Self::run(&self.root, &self.address, &self.token, &self.omp);
+    }
+
+    fn run(root: &Path, address: &str, token: &str, omp: &Path) -> Child {
+        let program = Path::new(env!("CARGO_BIN_EXE_vera-server")).with_file_name("vera-runner");
+        assert!(
+            program.is_file(),
+            "no {}: build the workspace first",
+            program.display()
+        );
+        let data = root.join("data").canonicalize().unwrap();
+        let folder = root.join("project").canonicalize().unwrap();
         let mut runner = Command::new(program)
             .arg("run")
             .args(["--omp".as_ref(), omp.as_os_str()])
-            .args(["--server", &format!("http://{}", world.server.address)])
+            .args(["--server", &format!("http://{address}")])
             .args(["--data".as_ref(), data.as_os_str()])
             .args(["--folder".as_ref(), folder.as_os_str()])
             .args(["--tools", "read", "--approval", "always"])
@@ -68,7 +94,7 @@ impl Computer {
                 eprintln!("runner: {line}");
             }
         });
-        Self { root, runner }
+        runner
     }
 
     /// Whether anything the runner keeps on disk holds `words`.
@@ -580,6 +606,125 @@ async fn a_reserve_listed_after_the_first_turn_takes_the_next_failure() {
     world.end().await;
 }
 
+/// The lines of the conversation that say a limit stopped it.
+fn limits(events: &[What]) -> usize {
+    events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                What::Notice {
+                    notice: Notice::Account {
+                        fault: Fault::Limited { .. },
+                        ..
+                    }
+                }
+            )
+        })
+        .count()
+}
+
+fn turns(events: &[What]) -> usize {
+    let turns = events.iter().filter(|e| matches!(e, What::Turn { .. }));
+    turns.count()
+}
+
+async fn waits(world: &World, person: &Person, conversation: ConversationId) -> bool {
+    let db = &world.t.db;
+    let summary = db.summary(person.account, conversation).await.unwrap();
+    summary.unwrap().resumes_at.is_some()
+}
+
+/// The hour a limit ends comes sooner, as if the hours had passed: omp gives up on a limit longer than five minutes, and
+/// no test waits that long.
+async fn hours_pass(world: &World) {
+    let mut db = world.t.place.connect().await.unwrap();
+    for query in [
+        "update conversation set resumes_at = now() + interval '2 seconds' where resumes_at is not null",
+        "update provider_account set limited_until = now() + interval '2 seconds'",
+        "update event set body = regexp_replace(body, '\"back_at\":[0-9]+', '\"back_at\":1')",
+    ] {
+        sqlx::raw_sql(query).execute(&mut db).await.unwrap();
+    }
+    time::sleep(Duration::from_secs(3)).await;
+}
+
+/// A plan at its limit and nothing to pass to: the job goes on by itself at the hour the plan restarts, also with the
+/// computer asleep and the server restarted meanwhile, once, without running again what was done. Still limited, it says
+/// the new hour. Words said while it waited go with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_stopped_at_a_limit_goes_on_by_itself_when_the_plan_restarts() {
+    let Some(omp) = std::env::var_os("VERA_OMP").map(PathBuf::from) else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "VERA_OMP is not set: ci has to try omp through the server"
+        );
+        eprintln!("skipped: VERA_OMP does not name the pinned omp");
+        return;
+    };
+    let mut world = World::new().await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    let mut computer = Computer::new(&world, &sara, &omp).await;
+    std::fs::write(computer.root.join("project/note.txt"), "Friday.").unwrap();
+    let limit = |mid: bool| serde_json::json!({ "failing": { "sara": { "status": 429, "retryAfter": 900, "mid": mid } } });
+
+    // The limit comes after the file is read.
+    world.set(limit(true)).await;
+    let conversation = say(&world, &sara, "@@read note.txt and say hello", None).await;
+    let stopped = |events: &[What]| turns(events) == 1 && limits(events) == 1;
+    until(&world, &sara, conversation, stopped).await;
+    assert!(waits(&world, &sara, conversation).await);
+    world
+        .t
+        .db
+        .say(sara.account, conversation, MessageId::new(), "Add the date")
+        .await
+        .unwrap();
+
+    // Asleep, the server restarted, and the hour passes with the plan still at its limit.
+    computer.sleep();
+    let address = world.server.address.clone();
+    world.server.process.kill().unwrap();
+    world.server.process.wait().unwrap();
+    world.server = world.service.server_at(&world.t, &[], &address);
+    world.set(limit(false)).await;
+    hours_pass(&world).await;
+    computer.wake();
+    let again = |events: &[What]| turns(events) == 2 && limits(events) == 2;
+    until(&world, &sara, conversation, again).await;
+    assert!(waits(&world, &sara, conversation).await);
+
+    // At the next hour the plan answers.
+    world.set(serde_json::json!({ "failing": {} })).await;
+    hours_pass(&world).await;
+    let answered = |events: &[What]| {
+        events
+            .iter()
+            .any(|e| matches!(e, What::Ended { text, .. } if text.starts_with("hello from sara")))
+    };
+    let events = until(&world, &sara, conversation, |events| {
+        answered(events) && turns(events) == 3
+    })
+    .await;
+    let steps = events.iter().filter(|e| matches!(e, What::Step { .. }));
+    assert_eq!(steps.count(), 1, "the file was read again: {events:#?}");
+    assert!(!waits(&world, &sara, conversation).await);
+    let calls = world.stand_in(serde_json::json!({})).await;
+    let last = calls["calls"].as_array().unwrap().last().unwrap()["body"].clone();
+    let last = last.as_str().unwrap();
+    assert!(last.contains("Add the date"), "{last}");
+    assert!(last.contains("go on with the work"), "{last}");
+
+    // Once: nothing more is done at the looks that follow.
+    time::sleep(Duration::from_secs(12)).await;
+    let events = until(&world, &sara, conversation, |_| true).await;
+    assert_eq!(turns(&events), 3, "{events:#?}");
+
+    drop(computer);
+    world.end().await;
+}
+
 /// A plan at its limit and a key: the job stops, its line says where to let the key go on, and the key is asked only
 /// after that yes.
 #[tokio::test(flavor = "multi_thread")]
@@ -626,21 +771,17 @@ async fn a_key_answers_at_the_plans_limit_only_after_a_yes() {
     );
     assert!(!paid().await, "the key was asked without a yes");
 
+    // A yes for this job alone: it goes on with no words more, and her other jobs ask again.
+    let path = format!("/api/models/jobs/{}/paid", conversation.0);
     let (status, said) = world
         .api(
             &sara.session,
-            "PUT",
-            "/api/models/choices/paid",
-            Some(serde_json::json!({ "on": true })),
+            "POST",
+            &path,
+            Some(serde_json::json!({ "always": false })),
         )
         .await;
-    assert_eq!(status, 200, "{said}");
-    world
-        .t
-        .db
-        .say(sara.account, conversation, MessageId::new(), "Say it again")
-        .await
-        .unwrap();
+    assert_eq!(status, 204, "{said}");
     let went_on = |events: &[What]| {
         events.iter().any(
             |e| matches!(e, What::Ended { text, .. } if text.starts_with("hello from sarapaid")),
@@ -648,6 +789,7 @@ async fn a_key_answers_at_the_plans_limit_only_after_a_yes() {
     };
     until(&world, &sara, conversation, went_on).await;
     assert!(paid().await);
+    assert!(!world.t.db.paid_goes_on(sara.account).await.unwrap());
 
     drop(computer);
     world.end().await;

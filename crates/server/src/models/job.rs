@@ -20,6 +20,10 @@ pub struct Plan {
     pub chains: Chains,
     /// The accounts of the conversation's own chain, one for each of its models.
     pub own: Vec<SecretId>,
+    /// A model of that chain can answer now, none at its limit.
+    pub free: bool,
+    /// The accounts the person's money is not to be spent on: paid by use, without their yes, and in no chain they made.
+    pub spared: Vec<SecretId>,
     /// The first choice of the conversation's own turns.
     pub first: Option<ModelPick>,
     pub notice: Option<Notice>,
@@ -103,11 +107,21 @@ impl Models {
             .accounts
             .iter()
             .find(|a| mine.usable(a) && !mine.spared(a.id));
+        let by_hand = |account: SecretId| {
+            let mut picks = choice.chains.values().flatten();
+            picks.any(|pick| pick.account == account.0)
+        };
         let mut plan = Plan {
             pending,
             // With no model to name, words wait as with no account.
             unlisted: first.is_none() && !pending && usable.is_some(),
             first,
+            spared: mine
+                .accounts
+                .iter()
+                .map(|a| a.id)
+                .filter(|id| mine.spared(*id) && !by_hand(*id))
+                .collect(),
             ..Plan::default()
         };
         plan.notice = match (&plan.first, usable) {
@@ -125,6 +139,13 @@ impl Models {
                         why: Some(fault_of(mine.state(meant))?),
                         paid: mine.by_use(SecretId(first.account)),
                     })
+                })
+                // Money that begins to be spent is said, also with nothing before to have fallen back from.
+                .or_else(|| {
+                    let spends = mine.by_use(SecretId(first.account)) && mine.has_plan();
+                    (spends && own.chosen.is_none()).then(|| Notice::PaidNow {
+                        to: mine.said(first),
+                    })
                 }),
             (None, None) => {
                 // The one the person chose, or else the first connected that the chains may take, says why.
@@ -136,22 +157,23 @@ impl Models {
                         let mut accounts = mine.accounts.iter().copied();
                         accounts.find(|a| !mine.spared(a.id))
                     });
-                Some(account.map_or(Notice::NoAccount, |a| Notice::Account {
-                    provider: a.provider.clone(),
-                    fault: self.fault(a).unwrap_or(Fault::Ended),
-                    paid_off: mine.waits_for_yes(None),
+                Some(account.map_or(Notice::NoAccount, |a| {
+                    let fault = self.fault(a).unwrap_or(Fault::Ended);
+                    mine.line(a, fault, mine.waits_for_yes(None))
                 }))
             }
-            (None, Some(account)) => Some(Notice::Account {
-                provider: account.provider.clone(),
-                fault: Fault::Unreachable,
-                paid_off: mine.waits_for_yes(None),
-            }),
+            (None, Some(account)) => {
+                Some(mine.line(account, Fault::Unreachable, mine.waits_for_yes(None)))
+            }
         };
         if plan.first.is_none() {
             return plan;
         }
         plan.own = own.picks.iter().map(|p| SecretId(p.account)).collect();
+        plan.free = plan
+            .own
+            .iter()
+            .any(|id| mine.account(*id).is_some_and(|a| self.fault(a).is_none()));
         // A kind with no model of its own, as when no plan can answer for it, is done with what the job runs on: omp
         // would take one of the others by itself.
         let of = |kind| {

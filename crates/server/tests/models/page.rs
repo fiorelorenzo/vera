@@ -302,6 +302,10 @@ async fn invoke(State(bridge): State<Bridge>, Json(asked): Json<Asked>) -> Json<
                 answered(gate.set_model_choice(given(&args, "agent"), &choice).await)
             }
             "set_paid_goes_on" => answered(gate.set_paid_goes_on(given(&args, "on")).await),
+            "go_on_job" => answered(
+                gate.go_on_job(given(&args, "conversation"), given(&args, "always"))
+                    .await,
+            ),
             "forget_model_choice" => answered(
                 gate.forget_model_choice(given::<AgentId>(&args, "agent"))
                     .await,

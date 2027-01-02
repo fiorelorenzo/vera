@@ -20,8 +20,9 @@ use tokio::time::{self, sleep};
 use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
-    AccountLabel, AgentId, ModelAccount, ModelChoice, ModelChoices, ModelProvider, ModelSignIn,
-    ModelUsage, PaidGoesOn, SignInStatus, SignInTyped, SpaceId, StartSignIn,
+    AccountLabel, AgentId, ConversationId, GoOnPaid, ModelAccount, ModelChoice, ModelChoices,
+    ModelProvider, ModelSignIn, ModelUsage, PaidGoesOn, SignInStatus, SignInTyped, SpaceId,
+    StartSignIn,
 };
 
 use crate::account::{Api, Failure, refusal};
@@ -172,6 +173,17 @@ impl Gate {
     pub async fn set_paid_goes_on(&self, on: bool) -> Result<ModelChoices, Failure> {
         let path = "/api/models/choices/paid";
         self.ask(Method::PUT, path, Some(&PaidGoesOn { on })).await
+    }
+
+    /// A job that waits for its plan goes on with what is paid by use: this one, or from now on every one.
+    pub async fn go_on_job(
+        &self,
+        conversation: ConversationId,
+        always: bool,
+    ) -> Result<(), Failure> {
+        let path = format!("/api/models/jobs/{}/paid", conversation.0);
+        self.done(Method::POST, &path, Some(&GoOnPaid { always }))
+            .await
     }
 
     /// The sign-ins under way and the ones that ended and were not dismissed, now and after every change.

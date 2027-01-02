@@ -259,6 +259,8 @@ pub enum Order {
     StopRunning {
         running: String,
     },
+    /// The work that stopped because no model could answer goes on: one can now.
+    Resume,
 }
 
 /// One thing that happened in a conversation, in order.

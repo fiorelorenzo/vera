@@ -28,6 +28,9 @@ use vera_protocol::{
     },
 };
 
+/// What the agent reads when its work goes on after no model could answer.
+const GO_ON: &str = "Your work stopped because no model could answer. One can now: go on with the work where it stopped. \
+    What was done is done, do not do it again.";
 /// Pieces of an answer are gathered for this long, so that a fast model does not flood the phones.
 const PIECES_EVERY: Duration = Duration::from_millis(150);
 /// Reports on their way and not confirmed.
@@ -658,7 +661,12 @@ impl Conversation {
         }
         if !self.book.done.contains(&order) {
             // Not done, so that the server asks again after a cut or a restart.
-            if self.waits_for_account() && matches!(what, Order::Say { .. } | Order::Queue { .. }) {
+            if self.waits_for_account()
+                && matches!(
+                    what,
+                    Order::Say { .. } | Order::Queue { .. } | Order::Resume
+                )
+            {
                 if !self.waiting.iter().any(|(of, _)| *of == order) {
                     self.waiting.push((order, what));
                 }
@@ -695,6 +703,17 @@ impl Conversation {
                 }
                 Order::Dismiss { request } => {
                     self.verdict(request, true, Verdict::Dismiss).await;
+                }
+                Order::Resume => {
+                    let job = self.job();
+                    if let Some(folder) = self.unshared() {
+                        self.notice(Notice::NotShared { folder });
+                    } else if let Err(error) =
+                        self.engine.say(self.person, self.id, &job, GO_ON).await
+                    {
+                        self.failed(&error);
+                    }
+                    self.look = Some(Instant::now() + LOOK_AGAIN);
                 }
                 Order::StopRunning { running } => {
                     if let Err(error) = self.engine.cancel(self.person, self.id, &running).await {
@@ -1751,6 +1770,7 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::NotDelivered { why, .. }
         | Notice::Failed { why }
         | Notice::Retrying { why } => clip(why),
+        Notice::PaidNow { to } => clip(to),
         Notice::FellBack { from, to, .. } => {
             clip(from);
             clip(to);

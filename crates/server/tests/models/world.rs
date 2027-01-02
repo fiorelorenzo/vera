@@ -95,6 +95,11 @@ impl Service {
     }
 
     pub fn server_with(&self, t: &Fresh, set: &[(&str, &str)]) -> Server {
+        self.server_at(t, set, "127.0.0.1:0")
+    }
+
+    /// The same, listening at `address`: one started again where another was.
+    pub fn server_at(&self, t: &Fresh, set: &[(&str, &str)], address: &str) -> Server {
         let mut command = program(t);
         command.envs(set.iter().copied());
         command
@@ -104,7 +109,7 @@ impl Service {
             .env("VERA_ACCOUNTS_SECRET", &self.secret)
             .env("VERA_MASTER_KEYS", self.folder.join("master"))
             .env("VERA_PROVIDERS_OFF", self.folder.join("off"))
-            .args(["serve", "--listen", "127.0.0.1:0"]);
+            .args(["serve", "--listen", address]);
         Server::spawn(command)
     }
 }

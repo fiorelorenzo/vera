@@ -361,6 +361,12 @@ pub struct ModelChoices {
     pub paid_goes_on: Option<bool>,
 }
 
+/// The person's yes to what is paid by use for one job that waits: with `always`, for every job from now on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoOnPaid {
+    pub always: bool,
+}
+
 /// The person's yes or no to [`ModelChoices::paid_goes_on`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaidGoesOn {

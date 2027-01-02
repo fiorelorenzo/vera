@@ -246,9 +246,13 @@ impl Database {
              from command k join conversation c on c.id = k.conversation_id
              where not k.done and c.computer_id = $1 and c.author_id = me()
                  and not limited(c.agent_id, c.space_id)
-             order by k.seq",
+                 -- Words of a job that waits for its plan go with it.
+                 and (not k.words or c.resumes_at is null)
+             order by (k.what = $2) desc, k.seq",
         )
         .bind(runner.computer.0)
+        // What was left goes on before the words that waited for it are read.
+        .bind(json(&Order::Resume)?)
         .fetch_all(&mut *tx)
         .await?;
         let mut orders = Vec::new();
@@ -652,10 +656,17 @@ async fn add(
             // Nor a step still running.
             end_steps(tx, conversation).await?;
             event(tx, conversation, what).await?;
-            sqlx::query("update conversation set turned = last where id = $1")
-                .bind(conversation.0)
-                .execute(&mut *tx)
-                .await?;
+            // One that ended well, or was stopped, waits for no plan.
+            sqlx::query(
+                "update conversation
+                 set turned = last, resumes_at = case when $2 then coalesce(limit_back, resumes_at) end,
+                     limit_back = null
+                 where id = $1",
+            )
+            .bind(conversation.0)
+            .bind(*ending == Ending::Failed)
+            .execute(&mut *tx)
+            .await?;
             ended(tx, conversation, *ending).await?;
         }
         _ => event(tx, conversation, what).await?,

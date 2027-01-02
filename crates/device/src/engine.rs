@@ -499,6 +499,7 @@ impl Engine {
         }
         let at = now();
         let summary = Summary {
+            resumes_at: None,
             id: conversation,
             space,
             title: title.clone(),
@@ -1475,6 +1476,9 @@ impl Engine {
         }
         if self.now.get(&id).is_some_and(|now| now.progress.working) {
             return Some(Stands::Working);
+        }
+        if chat.summary.resumes_at.is_some() {
+            return Some(Stands::Waits);
         }
         self.turns.get(&id).map(|ending| match ending {
             Ending::Done => Stands::Done,

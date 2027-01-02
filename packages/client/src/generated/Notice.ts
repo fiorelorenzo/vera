@@ -12,4 +12,16 @@ export type Notice = { "notice": "gave_up", tries: number, } | { "notice": "not_
 /**
  * An account of theirs paid by use could go on, and does not because they have not said it may.
  */
-paid_off: boolean, } | { "notice": "disk_full" } | { "notice": "unknown" };
+paid_off: boolean, 
+/**
+ * The provider as people call it.
+ */
+name: string, 
+/**
+ * Which account, when they have more than one of the provider.
+ */
+account: string | null, 
+/**
+ * The account is paid by use, and not by a plan.
+ */
+by_use: boolean, } | { "notice": "paid_now", to: string, } | { "notice": "disk_full" } | { "notice": "unknown" };

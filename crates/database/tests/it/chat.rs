@@ -2,7 +2,10 @@
 
 use crate::{Fresh, alone_with_roles};
 use sqlx::types::Uuid;
-use sqlx::{AssertSqlSafe, ConnectOptions, Connection, postgres::PgConnectOptions};
+use sqlx::{
+    AssertSqlSafe, ConnectOptions, Connection,
+    postgres::{PgConnectOptions, PgConnection},
+};
 use std::{path::Path, str::FromStr};
 use vera_database::{Database, Error, StartWith};
 use vera_domain::conversation::chat_id;
@@ -265,10 +268,17 @@ async fn a_chat_is_one_for_each_person_and_agent_and_private() {
     t.end().await;
 }
 
-#[tokio::test]
-async fn the_oldest_private_conversation_with_an_agent_becomes_the_chat() {
-    let t = Fresh::new().await;
-    // A database of before chats, with conversations in it, brought up to date.
+/// A database brought up to migration `version` and no further, to put in it what was there before the next one. With
+/// it: the migrations, the lock on the roles to let go once they are done, its name and the connection that drops it.
+async fn at_version(
+    version: i64,
+) -> (
+    PgConnection,
+    sqlx::migrate::Migrator,
+    PgConnection,
+    String,
+    PgConnection,
+) {
     let admin = std::env::var("VERA_TEST_DATABASE").unwrap();
     let admin = PgConnectOptions::from_str(&admin).unwrap();
     let name = format!("vera_test_{}", uuid::Uuid::new_v4().simple());
@@ -281,8 +291,23 @@ async fn the_oldest_private_conversation_with_an_agent_becomes_the_chat() {
     let migrations = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"));
     let migrator = sqlx::migrate::Migrator::new(migrations).await.unwrap();
     let alone = alone_with_roles().await;
-    migrator.run_to(13, &mut db).await.unwrap();
+    migrator.run_to(version, &mut db).await.unwrap();
+    (db, migrator, alone, name, cluster)
+}
 
+async fn drop_database(db: PgConnection, cluster: &mut PgConnection, name: &str) {
+    db.close().await.unwrap();
+    sqlx::query(AssertSqlSafe(format!("drop database {name} with (force)")))
+        .execute(cluster)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_oldest_private_conversation_with_an_agent_becomes_the_chat() {
+    let t = Fresh::new().await;
+    // A database of before chats, with conversations in it, brought up to date.
+    let (mut db, migrator, alone, name, mut cluster) = at_version(13).await;
     let id = |n: u8| uuid::Uuid::from_u128(u128::from(n));
     let [luca, own, north, elia, silvia, mattia] = [1, 2, 3, 4, 5, 6].map(id);
     let seed = format!(
@@ -342,11 +367,7 @@ async fn the_oldest_private_conversation_with_an_agent_becomes_the_chat() {
             .await
             .unwrap();
     assert_eq!(chats, [id(11), id(13)]);
-    db.close().await.unwrap();
-    sqlx::query(AssertSqlSafe(format!("drop database {name} with (force)")))
-        .execute(&mut cluster)
-        .await
-        .unwrap();
+    drop_database(db, &mut cluster, &name).await;
     t.end().await;
 }
 
@@ -637,7 +658,55 @@ async fn nobody_but_its_person_reads_or_writes_a_choice_of_models() {
 }
 
 #[tokio::test]
+async fn a_model_chosen_before_the_choices_is_carried_into_them() {
+    let (mut db, migrator, alone, name, mut cluster) = at_version(20).await;
+    let id = |n: u8| uuid::Uuid::from_u128(u128::from(n));
+    let [luca, own, north, elia, mattia, account] = [1, 2, 3, 4, 5, 6].map(id);
+    let seed = format!(
+        "insert into account (id, name, email) values ('{luca}', 'Luca', 'luca@example.com');
+         insert into space (id, kind, name) values ('{own}', 'personal', 'Luca'), ('{north}', 'team', 'Studio Nord');
+         insert into membership values ('{own}', 'personal', '{luca}', 'owner'), ('{north}', 'team', '{luca}', 'owner');
+         insert into data_key (account_id, version, wrapped, master) values ('{luca}', 1, '', '12345678');
+         insert into secret (id, account_id, kind, name, key_version, sealed, added_by)
+             values ('{account}', '{luca}', 'provider_account', 'Claude', 1, '', '{luca}');
+         insert into provider_account (id, account_id, provider, way, kind)
+             values ('{account}', '{luca}', 'anthropic', 'anthropic', 'sign_in');
+         insert into agent (id, name, look, account_id, model)
+             values ('{elia}', 'Elia', '{{}}', '{luca}', 'anthropic/claude-opus-5-6');
+         insert into agent (id, name, look, space_id, model)
+             values ('{mattia}', 'Mattia', '{{}}', '{north}', 'openai/gpt-6');
+         insert into permission_default (account_id, mode, model) values ('{luca}', 'auto', 'anthropic/claude-haiku-5-5');"
+    );
+    sqlx::raw_sql(AssertSqlSafe(seed))
+        .execute(&mut db)
+        .await
+        .unwrap();
+    migrator.run_to(21, &mut db).await.unwrap();
+    alone.close().await.unwrap();
+
+    let chosen: Vec<(Option<uuid::Uuid>, String)> =
+        sqlx::query_as("select agent_id, chains from model_choice order by agent_id nulls first")
+            .fetch_all(&mut db)
+            .await
+            .unwrap();
+    // Mattia's model is of a provider Luca has no account of: nothing to carry.
+    let agents: Vec<_> = chosen.iter().map(|(agent, _)| *agent).collect();
+    assert_eq!(agents, [None, Some(elia)]);
+    let chains = |at: usize| serde_json::from_str::<serde_json::Value>(&chosen[at].1).unwrap();
+    let pick = |model: &str| serde_json::json!([{ "account": account, "model": model }]);
+    let check = pick("claude-haiku-5-5");
+    assert_eq!(chains(0), serde_json::json!({ "check": check }));
+    let opus = pick("claude-opus-5-6");
+    assert_eq!(
+        chains(1),
+        serde_json::json!({ "chat": opus, "complex": opus, "check": check })
+    );
+    drop_database(db, &mut cluster, &name).await;
+}
+
+#[tokio::test]
 async fn whether_paid_accounts_go_on_is_for_each_person_alone_to_say_and_see() {
+    // And a yes for one job is its author's alone: see the end.
     let t = Fresh::new().await;
     let s = story(&t.db).await;
     assert!(!t.db.paid_goes_on(s.luca).await.unwrap(), "on before a yes");
@@ -685,4 +754,27 @@ async fn whether_paid_accounts_go_on_is_for_each_person_alone_to_say_and_see() {
         .execute(&mut *tx)
         .await;
     assert!(forged.is_err());
+    drop(tx);
+
+    // The yes for one job: Sara writes in Luca's conversation with the team's agent, and says nothing of his money.
+    let job = ConversationId::new();
+    t.db.start_with(
+        s.luca,
+        job,
+        s.north,
+        "Il listino",
+        Reach::Space,
+        Some(s.mattia),
+    )
+    .await
+    .unwrap();
+    assert_eq!(why(t.db.go_on_paid(s.sara, job).await), Refusal::Unknown);
+    let mut tx = t.db.seen_by(s.sara).await.unwrap();
+    let forged = sqlx::query("update conversation set paid_until = 'infinity' where id = $1")
+        .bind(job.0)
+        .execute(&mut *tx)
+        .await;
+    assert!(forged.is_err(), "a colleague allowed his money");
+    drop(tx);
+    t.db.go_on_paid(s.luca, job).await.unwrap();
 }

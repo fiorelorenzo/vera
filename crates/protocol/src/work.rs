@@ -379,6 +379,7 @@ pub enum Notice {
     /// Another model answers instead. The computer says the two as omp names them, and the server words them as their
     /// names, says why and whether the one that goes on is paid by use.
     FellBack {
+        #[serde(default)]
         from: String,
         to: String,
         #[serde(default)]
@@ -427,7 +428,18 @@ pub enum Notice {
         /// An account of theirs paid by use could go on, and does not because they have not said it may.
         #[serde(default)]
         paid_off: bool,
+        /// The provider as people call it.
+        #[serde(default)]
+        name: String,
+        /// Which account, when they have more than one of the provider.
+        #[serde(default)]
+        account: Option<String>,
+        /// The account is paid by use, and not by a plan.
+        #[serde(default)]
+        by_use: bool,
     },
+    /// The work starts on a model paid by use, since no plan can do it and the person said it may.
+    PaidNow { to: String },
     /// The disk of the computer is full: what was to be done could not be written, and waits.
     DiskFull,
     /// Something this app is too old to understand.

@@ -7,7 +7,7 @@ use crate::limit::lock;
 use anyhow::Context;
 use serde::Deserialize;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -49,9 +49,9 @@ pub struct Lists {
     kept: Mutex<HashMap<SecretId, Entry>>,
     /// Told when a list comes, or does not.
     came: broadcast::Sender<()>,
-    /// The providers paid by a plan, which omp says and changes only with it. Asked before the first list, so that of
-    /// every account that has one it is known how it is paid.
-    plans: OnceCell<HashSet<String>>,
+    /// Whether each provider is paid by a plan, and what it is called, which omp says and changes only with it. Asked
+    /// before the first list, so that of every account that has one it is known how it is paid.
+    providers: OnceCell<HashMap<String, (bool, String)>>,
 }
 
 impl Default for Lists {
@@ -59,7 +59,7 @@ impl Default for Lists {
         Self {
             kept: Mutex::default(),
             came: broadcast::Sender::new(1),
-            plans: OnceCell::new(),
+            providers: OnceCell::new(),
         }
     }
 }
@@ -72,9 +72,15 @@ impl Lists {
 
     /// Paid by use, and not by a plan with a limit of its own: false while nothing is known of any provider.
     pub fn by_use(&self, provider: &str) -> bool {
-        self.plans
+        self.providers
             .get()
-            .is_some_and(|plans| !plans.contains(provider))
+            .is_some_and(|all| !all.get(provider).is_some_and(|(plan, _)| *plan))
+    }
+
+    /// What people call the provider.
+    pub fn name(&self, provider: &str) -> String {
+        let named = self.providers.get().and_then(|all| all.get(provider));
+        named.map_or_else(|| provider.to_owned(), |(_, name)| name.clone())
     }
 
     pub fn listen(&self) -> broadcast::Receiver<()> {
@@ -114,21 +120,16 @@ impl Lists {
 }
 
 impl Models {
-    /// The providers paid by a plan: what is paid by use is every other.
-    pub(super) async fn plans(&self) -> anyhow::Result<&HashSet<String>> {
+    /// Asks, once, how each provider is paid and what it is called.
+    pub(super) async fn providers(&self) -> anyhow::Result<()> {
         self.lists
-            .plans
+            .providers
             .get_or_try_init(|| async {
-                let providers = self.service.providers().await?;
-                anyhow::Ok(
-                    providers
-                        .into_iter()
-                        .filter(|p| p.plan)
-                        .map(|p| p.provider)
-                        .collect(),
-                )
+                let all = self.service.providers().await?.into_iter();
+                anyhow::Ok(all.map(|p| (p.provider, (p.plan, p.name))).collect())
             })
-            .await
+            .await?;
+        Ok(())
     }
 
     /// What is known of the account, asked for apart where it is not, or not lately.
@@ -224,7 +225,7 @@ impl Models {
             class: String,
             revision: Vec<u32>,
         }
-        self.plans().await?;
+        self.providers().await?;
         let (account, credential) = self
             .credential(db, person, account, None)
             .await

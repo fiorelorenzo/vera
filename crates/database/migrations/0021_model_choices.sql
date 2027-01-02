@@ -35,11 +35,70 @@ end $$;
 revoke execute on function tell_choice() from public;
 create trigger tell after insert or update or delete on model_choice for each row execute function tell_choice();
 
--- The one model an agent had, and the one that decided in auto, are kinds of work like the others.
+-- The one model an agent had, and the one that decided in auto, are kinds of work like the others: what was chosen,
+-- `provider/model`, goes into the choice on the first account of that provider of whoever it was for. An agent's for its
+-- chat and its jobs, the other for the check of permissions.
+create function before_choice(person uuid, chosen text) returns json language sql stable as $$
+	select json_build_array(json_build_object('account', id, 'model', substr(chosen, strpos(chosen, '/') + 1)))
+	from provider_account
+	where account_id = person and provider = split_part(chosen, '/', 1) and strpos(chosen, '/') > 0
+	order by made_at, id limit 1
+$$;
+insert into model_choice (account_id, profile, chains)
+select account_id, 'balanced', json_build_object('check', before_choice(account_id, model))::text
+from permission_default where before_choice(account_id, model) is not null;
+-- A team's agent works for each of its members, guests apart.
+insert into model_choice (account_id, agent_id, profile, chains)
+select theirs.account_id, g.id, 'balanced', (
+	select json_object_agg(kind, picks) from (values
+		('chat', before_choice(theirs.account_id, g.model)),
+		('complex', before_choice(theirs.account_id, g.model)),
+		('check', before_choice(theirs.account_id, d.model))
+	) as chosen (kind, picks) where picks is not null
+)::text
+from agent g
+join lateral (
+	select g.account_id where g.account_id is not null
+	union select account_id from membership where space_id = g.space_id and role <> 'guest'
+) as theirs on true
+left join permission_default d on d.account_id = theirs.account_id
+where before_choice(theirs.account_id, g.model) is not null;
+drop function before_choice(uuid, text);
 alter table agent drop column model;
 drop trigger tell on permission_default;
 drop function tell_judge();
 alter table permission_default drop column model;
+
+-- A job that stopped at the limit of a plan with no model to pass to goes on by itself: when the plan restarts, or once
+-- another model can answer. And its person's yes to what is paid by use, for that one alone.
+alter table conversation add column resumes_at timestamptz;
+-- When the limit reached in the turn under way ends: the job waits for it only if that turn fails.
+alter table conversation add column limit_back timestamptz;
+alter table conversation add column paid_until timestamptz;
+grant update (resumes_at, limit_back, paid_until) on conversation to vera_app;
+
+-- The money is its author's: whoever else writes in the conversation, and an agent, say nothing of it.
+create function own_money() returns trigger language plpgsql as $$
+begin
+	if old.author_id is distinct from me() or acting() is not null then
+		raise insufficient_privilege using message = 'only its author says what may be paid';
+	end if;
+	return new;
+end $$;
+revoke execute on function own_money() from public;
+create trigger own_money before update of paid_until on conversation for each row execute function own_money();
+-- The computers of the author look at their jobs again.
+create function tell_paid() returns trigger language plpgsql as $$
+begin
+	perform pg_notify('vera', format('models %s', new.author_id));
+	return null;
+end $$;
+revoke execute on function tell_paid() from public;
+create trigger tell_paid after update of paid_until on conversation for each row execute function tell_paid();
+
+drop trigger tell_changed on conversation;
+create trigger tell_changed after update of title, reach, space_id, agent_id, resumes_at on conversation for each row
+	execute function tell_conversation();
 
 -- The token of a job names the accounts of its chains and no others, and which of them a turn of the conversation has,
 -- one for each model of its own chain: with nothing to pass to, what stops it is said where it is refused.

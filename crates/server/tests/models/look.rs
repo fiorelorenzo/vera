@@ -316,6 +316,9 @@ async fn whatever_takes_a_token_the_computer_gets_another_or_the_conversation_sa
         provider: "anthropic".into(),
         fault: Fault::Ended,
         paid_off: false,
+        name: "Anthropic (Claude Pro/Max)".into(),
+        account: None,
+        by_use: false,
     };
     told(&world, &sara, &computer, conversation, ended).await;
     // What the computer is told follows what the conversation says.
@@ -459,10 +462,14 @@ async fn a_list_that_fails_after_a_reconnection_gives_no_token_and_takes_none_aw
     world.service.stop();
     world.server = world.service.server(&world.t);
     let computer = Computer::connect(&world, id, &secret).await;
+    // A server started anew has not heard what the provider is called.
     let unlisted = Notice::Account {
         provider: "anthropic".into(),
         fault: Fault::Unreachable,
         paid_off: false,
+        name: "anthropic".into(),
+        account: None,
+        by_use: false,
     };
     told(&world, &sara, &computer, conversation, unlisted).await;
     computer.listen(Duration::from_millis(1500)).await;

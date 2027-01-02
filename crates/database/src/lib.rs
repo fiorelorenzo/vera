@@ -29,6 +29,7 @@ mod sign_ins;
 mod tokens;
 #[cfg(test)]
 mod vault_walls;
+mod waiting;
 #[cfg(test)]
 mod walls;
 mod way_back;

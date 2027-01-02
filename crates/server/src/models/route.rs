@@ -27,7 +27,7 @@ use tokio::{
     time::{self, Instant},
 };
 use vera_database::{Connected, Database, ModelReach, ProviderAccount, SecretId, TokenId};
-use vera_protocol::{AccountId, ConversationId, Fault, Notice};
+use vera_protocol::{AccountId, ConversationId, Fault};
 
 /// What a runner may ask, and nothing else of the account: a model, and the list of them.
 const INFERENCE: &[(Method, &str)] = &[
@@ -97,8 +97,6 @@ struct Teller {
     models: Arc<Models>,
     person: AccountId,
     conversation: Option<ConversationId>,
-    /// The accounts the job's token opens.
-    accounts: Vec<SecretId>,
     /// Those of the conversation's own chain, one for each of its models.
     own: Vec<SecretId>,
     /// The name the runner asks by, which the conversation says the account by.
@@ -106,7 +104,7 @@ struct Teller {
 }
 
 impl Teller {
-    async fn say(&self, provider: &str, account: SecretId, fault: Fault) {
+    async fn say(&self, account: SecretId, fault: Fault) {
         let Some(conversation) = self.conversation else {
             return;
         };
@@ -118,21 +116,32 @@ impl Teller {
                     && !a.held
                     && self.models.fault(a).is_none()
             });
-            // Who takes over says it, naming both, once omp has moved.
-            if free || (self.accounts.len() <= 1 && self.own.len() > 1) {
+            // Who takes over says it, naming both, once omp has moved. What stops an account stops all its models.
+            if free {
                 return Ok(());
             }
+            // Before the refusal reaches the computer: the turn it ends finds the job waiting.
+            if let Fault::Limited {
+                back_at: Some(back_at),
+            } = fault
+            {
+                self.db
+                    .wait_for_plan(self.person, conversation, back_at)
+                    .await?;
+            }
             // Without them nothing is known to be paid by use, and the line says the fault alone.
-            if let Err(error) = self.models.plans().await {
+            if let Err(error) = self.models.providers().await {
                 tracing::warn!("the providers cannot be asked: {error:#}");
             }
             let goes_on = self.db.paid_goes_on(self.person).await?;
             let mine = Owned::new(&self.models, &accounts, |_| None).going_on(goes_on);
-            let notice = Notice::Account {
-                provider: provider.to_owned(),
-                fault,
-                paid_off: mine.waits_for_yes(Some(account)),
+            // A job that already takes what is paid by use is offered no yes.
+            let paying = self.own.iter().any(|id| *id != account && mine.by_use(*id));
+            let Some(refused) = mine.account(account) else {
+                return Ok(());
             };
+            let paid_off = !paying && mine.waits_for_yes(Some(account));
+            let notice = mine.line(refused, fault, paid_off);
             self.db.notice_once(self.person, conversation, notice).await
         };
         if let Err(error) = told.await {
@@ -262,7 +271,7 @@ async fn ask(
     let id = account.id;
     let renewal = async |why| {
         if matches!(why, Unusable::Expired(_)) {
-            teller.say(&provider, id, Fault::Ended).await;
+            teller.say(id, Fault::Ended).await;
         }
         unusable(&provider, why)
     };
@@ -313,7 +322,7 @@ async fn ask(
                 )
                 .await
                 .map_err(fault)?;
-            teller.say(&provider, account.id, Fault::Ended).await;
+            teller.say(account.id, Fault::Ended).await;
         }
         reqwest::StatusCode::TOO_MANY_REQUESTS => {
             let seconds = answer
@@ -329,9 +338,7 @@ async fn ask(
                 .checked_add(Duration::from_secs(seconds))
                 .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
                 .and_then(|at| i64::try_from(at.as_millis()).ok());
-            teller
-                .say(&provider, account.id, Fault::Limited { back_at })
-                .await;
+            teller.say(account.id, Fault::Limited { back_at }).await;
         }
         // The service's own refusal: the two do not have the same secret.
         reqwest::StatusCode::NETWORK_AUTHENTICATION_REQUIRED => {
@@ -470,7 +477,7 @@ fn relay(
         if let Some(fault) = fault {
             // Told after the place is free and the provider let go.
             drop((to, upstream, _running));
-            teller.say(&cutter.provider, cutter.account, fault).await;
+            teller.say(cutter.account, fault).await;
         }
     });
     Body::from_stream(stream::unfold(from, |mut from| async move {
@@ -533,7 +540,6 @@ pub async fn model(
         models: models.clone(),
         person: grant.account,
         conversation: grant.conversation,
-        accounts: reach.accounts,
         own: reach.own,
         name: name.clone(),
     };
@@ -612,7 +618,7 @@ pub async fn model(
         biased;
         fault = cutter.cut() => {
             if let Some(fault) = fault {
-                teller.say(&cutter.provider, cutter.account, fault).await;
+                teller.say(cutter.account, fault).await;
             }
             return not_valid();
         }

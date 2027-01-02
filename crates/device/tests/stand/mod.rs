@@ -167,6 +167,7 @@ impl Stand {
         let mut world = self.world();
         let id = ConversationId::new();
         let summary = Summary {
+            resumes_at: None,
             mode: Default::default(),
             id,
             space: world.space.id,

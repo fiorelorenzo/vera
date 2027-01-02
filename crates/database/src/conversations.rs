@@ -408,6 +408,7 @@ struct SummaryRow {
     origin_role: Option<String>,
     folder_computer: Option<Uuid>,
     folder_path: Option<String>,
+    resumes_at: Option<i64>,
     worker_name: Option<String>,
     worker_look: Option<String>,
     worker_space: Option<Uuid>,
@@ -478,6 +479,7 @@ impl SummaryRow {
             unseen,
             yours: self.author,
             worker,
+            resumes_at: self.resumes_at.filter(|_| self.author),
         }))
     }
 }
@@ -492,7 +494,8 @@ macro_rules! summaries {
                  case when c.ended > coalesce(seen.n, 0) then c.ending end as ending, c.ended,
                  o.id as origin, o.reach as origin_reach, o.author as origin_author, o.opened as origin_opened,
                  o.role as origin_role, w.name as worker_name, w.look as worker_look, w.space_id as worker_space,
-                 f.computer_id as folder_computer, f.path as folder_path
+                 f.computer_id as folder_computer, f.path as folder_path,
+                 (extract(epoch from c.resumes_at) * 1000)::bigint as resumes_at
              from conversation c join membership m on m.space_id = c.space_id and m.account_id = me()
              left join lateral worker(c.id) w on c.author_id is distinct from me()
              left join seen on seen.conversation_id = c.id and seen.account_id = me()

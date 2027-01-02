@@ -19,7 +19,16 @@ use vera_vault::Token;
 
 /// Its id, agent, team, whether its author said yes to it, whether something asked is not done, and where its last turn
 /// ended.
-type LookedRow = (Uuid, Uuid, Option<Uuid>, bool, bool, i64);
+type LookedRow = (
+    Uuid,
+    Uuid,
+    Option<Uuid>,
+    bool,
+    bool,
+    i64,
+    Option<bool>,
+    bool,
+);
 
 /// A conversation of a computer, as far as its token and accounts go.
 #[derive(Debug, Clone)]
@@ -35,6 +44,10 @@ pub struct Looked {
     pub ordered: bool,
     /// The event its last turn ended with.
     pub turned: i64,
+    /// It waits for a plan to restart: whether that time has come.
+    pub waits: Option<bool>,
+    /// Its person said what is paid by use may go on with it.
+    pub paid: bool,
 }
 
 /// What the token of a job opens.
@@ -108,9 +121,12 @@ async fn reserve_said(
     conversation: ConversationId,
 ) -> Result<Option<Notice>> {
     let notices = last_notices(tx, conversation).await?;
-    Ok(notices
-        .into_iter()
-        .find(|n| matches!(n, Notice::FellBack { .. } | Notice::Back { .. })))
+    Ok(notices.into_iter().find(|n| {
+        matches!(
+            n,
+            Notice::FellBack { .. } | Notice::Back { .. } | Notice::PaidNow { .. }
+        )
+    }))
 }
 
 /// Whether `notice` only says again that the same model stopped and the same one goes on, with nothing since: each new
@@ -120,13 +136,17 @@ pub(crate) async fn said_before(
     conversation: ConversationId,
     notice: &Notice,
 ) -> Result<bool> {
-    let Notice::FellBack { from, to, .. } = notice else {
-        return Ok(false);
-    };
-    Ok(matches!(
-        reserve_said(tx, conversation).await?,
-        Some(Notice::FellBack { from: before, to: then, .. }) if before == *from && then == *to
-    ))
+    match notice {
+        Notice::FellBack { from, to, .. } => Ok(matches!(
+            reserve_said(tx, conversation).await?,
+            Some(Notice::FellBack { from: before, to: then, .. }) if before == *from && then == *to
+        )),
+        Notice::PaidNow { to } => Ok(matches!(
+            reserve_said(tx, conversation).await?,
+            Some(Notice::PaidNow { to: then }) if then == *to
+        )),
+        _ => Ok(false),
+    }
 }
 
 impl Database {
@@ -329,7 +349,7 @@ impl Database {
             "select c.id, c.agent_id, case when s.kind = 'team' then s.id end,
                     exists (select from plan_yes y where y.space_id = s.id and y.account_id = me()),
                     exists (select from command k where k.conversation_id = c.id and not k.done),
-                    c.turned
+                    c.turned, c.resumes_at <= now(), coalesce(c.paid_until > now(), false)
              from conversation c join space s on s.id = c.space_id
              where c.agent_id is not null and c.computer_id = $1 and c.author_id = me()",
         )
@@ -338,13 +358,15 @@ impl Database {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, agent, team, yes, ordered, turned)| {
+            .map(|(id, agent, team, yes, ordered, turned, waits, paid)| {
                 let looked = Looked {
                     agent: AgentId(agent),
                     chat: is_chat_id(ConversationId(id)),
                     asks: team.filter(|_| !yes).map(SpaceId),
                     ordered,
                     turned,
+                    waits,
+                    paid,
                 };
                 (ConversationId(id), looked)
             })

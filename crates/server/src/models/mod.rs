@@ -461,6 +461,7 @@ pub fn routes(app: App) -> Router<App> {
                 .delete(choices::forget),
         )
         .route("/api/models/choices/paid", put(choices::go_on_paid))
+        .route("/api/models/jobs/{id}/paid", post(choices::go_on_job))
         .route(
             "/api/spaces/{space}/plan",
             post(api::accept_plan).delete(api::withdraw_plan),

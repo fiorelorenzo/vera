@@ -571,6 +571,11 @@ pub struct Summary {
     /// Work that ended in it and that no device of this person has shown yet.
     #[serde(default)]
     pub unseen: Option<Unseen>,
+    /// The job stopped at the limit of a plan and goes on by itself at this time, in milliseconds since 1970. Told to
+    /// who started it alone: it is about their accounts.
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub resumes_at: Option<i64>,
 }
 
 fn mine() -> bool {
