@@ -1230,9 +1230,11 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
                 }
                 if let Some(now) = data.record()? {
                     // What was taken back is gone at once: work that used it ends here and goes on under what is left.
-                    let used = given.lock().unwrap_or_else(PoisonError::into_inner);
-                    let gone = taken_back(&record, &used, &now);
-                    drop(used);
+                    let gone = taken_back(
+                        &record,
+                        &given.lock().unwrap_or_else(PoisonError::into_inner),
+                        &now,
+                    );
                     if gone {
                         tracing::info!("a folder was taken back: starting again without it");
                         ready = Some(Again::Reload);
