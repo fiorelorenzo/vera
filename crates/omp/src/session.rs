@@ -348,13 +348,26 @@ impl Session {
         pictures: &[Picture],
         delivery: Delivery,
     ) -> Result<(), Error> {
+        self.words_after(None, text, pictures, delivery).await
+    }
+
+    /// The same, with something of the runner's own that the agent reads before them. The two are given as one: what is
+    /// told starts no turn by itself, and the turn the words start takes both.
+    pub async fn words_after(
+        &self,
+        told: Option<&str>,
+        text: &str,
+        pictures: &[Picture],
+        delivery: Delivery,
+    ) -> Result<(), Error> {
         self.shared.stopped.store(false, Ordering::Relaxed);
         let delivery = match delivery {
             Delivery::Say => None,
             Delivery::Steer => Some("steer"),
             Delivery::Queue => Some("followUp"),
         };
-        let words = json!({ "text": text, "deliverAs": delivery, "pictures": pictures });
+        let words =
+            json!({ "text": text, "deliverAs": delivery, "pictures": pictures, "told": told });
         self.rpc.run(format!("/vera-say {words}")).await
     }
 

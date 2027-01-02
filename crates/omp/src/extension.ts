@@ -33,7 +33,7 @@ type Config = Private & {
 	folders: string[] | null;
 };
 type Picture = { path: string; mimeType: string };
-type Words = { text: string; deliverAs?: "steer" | "followUp"; pictures?: Picture[] };
+type Words = { text: string; deliverAs?: "steer" | "followUp"; pictures?: Picture[]; told?: string | null };
 type Note = { id: string; from: string; title: string; text: string; asks: boolean };
 type Question = {
 	id: string;
@@ -399,10 +399,17 @@ export default function vera(omp: Host) {
 		}),
 	}));
 	// A prompt that starts with "/", "!" or "$" would run something: the protocol cannot say "this is only text".
+	const notice = (text: string) => ({
+		customType: "vera-notice",
+		display: true,
+		content: join(`<vera-notice>\n${escaped(text)}\n</vera-notice>`),
+	});
 	omp.registerCommand("vera-say", {
 		description: "Delivers words of the person exactly as written",
 		async handler(args) {
 			const words = JSON.parse(args) as Words;
+			// In the same breath as the words, and starting nothing: the turn they start reads both.
+			if (words.told) omp.sendMessage(notice(words.told), { triggerTurn: false });
 			const text = join(words.text);
 			const pictures = (words.pictures ?? []).flatMap(picture);
 			omp.sendUserMessage(
@@ -434,14 +441,7 @@ export default function vera(omp: Host) {
 		description: "Tells the agent something of the runner that runs it",
 		async handler(args) {
 			const { text } = JSON.parse(args) as { text: string };
-			omp.sendMessage(
-				{
-					customType: "vera-notice",
-					display: true,
-					content: join(`<vera-notice>\n${escaped(text)}\n</vera-notice>`),
-				},
-				{ deliverAs: "aside", triggerTurn: true },
-			);
+			omp.sendMessage(notice(text), { deliverAs: "aside", triggerTurn: true });
 		},
 	});
 	// Stopping a turn does not stop what it waits for behind: its end would start the agent again.

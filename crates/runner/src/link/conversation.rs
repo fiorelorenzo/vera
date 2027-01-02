@@ -148,6 +148,10 @@ pub(super) struct Conversation {
     ///
     /// Read or not is never judged without asking what omp saved, see `ask_saved`.
     waiting: Vec<(ActionId, Order)>,
+    /// The order by which a job goes on, and the orders of the words that waited for it and are still to come. It is
+    /// told to the agent with the first of them it is given, so that one turn takes both; alone when none is. It is
+    /// not done until then, so that the server gives it again after a cut or a restart.
+    going_on: Option<(ActionId, Vec<ActionId>)>,
     books: PathBuf,
     out: Out,
     remote: Remote,
@@ -218,6 +222,7 @@ impl Conversation {
             folder: None,
             accounts: None,
             waiting: Vec::new(),
+            going_on: None,
             books,
             out,
             remote,
@@ -545,6 +550,7 @@ impl Conversation {
         self.told_busy = None;
         // Their orders are not done: the server gives them again, and may have held or removed them meanwhile.
         self.waiting.clear();
+        self.going_on = None;
         self.changed = true;
         self.shared = hold.shared;
         self.folder = hold.folder.as_ref().map(PathBuf::from);
@@ -691,6 +697,7 @@ impl Conversation {
         self.book.underway = false;
         self.book.turned = 0;
         self.waiting.clear();
+        self.going_on = None;
         self.known = false;
         self.started = false;
         self.left = false;
@@ -854,7 +861,7 @@ impl Conversation {
             if self.waits_for_account()
                 && matches!(
                     what,
-                    Order::Say { .. } | Order::Queue { .. } | Order::Resume
+                    Order::Say { .. } | Order::Queue { .. } | Order::Resume { .. }
                 )
             {
                 if !self.waiting.iter().any(|(of, _)| *of == order) {
@@ -904,19 +911,13 @@ impl Conversation {
                 Order::Dismiss { request } => {
                     self.verdict(request, true, Verdict::Dismiss).await;
                 }
-                Order::Resume => {
-                    let job = self.job();
-                    if let Some(folder) = self.unshared() {
-                        self.notice(Notice::NotShared { folder });
-                    // By the order's own id: given again after a crash, it is not said twice.
-                    } else if let Err(error) = self
-                        .engine
-                        .deliver(self.person, self.id, &job, order.0, GO_ON, false)
-                        .await
-                    {
-                        self.failed(&error);
+                Order::Resume { mut words } => {
+                    words.retain(|order| !self.book.done.contains(order));
+                    if !words.is_empty() {
+                        self.going_on = Some((order, words));
+                        return;
                     }
-                    self.look = Some(Instant::now() + LOOK_AGAIN);
+                    self.go_on(order).await;
                 }
                 Order::StopRunning { running } => {
                     if let Err(error) = self.engine.cancel(self.person, self.id, &running).await {
@@ -927,6 +928,43 @@ impl Conversation {
             }
             self.book.done.insert(order);
         }
+        self.report(Report::Done { order });
+        self.came(order).await;
+    }
+
+    /// An order is done: when it was the last of the words a job was to go on with, and none took the order with it,
+    /// it goes on by itself.
+    async fn came(&mut self, order: ActionId) {
+        let Some((resume, words)) = &mut self.going_on else {
+            return;
+        };
+        words.retain(|word| *word != order);
+        if !words.is_empty() {
+            return;
+        }
+        let resume = *resume;
+        self.going_on = None;
+        self.go_on(resume).await;
+        self.went_on(resume);
+    }
+
+    async fn go_on(&mut self, order: ActionId) {
+        let job = self.job();
+        if let Some(folder) = self.unshared() {
+            self.notice(Notice::NotShared { folder });
+        // By the order's own id: given again after a crash, it is not said twice.
+        } else if let Err(error) = self
+            .engine
+            .deliver(self.person, self.id, &job, order.0, GO_ON, false)
+            .await
+        {
+            self.failed(&error);
+        }
+        self.look = Some(Instant::now() + LOOK_AGAIN);
+    }
+
+    fn went_on(&mut self, order: ActionId) {
+        self.book.done.insert(order);
         self.report(Report::Done { order });
     }
 
@@ -1005,11 +1043,18 @@ impl Conversation {
             return;
         }
         let job = self.job();
+        // Words the engine was given already would take nothing with them.
+        let going_on = self
+            .going_on
+            .as_ref()
+            .filter(|(_, words)| !given && words.contains(&order))
+            .map(|(resume, _)| *resume);
         let mut wait = DELIVER_AGAIN;
         for tries in 1..=DELIVERIES {
             let delivered = match self.fetch(&job, &files).await {
                 Ok(()) => {
-                    let words = (text.as_str(), written.as_str(), files.as_slice());
+                    let told = going_on.map(|resume| (resume.0, GO_ON));
+                    let words = (text.as_str(), written.as_str(), files.as_slice(), told);
                     self.engine
                         .deliver_with(self.person, self.id, &job, message.0, words, queued)
                         .await
@@ -1017,7 +1062,14 @@ impl Conversation {
                 Err(error) => Err(error),
             };
             match delivered {
-                Ok(()) => break,
+                Ok(()) => {
+                    if let Some(resume) = going_on {
+                        self.going_on = None;
+                        self.went_on(resume);
+                        self.look = Some(Instant::now() + LOOK_AGAIN);
+                    }
+                    break;
+                }
                 Err(error) if tries == DELIVERIES => {
                     if matches!(error, crate::Error::Unchecked(_)) {
                         self.failed(&error);

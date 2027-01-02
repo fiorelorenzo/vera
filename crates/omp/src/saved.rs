@@ -7,6 +7,7 @@ use std::{
     collections::BTreeMap,
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 /// The custom message of the runner, see [`crate::Session::tell`]: what was cut before it has been told.
@@ -41,6 +42,23 @@ pub enum Written {
         ok: bool,
         output: String,
     },
+}
+
+/// How the file [`saved`] reads stands: its name, its bytes and its last change. The name tells a first save apart: omp
+/// writes it whole under another and renames it, which changes neither the bytes nor the time.
+pub type Stamp = (PathBuf, u64, Option<SystemTime>);
+
+/// Nothing while nothing is saved.
+pub fn stamp(directory: &Path) -> io::Result<Option<Stamp>> {
+    let Some(file) = latest(directory)? else {
+        return Ok(None);
+    };
+    match std::fs::symlink_metadata(&file) {
+        Ok(about) => Ok(Some((file, about.len(), about.modified().ok()))),
+        // Gone since it was listed.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Reads the conversation saved in `directory`, the one of [`crate::Setup::saved`].

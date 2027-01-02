@@ -23,7 +23,7 @@ mod words;
 
 pub use event::*;
 pub use process::end_owned;
-pub use saved::{Saved, Written, saved};
+pub use saved::{Saved, Stamp, Written, saved, stamp};
 pub use session::{EDITING, LOOKING, SETTINGS, Session, Setup};
 
 /// The arguments of omp's tools the rule of [`Setup::data`] knows: the ones that hold paths or addresses, and the

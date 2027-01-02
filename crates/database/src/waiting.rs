@@ -43,7 +43,9 @@ impl Database {
         .await?;
         if waited.rows_affected() == 1 {
             let id = ActionId::new();
-            remember(&mut tx, conversation, id, Some(&Order::Resume)).await?;
+            // Which words go with it is told when it is sent.
+            let order = Order::Resume { words: Vec::new() };
+            remember(&mut tx, conversation, id, Some(&order)).await?;
             tx.commit().await?;
         }
         Ok(())
